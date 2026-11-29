@@ -17,7 +17,7 @@ namespace agent_io {
 namespace {
 
 constexpr std::uint32_t kPageEntries = 128;  // 4096 / 32
-constexpr std::uint32_t kEntrySeeds = 16;
+constexpr std::uint32_t kEntrySeeds = 32;
 constexpr const char* kAdapterName = "agent_io_native_graph";
 constexpr std::uint64_t kMaxMetadataBytes = 1u << 20;
 
@@ -86,6 +86,36 @@ public:
             if (!first_ids_.empty() && value.id <= first_ids_.back())
                 return Corrupt("Version directory is not sorted by logical ID");
             first_ids_.push_back(value.id);
+        }
+        return Success{};
+    }
+
+    // Walks every directory entry. Only incremental segments are small enough
+    // for this to be cheap, and only they need it: an incremental row may
+    // overwrite an ID that still exists in a larger segment.
+    Result<Success> Enumerate(std::vector<VersionDirectoryEntry>& out) {
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+        const std::uint64_t pages = (entries_ * kVersionRecordBytes + block_bytes_ - 1) /
+                                    block_bytes_;
+        out.reserve(static_cast<std::size_t>(entries_));
+        for (std::uint64_t page = 0; page < pages; ++page) {
+            auto block = ReadPage(page, deadline);
+            if (const auto* error = std::get_if<Error>(&block)) return *error;
+            const auto bytes = std::get<BlockLeasePtr>(block)->Bytes();
+            const std::uint64_t first = page * kPageEntries;
+            const std::uint64_t last = (std::min)(first + kPageEntries, entries_);
+            for (std::uint64_t entry = first; entry < last; ++entry) {
+                const auto record = DecodeVersionRecord(
+                    bytes.subspan(static_cast<std::size_t>((entry - first) * kVersionRecordBytes),
+                                  kVersionRecordBytes));
+                if (const auto* error = std::get_if<Error>(&record)) return *error;
+                const auto value = std::get<VersionRecord>(record);
+                VersionDirectoryEntry item;
+                item.id = value.id;
+                item.version = value.version;
+                item.node = value.node;
+                out.push_back(item);
+            }
         }
         return Success{};
     }
@@ -173,6 +203,29 @@ public:
 
     Result<IndexGeometry> Geometry() const override { return geometry_; }
 
+    // An incremental segment can hold a newer copy of an ID that still lives in
+    // a larger segment. Candidates are pruned per segment before the cross
+    // segment merge, so a newer copy that moved far away can be pruned out and
+    // the stale row would then win on distance alone. Remember which IDs have a
+    // newer copy so the stale row is suppressed instead of returned.
+    Result<Success> BuildSupersedingIndex() {
+        for (const auto& state : segments_) {
+            if (state.descriptor.kind != SegmentKind::flushed_delta) continue;
+            if (state.descriptor.node_count == 0) continue;
+            std::vector<VersionDirectoryEntry> entries;
+            const auto listed = state.directory->Enumerate(entries);
+            if (const auto* error = std::get_if<Error>(&listed)) return *error;
+            for (const auto& entry : entries) {
+                const auto found = superseding_.find(entry.id);
+                if (found == superseding_.end())
+                    superseding_.emplace(entry.id, entry.version);
+                else if (found->second < entry.version)
+                    found->second = entry.version;
+            }
+        }
+        return Success{};
+    }
+
     Result<NodeLocation> Locate(SegmentId segment, NativeNodeId node,
                                 const ReadViewLease& view) const override {
         const auto* state = FindSegment(segment);
@@ -230,6 +283,15 @@ public:
             }
             for (const auto& candidate : candidates) {
                 if (candidate.version > request.view.view.snapshot_sequence) continue;
+                // Suppress a row that a newer incremental copy already replaced
+                // at this snapshot: its distance belongs to the old position.
+                if (state.descriptor.kind != SegmentKind::flushed_delta) {
+                    const auto newer = superseding_.find(candidate.id);
+                    if (newer != superseding_.end() &&
+                        newer->second > candidate.version &&
+                        newer->second <= request.view.view.snapshot_sequence)
+                        continue;
+                }
                 const auto existing = merged.find(candidate.id);
                 if (existing == merged.end() ||
                     existing->second.version < candidate.version) {
@@ -276,7 +338,8 @@ public:
             const auto* state = FindSegment(candidate.segment);
             if (state == nullptr) return Corrupt("Candidate segment is unknown");
             std::vector<float> values;
-            const auto row = ReadNode(*state, candidate.node, deadline, values);
+            const auto row = ReadNode(*state, candidate.node,
+                                      BlockReadOptions{ReadPriority::demand, deadline}, values);
             if (const auto* error = std::get_if<Error>(&row)) return *error;
             const auto& node_row = std::get<NodeRow>(row);
             if (node_row.id != candidate.id)
@@ -311,12 +374,14 @@ public:
     }
 
     Result<StoredVector> ReadVector(SegmentId segment, NativeNodeId node,
-                                   Sequence snapshot) override {
+                                   Sequence snapshot, const BlockReadOptions& options) override {
         const auto* state = FindSegment(segment);
         if (state == nullptr) return Error{ErrorCode::not_found, "Unknown segment"};
-        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+        const auto deadline = (std::min)(options.deadline,
+            std::chrono::steady_clock::now() + std::chrono::seconds(30));
         std::vector<float> values;
-        const auto row = ReadNode(*state, node, deadline, values);
+        const auto row = ReadNode(*state, node, BlockReadOptions{options.priority, deadline},
+                                  values);
         if (const auto* error = std::get_if<Error>(&row)) return *error;
         const auto& node_row = std::get<NodeRow>(row);
         if (node_row.version > snapshot)
@@ -361,7 +426,7 @@ private:
     }
 
     Result<NodeRow> ReadNode(const SegmentState& state, NativeNodeId node,
-                             std::chrono::steady_clock::time_point deadline,
+                             const BlockReadOptions& options,
                              std::vector<float>& scratch) const {
         const auto& layout = state.descriptor.layout;
         const std::uint32_t block_bytes = state.descriptor.block_bytes;
@@ -382,8 +447,8 @@ private:
         std::vector<std::byte> row(layout.row_bytes);
         for (std::size_t begin = 0; begin < blocks; begin += max_batch_blocks_) {
             const auto count = (std::min)(static_cast<std::size_t>(max_batch_blocks_), blocks - begin);
-            auto leases = reader_->ReadBatch(std::span<const BlockLocation>(locations).subspan(begin, count),
-                                             BlockReadOptions{ReadPriority::demand, deadline});
+            auto leases = reader_->ReadBatch(
+                std::span<const BlockLocation>(locations).subspan(begin, count), options);
             if (const auto* error = std::get_if<Error>(&leases)) return *error;
             const auto& batch = std::get<std::vector<BlockLeasePtr>>(leases);
             if (batch.size() != count) return Corrupt("Short batch from the block reader");
@@ -419,12 +484,18 @@ private:
         // local neighbourhood. A fixed deterministic spread of entry seeds (the
         // baseline stands in for hierarchical upper layers) keeps every region
         // reachable without inflating the visited set.
+        //
+        // The seeds are evenly spaced over the node ids rather than stepped by a
+        // hashed stride: a stride that shares a factor with the number of
+        // clusters only ever lands in a few of them, and every query in the
+        // unseeded clusters then answers from the wrong region. Even spacing
+        // does not care how the data is clustered.
         std::vector<NativeNodeId> seeds;
         seeds.reserve(kEntrySeeds);
         const std::uint64_t count = state.descriptor.node_count;
-        const std::uint64_t stride = 0x9E3779B97F4A7C15ull % count | 1ull;
         for (std::uint32_t index = 0; index < kEntrySeeds && seeds.size() < count; ++index) {
-            const auto candidate = static_cast<NativeNodeId>((index * stride) % count);
+            const auto candidate = static_cast<NativeNodeId>(
+                static_cast<std::uint64_t>(index) * count / kEntrySeeds);
             if (std::find(seeds.begin(), seeds.end(), candidate) != seeds.end()) continue;
             seeds.push_back(candidate);
         }
@@ -523,7 +594,8 @@ private:
                     })->distance;
             if (results.size() >= working && current.distance > worst) break;
             frontier.pop();
-            auto row = ReadNode(state, current.node, request.deadline, scratch);
+            auto row = ReadNode(state, current.node,
+                                BlockReadOptions{ReadPriority::demand, request.deadline}, scratch);
             if (const auto* error = std::get_if<Error>(&row)) return *error;
             counters.logical_blocks_read += layout.row_bytes / state.descriptor.block_bytes;
             counters.logical_bytes_read += layout.row_bytes;
@@ -562,6 +634,7 @@ private:
 
     IndexGeometry geometry_;
     std::vector<SegmentState> segments_;
+    std::unordered_map<VectorId, Sequence> superseding_;
     std::shared_ptr<BlockReader> reader_;
     const std::uint32_t max_batch_blocks_;
 };
@@ -698,6 +771,8 @@ Result<OpenedIndex> OpenIndexDirectory(const std::filesystem::path& directory,
     }
     auto adapter = std::make_unique<GraphAdapter>(geometry, std::move(segments), reader,
                                                    max_batch_blocks);
+    const auto indexed = adapter->BuildSupersedingIndex();
+    if (const auto* error = std::get_if<Error>(&indexed)) return *error;
     OpenedIndex opened;
     opened.registered_metadata_bytes = directory_bytes;
     opened.unbudgeted_metadata_bytes = metadata_bytes;
