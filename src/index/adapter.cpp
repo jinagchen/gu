@@ -91,10 +91,15 @@ public:
     }
 
     Result<std::optional<VersionDirectoryEntry>> Find(VectorId id) override {
+        return Find(id, (std::chrono::steady_clock::time_point::max)());
+    }
+
+    Result<std::optional<VersionDirectoryEntry>> Find(
+        VectorId id, std::chrono::steady_clock::time_point deadline) {
         if (first_ids_.empty() || id < first_ids_.front()) return std::nullopt;
         const auto iterator = std::upper_bound(first_ids_.begin(), first_ids_.end(), id);
         const auto index = static_cast<std::uint64_t>(iterator - first_ids_.begin()) - 1;
-        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+        deadline = (std::min)(deadline, std::chrono::steady_clock::now() + std::chrono::seconds(30));
         auto block = ReadPage(index, deadline);
         if (const auto* error = std::get_if<Error>(&block)) return *error;
         const auto bytes = std::get<BlockLeasePtr>(block)->Bytes();
@@ -269,7 +274,12 @@ public:
         if (request.query.size() != geometry_.dimension)
             return Invalid("Refine: query dimension mismatch");
         const auto deadline = request.deadline;
-        std::map<VectorId, std::pair<Sequence, double>> best;
+        struct Refined {
+            Sequence version;
+            double distance;
+            SegmentId segment;
+        };
+        std::map<VectorId, Refined> best;
         for (const auto& candidate : request.candidates) {
             if (std::chrono::steady_clock::now() > deadline)
                 return Error{ErrorCode::deadline_exceeded, "Refine deadline exceeded"};
@@ -287,17 +297,18 @@ public:
             const double distance = SquaredL2(request.query.data(), values.data(),
                                               geometry_.dimension);
             const auto existing = best.find(node_row.id);
-            if (existing == best.end() || existing->second.first < node_row.version)
-                best[node_row.id] = {node_row.version, distance};
+            if (existing == best.end() || existing->second.version < node_row.version)
+                best[node_row.id] = {node_row.version, distance, candidate.segment};
         }
         std::vector<Candidate> output;
         output.reserve(best.size());
         for (const auto& item : best) {
             Candidate candidate;
             candidate.id = item.first;
-            candidate.version = item.second.first;
-            candidate.exact_distance = item.second.second;
-            candidate.compressed_distance = item.second.second;
+            candidate.version = item.second.version;
+            candidate.segment = item.second.segment;
+            candidate.exact_distance = item.second.distance;
+            candidate.compressed_distance = item.second.distance;
             output.push_back(candidate);
         }
         std::sort(output.begin(), output.end(), [](const Candidate& left, const Candidate& right) {
@@ -332,11 +343,11 @@ public:
         return stored;
     }
 
-    Result<std::optional<VersionDirectoryEntry>> FindId(SegmentId segment,
-                                                       VectorId id) override {
+    Result<std::optional<VersionDirectoryEntry>> FindId(
+        SegmentId segment, VectorId id, std::chrono::steady_clock::time_point deadline) override {
         const auto* state = FindSegment(segment);
         if (state == nullptr) return Error{ErrorCode::not_found, "Unknown segment"};
-        return state->directory->Find(id);
+        return state->directory->Find(id, deadline);
     }
 
     std::uint64_t DirectoryBytes() const noexcept {

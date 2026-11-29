@@ -575,6 +575,55 @@ void TestCheckpointPublishesWithoutChangingAnswers() {
             "checkpoint after close refuses before touching the file registry");
 }
 
+void TestCheckpointHidesUnrecalledReplacement() {
+    using namespace std::chrono_literals;
+    auto fixture = Prepare("hidden-version");
+    auto engine = OpenFixture(fixture, Options());
+    if (!engine) return;
+
+    const auto id = fixture.identifiers[7];
+    const auto query = VectorFor(fixture, 7);
+    SearchOptions search;
+    search.k = 4;
+    search.candidate_limit = 16;
+    const auto initial = engine->Search(query, search);
+    const auto* baseline = std::get_if<SearchResult>(&initial);
+    Require(baseline && !baseline->neighbors.empty() && baseline->neighbors.front().id == id,
+            "original row is the nearest neighbor");
+
+    const auto replacement = FarVector(fixture, 0);
+    const auto updated = engine->Upsert(id, replacement, WriteOptions{});
+    const auto* receipt = std::get_if<WriteReceipt>(&updated);
+    Require(receipt != nullptr, "replacement is confirmed");
+    if (!receipt) return;
+    for (VectorId offset = 0; offset < 24; ++offset) {
+        const auto inserted = engine->Insert(930000 + offset, query, WriteOptions{});
+        Require(std::holds_alternative<WriteReceipt>(inserted), "nearby rows are inserted");
+    }
+
+    const auto check_visibility = [&](const char* message) {
+        const auto found = engine->Search(query, search);
+        const auto* result = std::get_if<SearchResult>(&found);
+        Require(result && result->neighbors.size() == search.k &&
+                    std::none_of(result->neighbors.begin(), result->neighbors.end(),
+                                 [id](const Neighbor& neighbor) { return neighbor.id == id; }),
+                message);
+        const auto stored = engine->Get(id);
+        const auto* latest = std::get_if<StoredVector>(&stored);
+        Require(latest && latest->version == receipt->sequence && latest->values == replacement,
+                "Get returns the confirmed replacement");
+    };
+    check_visibility("active delta hides the original row");
+    Require(std::holds_alternative<CheckpointReceipt>(engine->Checkpoint(5s)),
+            "replacement and nearby rows checkpoint together");
+    Require(SegmentDirectories(fixture) == 2, "original and replacement are in separate segments");
+    check_visibility("unrecalled checkpointed replacement hides the original row");
+    Require(!AsError(engine->Close()), "replacement fixture closes");
+    engine.reset();
+    engine = OpenFixture(fixture, Options());
+    if (engine) check_visibility("reopening preserves the replacement's visibility");
+}
+
 void TestRestartAfterCheckpointDoesNotReplay() {
     auto fixture = Prepare("restart");
     EngineStats before{};
@@ -1595,6 +1644,7 @@ int main() {
     };
     run("CheckpointPublishesWithoutChangingAnswers",
         &TestCheckpointPublishesWithoutChangingAnswers);
+    run("CheckpointHidesUnrecalledReplacement", &TestCheckpointHidesUnrecalledReplacement);
     run("CheckpointRetriesAfterFailedCurrentWrite", &TestCheckpointRetriesAfterFailedCurrentWrite);
     run("CheckpointPublicationFailureBoundaries", &TestCheckpointPublicationFailureBoundaries);
     run("MaintenanceDrainsFullManifest", &TestMaintenanceDrainsFullManifest);

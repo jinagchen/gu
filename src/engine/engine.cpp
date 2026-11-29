@@ -1564,19 +1564,23 @@ Result<SearchResult> Engine::Search(std::span<const float> query,
     if (const auto* error = std::get_if<Error>(&refined)) return *error;
     const auto& candidates = std::get<std::vector<Candidate>>(refined);
 
-    // The graph cannot contain an ID written after the last checkpoint, so the
-    // delta is re-ranked on its own and the two sets are merged by version.
-    // A newer delta record replaces the graph's older one; the graph's copy is
-    // never allowed to win on distance alone.
-    std::unordered_map<VectorId, std::pair<Sequence, double>> ranked;
-    const auto consider = [&ranked](VectorId candidate_id, Sequence version, double distance) {
+    // Scan the entire active delta so its newest record for an ID wins even
+    // when the vector moved farther away from the query.
+    struct ScoredVersion {
+        Sequence version;
+        double distance;
+        SegmentId segment;
+    };
+    std::unordered_map<VectorId, ScoredVersion> ranked;
+    const auto consider = [&ranked](VectorId candidate_id, Sequence version, double distance,
+                                    SegmentId segment) {
         const auto existing = ranked.find(candidate_id);
-        if (existing == ranked.end() || existing->second.first < version)
-            ranked[candidate_id] = {version, distance};
+        if (existing == ranked.end() || existing->second.version < version)
+            ranked[candidate_id] = {version, distance, segment};
     };
     for (const auto& candidate : candidates) {
         if (!candidate.exact_distance.has_value()) continue;
-        consider(candidate.id, candidate.version, *candidate.exact_distance);
+        consider(candidate.id, candidate.version, *candidate.exact_distance, candidate.segment);
     }
     std::uint64_t delta_scanned = 0;
     if (impl.delta) {
@@ -1591,7 +1595,7 @@ Result<SearchResult> Engine::Search(std::span<const float> query,
                 ++delta_scanned;
                 const auto values = impl.delta->ValuesAt(index);
                 consider(impl.delta->IdAt(index), version,
-                         SquaredL2(query.data(), values.data(), impl.manifest.dimension));
+                         SquaredL2(query.data(), values.data(), impl.manifest.dimension), pin.segment);
             }
         }
     }
@@ -1601,8 +1605,8 @@ Result<SearchResult> Engine::Search(std::span<const float> query,
     for (const auto& item : ranked) {
         Neighbor neighbour;
         neighbour.id = item.first;
-        neighbour.version = item.second.first;
-        neighbour.squared_distance = item.second.second;
+        neighbour.version = item.second.version;
+        neighbour.squared_distance = item.second.distance;
         ordered.push_back(neighbour);
     }
     std::sort(ordered.begin(), ordered.end(), [](const Neighbor& left, const Neighbor& right) {
@@ -1611,10 +1615,34 @@ Result<SearchResult> Engine::Search(std::span<const float> query,
         return left.id < right.id;
     });
     const auto required = (std::min)(std::uint64_t{options.k}, lease.view.live_count);
-    if (ordered.size() < required)
+    std::size_t visible = 0;
+    for (const auto& neighbor : ordered) {
+        if (visible == required) break;
+        if (std::chrono::steady_clock::now() >= deadline)
+            return Failure(ErrorCode::deadline_exceeded, "Search timed out validating versions");
+        // The graph search can miss an updated row. Check any segment that
+        // could contain a newer version before returning the older candidate.
+        const auto origin = ranked.at(neighbor.id).segment;
+        bool superseded = false;
+        for (std::uint32_t index = 0; index < lease.view.segment_count; ++index) {
+            const auto& segment = lease.view.segments[index];
+            // Each segment already retains only its newest row for an ID.
+            if (segment.id == origin || segment.covered_sequence <= neighbor.version) continue;
+            const auto found = impl.access->FindId(segment.id, neighbor.id, deadline);
+            if (const auto* error = std::get_if<Error>(&found)) return *error;
+            const auto& entry = std::get<std::optional<VersionDirectoryEntry>>(found);
+            if (entry && entry->version > neighbor.version &&
+                entry->version <= lease.view.snapshot_sequence) {
+                superseded = true;
+                break;
+            }
+        }
+        if (!superseded) ordered[visible++] = neighbor;
+    }
+    if (visible < required)
         return Failure(ErrorCode::search_incomplete,
                        "Candidate budget did not produce enough visible neighbors");
-    ordered.resize(static_cast<std::size_t>(required));
+    ordered.resize(visible);
     result.neighbors = std::move(ordered);
     result.metrics.cache_hits = query_reads->cache_hits;
     result.metrics.cache_misses = query_reads->cache_misses;

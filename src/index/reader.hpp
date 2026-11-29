@@ -33,7 +33,8 @@ public:
                                                 ReadPriority::demand,
                                                 (std::chrono::steady_clock::time_point::max)()}) = 0;
     virtual Result<std::optional<VersionDirectoryEntry>> FindId(SegmentId segment,
-                                                                VectorId id) = 0;
+        VectorId id, std::chrono::steady_clock::time_point deadline =
+            (std::chrono::steady_clock::time_point::max)()) = 0;
     // Files this generation pins. A superseded generation may only be deleted
     // once these are retired: the registry pins a native handle per file, and
     // Windows refuses to unlink a file with an open handle.
