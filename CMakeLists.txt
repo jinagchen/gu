@@ -116,6 +116,10 @@ if(AGENT_IO_BOOST_INCLUDE)
     target_link_libraries(vector_bench PRIVATE agent_io_benchmark agent_io_benchmark_json)
     add_executable(vector_tool tools/agent/vector-tool.cpp)
     target_link_libraries(vector_tool PRIVATE agent_io_engine agent_io_benchmark_json)
+    add_executable(vector_service tools/agent/vector-service.cpp)
+    target_compile_definitions(vector_service PRIVATE
+        WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00 BOOST_ALL_NO_LIB)
+    target_link_libraries(vector_service PRIVATE agent_io_engine agent_io_benchmark_json ws2_32 mswsock)
     target_compile_definitions(vector_bench PRIVATE
         WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00
         AGENT_IO_BUILD_CONFIG="$<CONFIG>")
@@ -143,9 +147,10 @@ if(AGENT_IO_BOOST_INCLUDE)
     if(MSVC)
         target_compile_options(vector_bench PRIVATE /W4 /WX /permissive- /EHsc)
         target_compile_options(vector_tool PRIVATE /W4 /WX /permissive- /EHsc)
+        target_compile_options(vector_service PRIVATE /W4 /WX /permissive- /EHsc)
     endif()
 else()
-    message(STATUS "vector_bench and vector_tool disabled: set AGENT_IO_BOOST_INCLUDE to pinned Boost 1.78")
+    message(STATUS "vector_bench, vector_tool and vector_service disabled: set AGENT_IO_BOOST_INCLUDE to pinned Boost 1.78")
 endif()
 
 enable_testing()
@@ -188,6 +193,18 @@ if(TARGET vector_tool AND EXISTS "${AGENT_IO_AGENT_TEST_PYTHON}")
         --binary $<TARGET_FILE:vector_tool> --build $<TARGET_FILE:vector_build>
         --output-parent "${CMAKE_CURRENT_BINARY_DIR}/langchain-adapter-$<CONFIG>")
     set_tests_properties(langchain_adapter PROPERTIES TIMEOUT 120)
+    add_test(NAME langchain_http COMMAND "${AGENT_IO_AGENT_TEST_PYTHON}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tools/agent/check-http.py"
+        --binary $<TARGET_FILE:vector_service> --build $<TARGET_FILE:vector_build>
+        --output-parent "${CMAKE_CURRENT_BINARY_DIR}/http-langchain-$<CONFIG>" --langchain)
+    set_tests_properties(langchain_http PROPERTIES TIMEOUT 120)
+endif()
+if(TARGET vector_service AND EXISTS "${AGENT_IO_TEST_PYTHON}")
+    add_test(NAME vector_service_http COMMAND "${AGENT_IO_TEST_PYTHON}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tools/agent/check-http.py"
+        --binary $<TARGET_FILE:vector_service> --build $<TARGET_FILE:vector_build>
+        --output-parent "${CMAKE_CURRENT_BINARY_DIR}/http-service-$<CONFIG>")
+    set_tests_properties(vector_service_http PROPERTIES TIMEOUT 120)
 endif()
 add_test(NAME index_engine COMMAND index_engine_test)
 set_tests_properties(index_engine PROPERTIES TIMEOUT 120)
