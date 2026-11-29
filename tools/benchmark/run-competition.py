@@ -296,29 +296,45 @@ def threshold_failures(measured, limits):
     return failures
 
 
+def disk_usage(run):
+    total = index = 0
+    for directory, _, files in os.walk(run):
+        inside_index = Path(directory).relative_to(run).parts[:1] == ("index",)
+        for name in files:
+            try:
+                size = (Path(directory) / name).stat().st_size
+            except FileNotFoundError:
+                continue
+            total += size
+            if inside_index:
+                index += size
+    return total, index
+
+
 def launch(run, job, label, limit, timeout, command, watch_disk=False):
     metrics = run / (label + "-job.json")
     argv = [job, str(limit), str(timeout), metrics, *command]
-    peak_logical = 0
+    peak_logical = peak_index = 0
+    samples = 0
     with (run / (label + ".log")).open("xb") as log, subprocess.Popen(
             list(map(str, argv)), stdin=subprocess.DEVNULL, stdout=log,
             stderr=subprocess.STDOUT, cwd=run) as proc:
         if watch_disk:
-            while proc.poll() is None:
-                sizes = []
-                for pattern in ("vamana*", "diskann-input.bin", "index.staging/*", "index/segments/*/*"):
-                    for path in run.glob(pattern):
-                        try:
-                            if path.is_file():
-                                sizes.append(path.stat().st_size)
-                        except FileNotFoundError:
-                            pass
-                peak_logical = max(peak_logical, sum(sizes))
+            while True:
+                logical, index = disk_usage(run)
+                peak_logical = max(peak_logical, logical)
+                peak_index = max(peak_index, index)
+                samples += 1
+                if proc.poll() is not None:
+                    break
                 time.sleep(.05)
         code = proc.wait()
     if watch_disk:
         fx.dump(run / (label + "-disk.json"),
-                {"peak_observed_logical_bytes": peak_logical, "sampling_ms": 50})
+                {"peak_observed_logical_bytes": peak_logical,
+                 "peak_observed_index_logical_bytes": peak_index,
+                 "scope": "run directory and published index subtree",
+                 "samples": samples, "sampling_sleep_ms": 50})
     check.require(code == 0, f"{label} failed; see {run / (label + '.log')}")
     measured = check.load(metrics)
     check.require(measured["limit_commit_bytes"] == limit * MIB and
@@ -341,7 +357,7 @@ def recovery(run, args, exe, job, limit, counters, writes):
     fx.dump_rows(ledger, [{"latest_sequence": counters["measurement_end_sequence"]},
                           *(latest[identifier] for identifier in sorted(latest))])
     launch(run, job, "recover", limit, args.timeout,
-           [exe, "--recover", run / "run-config.json", ledger])
+           [exe, "--recover", run / "run-config.json", ledger], watch_disk=True)
     return check.load(run / "recover.log")
 
 
@@ -368,7 +384,14 @@ def execute(args):
             "--diskann-sha256", check.digest(graph)], watch_disk=True)
     launch(run, job, "online", limit, args.timeout,
            [exe, "--config", run / "run-config.json", "--output", run,
-            "--job-metrics", run / "online-job.json"])
+            "--job-metrics", run / "online-job.json"], watch_disk=True)
+    finish(args, limit, dimension, writes_expected)
+
+
+def finish(args, limit, dimension, writes_expected):
+    run = args.run
+    job = args.binaries / "job_runner.exe"
+    exe = args.binaries / "vector_bench.exe"
     scores = check.evaluate(run, packed=True, generate_answers=True)
     counters = check.load(run / "counters.json")
     reads = check.load_rows(run / "queries.jsonl")
