@@ -62,6 +62,9 @@ target_link_libraries(dynamic_engine_test PRIVATE agent_io_engine)
 add_executable(write_probe tools/dynamic/write-probe.cpp)
 target_link_libraries(write_probe PRIVATE agent_io_engine)
 
+add_executable(query_probe tools/dynamic/query-probe.cpp)
+target_link_libraries(query_probe PRIVATE agent_io_engine)
+
 add_executable(synchronous_storage_test tests/storage/synchronous-storage-test.cpp)
 target_link_libraries(synchronous_storage_test PRIVATE agent_io_storage)
 target_compile_definitions(synchronous_storage_test PRIVATE
@@ -89,7 +92,7 @@ if(MSVC)
                    agent_io_storage agent_io_index agent_io_engine
                    agent_io_benchmark benchmark_runner_test index_engine_test
                    dynamic_engine_test maintenance_test
-                   synchronous_storage_test wal_test vector_build write_probe
+                   synchronous_storage_test wal_test vector_build write_probe query_probe
                    windows_environment_probe job_runner)
         target_compile_options(${target} PRIVATE /W4 /WX /permissive- /EHsc)
     endforeach()
@@ -99,6 +102,8 @@ endif()
 # storage and runner builds remain independent of this CLI-only JSON library.
 set(AGENT_IO_TEST_PYTHON "${CMAKE_CURRENT_SOURCE_DIR}/.venv/Scripts/python.exe"
     CACHE FILEPATH "Python for native producer and contract integration tests")
+set(AGENT_IO_AGENT_TEST_PYTHON "" CACHE FILEPATH
+    "Optional Python with the LangChain adapter dependencies installed")
 find_path(AGENT_IO_BOOST_INCLUDE boost/json/src.hpp HINTS
     "${AGENT_IO_DISKANN_PACKAGES}/boost/lib/native/include"
     "${CMAKE_CURRENT_SOURCE_DIR}/build/diskann/packages/boost/lib/native/include")
@@ -112,6 +117,8 @@ if(AGENT_IO_BOOST_INCLUDE)
         tools/benchmark/engine-target.cpp)
     target_link_libraries(vector_bench PRIVATE agent_io_engine)
     target_link_libraries(vector_bench PRIVATE agent_io_benchmark agent_io_benchmark_json)
+    add_executable(vector_tool tools/agent/vector-tool.cpp)
+    target_link_libraries(vector_tool PRIVATE agent_io_engine agent_io_benchmark_json)
     target_compile_definitions(vector_bench PRIVATE
         WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00
         AGENT_IO_BUILD_CONFIG="$<CONFIG>")
@@ -119,8 +126,11 @@ if(AGENT_IO_BOOST_INCLUDE)
         OUTPUT_VARIABLE AGENT_IO_BUILD_COMMIT OUTPUT_STRIP_TRAILING_WHITESPACE
         ERROR_QUIET)
     execute_process(COMMAND git status --porcelain WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+        RESULT_VARIABLE AGENT_IO_GIT_STATUS
         OUTPUT_VARIABLE AGENT_IO_DIRTY OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
-    if(AGENT_IO_DIRTY)
+    if(NOT AGENT_IO_BUILD_COMMIT OR NOT AGENT_IO_GIT_STATUS STREQUAL "0")
+        set(AGENT_IO_DIRTY_VALUE "unavailable")
+    elseif(AGENT_IO_DIRTY)
         set(AGENT_IO_DIRTY_VALUE "true")
     else()
         set(AGENT_IO_DIRTY_VALUE "false")
@@ -135,13 +145,18 @@ if(AGENT_IO_BOOST_INCLUDE)
         AGENT_IO_BUILD_DIRTY="${AGENT_IO_DIRTY_VALUE}")
     if(MSVC)
         target_compile_options(vector_bench PRIVATE /W4 /WX /permissive- /EHsc)
+        target_compile_options(vector_tool PRIVATE /W4 /WX /permissive- /EHsc)
     endif()
 else()
-    message(STATUS "vector_bench CLI disabled: set AGENT_IO_BOOST_INCLUDE to pinned Boost 1.78")
+    message(STATUS "vector_bench and vector_tool disabled: set AGENT_IO_BOOST_INCLUDE to pinned Boost 1.78")
 endif()
 
 enable_testing()
 if(EXISTS "${AGENT_IO_TEST_PYTHON}")
+    add_test(NAME stage3_a_contracts COMMAND "${AGENT_IO_TEST_PYTHON}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tools/contracts/check-stage3-a.py")
+    add_test(NAME stage3_a_regressions COMMAND "${AGENT_IO_TEST_PYTHON}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tools/contracts/test-stage3-a.py")
     add_test(NAME stage3_b_contracts COMMAND "${AGENT_IO_TEST_PYTHON}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tools/contracts/check-stage3-b.py")
     add_test(NAME stage3_b_regressions COMMAND "${AGENT_IO_TEST_PYTHON}"
@@ -150,8 +165,9 @@ if(EXISTS "${AGENT_IO_TEST_PYTHON}")
         "${CMAKE_CURRENT_SOURCE_DIR}/tools/contracts/test-stage3-freeze.py")
     add_test(NAME stage5_read_path_checks COMMAND "${AGENT_IO_TEST_PYTHON}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tools/storage/test-verify-read-path.py")
-    set_tests_properties(stage3_b_contracts stage3_b_regressions stage3_manifest_contract
-        stage5_read_path_checks PROPERTIES TIMEOUT 60)
+    set_tests_properties(stage3_a_contracts stage3_a_regressions stage3_b_contracts
+        stage3_b_regressions stage3_manifest_contract stage5_read_path_checks
+        PROPERTIES TIMEOUT 60)
 endif()
 add_test(NAME benchmark_runner COMMAND benchmark_runner_test)
 set_tests_properties(benchmark_runner PROPERTIES TIMEOUT 30)
@@ -161,6 +177,19 @@ if(TARGET vector_bench AND EXISTS "${AGENT_IO_TEST_PYTHON}")
         --binary $<TARGET_FILE:vector_bench> --job-runner $<TARGET_FILE:job_runner>
         --output-parent "${CMAKE_CURRENT_BINARY_DIR}/benchmark-cli-$<CONFIG>")
     set_tests_properties(benchmark_cli PROPERTIES TIMEOUT 60)
+    add_test(NAME benchmark_mixed COMMAND "${AGENT_IO_TEST_PYTHON}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tools/benchmark/check-mixed.py"
+        --binary $<TARGET_FILE:vector_bench> --build $<TARGET_FILE:vector_build>
+        --job-runner $<TARGET_FILE:job_runner>
+        --output-parent "${CMAKE_CURRENT_BINARY_DIR}/benchmark-mixed-$<CONFIG>")
+    set_tests_properties(benchmark_mixed PROPERTIES TIMEOUT 120)
+endif()
+if(TARGET vector_tool AND EXISTS "${AGENT_IO_AGENT_TEST_PYTHON}")
+    add_test(NAME langchain_adapter COMMAND "${AGENT_IO_AGENT_TEST_PYTHON}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tools/agent/check-langchain.py"
+        --binary $<TARGET_FILE:vector_tool> --build $<TARGET_FILE:vector_build>
+        --output-parent "${CMAKE_CURRENT_BINARY_DIR}/langchain-adapter-$<CONFIG>")
+    set_tests_properties(langchain_adapter PROPERTIES TIMEOUT 120)
 endif()
 add_test(NAME index_engine COMMAND index_engine_test)
 set_tests_properties(index_engine PROPERTIES TIMEOUT 120)
