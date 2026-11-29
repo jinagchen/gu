@@ -1,6 +1,7 @@
 #include "builder.hpp"
 
 #include "digest.hpp"
+#include "diskann_import.hpp"
 #include "format.hpp"
 #include "graph.hpp"
 
@@ -104,8 +105,6 @@ Result<BuildOutcome> RunFirstBuild(const FirstBuildRequest& request) {
         return Invalid("Build needs staging and output directories");
     if (SameOrNested(request.staging_directory, request.output_directory))
         return Invalid("Staging and output directories must differ and must not nest");
-    if (!IsAsciiPath(request.vectors_path) || !IsAsciiPath(request.ids_path))
-        return Invalid("Input paths must be ASCII");
     // The manifest records both the adapter and the native library it sits on.
     // Manifest text cannot be empty, so a missing version has to be refused
     // here rather than discovered while the manifest is being encoded.
@@ -113,7 +112,9 @@ Result<BuildOutcome> RunFirstBuild(const FirstBuildRequest& request) {
         return Invalid("Build needs adapter_name and adapter_version");
     if (request.native_version.empty())
         return Invalid("Build needs native_version: the manifest records it");
-    if (request.vector_count > kMaxAdjacencyWork / request.dimension / request.vector_count)
+    const bool importing = !request.diskann_graph_path.empty();
+    if (!importing &&
+        request.vector_count > kMaxAdjacencyWork / request.dimension / request.vector_count)
         return Failure(ErrorCode::unsupported, "Exact graph construction exceeds the work bound");
 
     // 1. Input validation happens before any staging directory exists.
@@ -130,13 +131,6 @@ Result<BuildOutcome> RunFirstBuild(const FirstBuildRequest& request) {
     if (actual_ids != request.vector_count * 8)
         return Invalid("ID file length does not match vector_count x 8");
 
-    std::vector<float> vectors(static_cast<std::size_t>(request.vector_count) * request.dimension);
-    if (!ReadExact(request.vectors_path, std::as_writable_bytes(std::span(vectors))))
-        return Failure(ErrorCode::io_error, "Cannot read the vector file");
-    std::vector<VectorId> ids(static_cast<std::size_t>(request.vector_count));
-    if (!ReadExact(request.ids_path, std::as_writable_bytes(std::span(ids))))
-        return Failure(ErrorCode::io_error, "Cannot read the ID file");
-
     if (!request.vectors_sha256.empty()) {
         const auto digest = HashFile(request.vectors_path);
         if (const auto* error = std::get_if<Error>(&digest)) return *error;
@@ -150,15 +144,30 @@ Result<BuildOutcome> RunFirstBuild(const FirstBuildRequest& request) {
             return Failure(ErrorCode::corruption, "ID file hash does not match the manifest");
     }
 
-    std::unordered_set<VectorId> unique_ids;
-    unique_ids.reserve(ids.size());
-    for (const VectorId id : ids) {
-        if (id == 0) return Invalid("Logical ID zero is not allowed");
-        if (!unique_ids.insert(id).second) return Invalid("Duplicate logical ID in the input");
+    std::vector<float> vectors;
+    std::vector<VectorId> ids;
+    if (!importing) {
+        vectors.resize(static_cast<std::size_t>(request.vector_count) * request.dimension);
+        if (!ReadExact(request.vectors_path, std::as_writable_bytes(std::span(vectors))))
+            return Failure(ErrorCode::io_error, "Cannot read the vector file");
+        ids.resize(static_cast<std::size_t>(request.vector_count));
+        if (!ReadExact(request.ids_path, std::as_writable_bytes(std::span(ids))))
+            return Failure(ErrorCode::io_error, "Cannot read the ID file");
+        std::unordered_set<VectorId> unique_ids;
+        unique_ids.reserve(ids.size());
+        for (const VectorId id : ids) {
+            if (id == 0) return Invalid("Logical ID zero is not allowed");
+            if (!unique_ids.insert(id).second) return Invalid("Duplicate logical ID in the input");
+        }
+        for (const float value : vectors)
+            if (!std::isfinite(value)) return Failure(ErrorCode::corruption,
+                                                      "Vector payload contains a non-finite value");
+    } else {
+        const auto digest = HashFile(request.diskann_graph_path);
+        if (const auto* error = std::get_if<Error>(&digest)) return *error;
+        if (FormatDigest(std::get<Digest>(digest)) != request.diskann_graph_sha256)
+            return Failure(ErrorCode::corruption, "DiskANN graph hash does not match the config");
     }
-    for (const float value : vectors)
-        if (!std::isfinite(value)) return Failure(ErrorCode::corruption,
-                                                  "Vector payload contains a non-finite value");
 
     if (std::filesystem::exists(request.output_directory / "CURRENT", path_error))
         return Failure(ErrorCode::already_exists,
@@ -192,10 +201,13 @@ Result<BuildOutcome> RunFirstBuild(const FirstBuildRequest& request) {
         output_reservation > free_space - request.min_free_disk_bytes)
         return Failure(ErrorCode::resource_exhausted, "Not enough free disk for the build");
 
-    auto graph = BuildAdjacency(vectors, request.vector_count, request.dimension,
-                                request.max_degree);
-    if (const auto* error = std::get_if<Error>(&graph)) return *error;
-    const auto& adjacency = std::get<GraphAdjacency>(graph);
+    GraphAdjacency adjacency;
+    if (!importing) {
+        auto graph = BuildAdjacency(vectors, request.vector_count, request.dimension,
+                                    request.max_degree);
+        if (const auto* error = std::get_if<Error>(&graph)) return *error;
+        adjacency = std::get<GraphAdjacency>(std::move(graph));
+    }
 
     // 3. Stage the segment files.
     std::filesystem::create_directories(request.staging_directory, path_error);
@@ -209,8 +221,11 @@ Result<BuildOutcome> RunFirstBuild(const FirstBuildRequest& request) {
     };
 
     const auto graph_path = request.staging_directory / "graph.bin";
-    const auto written = WriteGraphRows(graph_path, layout, vectors, adjacency,
-        [&ids](std::size_t node) { return std::pair{ids[node], Sequence{0}}; });
+    const auto versions_path = request.staging_directory / "versions.bin";
+    const auto written = importing
+        ? ImportDiskannRows(request, layout, graph_path, versions_path)
+        : WriteGraphRows(graph_path, layout, vectors, adjacency,
+            [&ids](std::size_t node) { return std::pair{ids[node], Sequence{0}}; });
     if (const auto* error = std::get_if<Error>(&written)) {
         cleanup_staging(false);
         return *error;
@@ -220,31 +235,28 @@ Result<BuildOutcome> RunFirstBuild(const FirstBuildRequest& request) {
         return Failure(ErrorCode::io_error, "Cannot flush the graph segment",
                        static_cast<int>(GetLastError()));
 
-    std::vector<std::uint32_t> order(static_cast<std::size_t>(request.vector_count));
-    std::iota(order.begin(), order.end(), 0u);
-    std::sort(order.begin(), order.end(), [&ids](std::uint32_t left, std::uint32_t right) {
-        return ids[left] < ids[right];
-    });
     const std::uint64_t version_directory_bytes = request.vector_count * kVersionRecordBytes;
     const std::uint64_t version_physical = AlignUp(version_directory_bytes, block_bytes);
-    std::vector<std::byte> version_bytes(static_cast<std::size_t>(version_physical),
-                                         std::byte{0});
-    for (std::uint64_t index = 0; index < request.vector_count; ++index) {
-        VersionRecord record;
-        record.id = ids[order[static_cast<std::size_t>(index)]];
-        record.version = 0;
-        record.node = order[static_cast<std::size_t>(index)];
-        const auto encoded = EncodeVersionRecord(
-            record, std::span<std::byte>(version_bytes.data() + index * kVersionRecordBytes,
-                                          kVersionRecordBytes));
-        if (const auto* error = std::get_if<Error>(&encoded)) {
-            cleanup_staging(false);
-            return *error;
+    if (!importing) {
+        std::vector<std::uint32_t> order(ids.size());
+        std::iota(order.begin(), order.end(), 0u);
+        std::sort(order.begin(), order.end(), [&ids](std::uint32_t left, std::uint32_t right) {
+            return ids[left] < ids[right];
+        });
+        std::vector<std::byte> version_bytes(static_cast<std::size_t>(version_physical));
+        for (std::size_t index = 0; index < order.size(); ++index) {
+            const auto node = order[index];
+            const auto encoded = EncodeVersionRecord({ids[node], 0, node},
+                std::span<std::byte>(version_bytes.data() + index * kVersionRecordBytes,
+                                      kVersionRecordBytes));
+            if (const auto* error = std::get_if<Error>(&encoded)) {
+                cleanup_staging(false);
+                return *error;
+            }
         }
+        if (!WriteWhole(versions_path, version_bytes))
+            return Failure(ErrorCode::io_error, "Cannot write the version directory");
     }
-    const auto versions_path = request.staging_directory / "versions.bin";
-    if (!WriteWhole(versions_path, version_bytes))
-        return Failure(ErrorCode::io_error, "Cannot write the version directory");
     if (!FlushPath(versions_path))
         return Failure(ErrorCode::io_error, "Cannot flush the version directory",
                        static_cast<int>(GetLastError()));

@@ -4,7 +4,7 @@ import argparse
 from pathlib import Path
 import subprocess
 import sys
-import tempfile
+from uuid import uuid4
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
@@ -144,11 +144,8 @@ def main():
     parser.add_argument("--query-fraction", type=int, choices=(80, 95), action="append")
     args = parser.parse_args()
     parent = args.output_parent.resolve()
-    if not str(parent).isascii():
-        parent = Path(tempfile.gettempdir()).resolve()
-    check.require(str(parent).isascii(), "The first-build fixture needs an ASCII workspace")
-    parent.mkdir(parents=True, exist_ok=True)
-    workspace = Path(tempfile.mkdtemp(prefix="mixed-", dir=parent))
+    workspace = parent / f"mixed-{uuid4().hex}"
+    workspace.mkdir(parents=True)
     for ratio in args.query_fraction or (95, 80):
         run_case(args, workspace / f"mix-{ratio}", ratio)
 
