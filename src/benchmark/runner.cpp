@@ -142,6 +142,11 @@ struct Request {
     const BenchmarkEvent* event = nullptr;
 };
 
+struct Rejection {
+    Request request;
+    std::uint64_t completed_ns;
+};
+
 struct Slot {
     std::vector<char> record;
     std::vector<Neighbor> neighbors;
@@ -305,6 +310,7 @@ class Phase {
     const std::uint64_t duration_;
     const BenchmarkTrace* trace_;
     std::vector<Request> requests_;
+    std::vector<Rejection> rejections_;
     std::vector<Slot> slots_;
     std::vector<std::uint32_t> ready_, free_;
     std::vector<char> sample_buffer_;
@@ -317,10 +323,11 @@ class Phase {
     Clock::time_point deadline_{};
     std::size_t request_head_ = 0, request_size_ = 0;
     std::size_t ready_head_ = 0, ready_size_ = 0;
+    std::size_t rejection_head_ = 0, rejection_size_ = 0;
     std::size_t free_size_ = 0;
     std::uint32_t active_ = 0;
     bool started_ = false, arrivals_done_ = false, frozen_ = false;
-    bool rejection_busy_ = false, logger_busy_ = false;
+    bool logger_busy_ = false;
     bool artifact_error_ = false;
     const char* diagnostic_ = "";
 
@@ -531,13 +538,34 @@ class Phase {
                     next_sample = Clock::now() + options_.sample_interval;
                     changed_.notify_all();
                 }
-                if (ready_size_) {
-                    const auto index = ready_[ready_head_];
-                    ready_head_ = (ready_head_ + 1) % ready_.size();
-                    --ready_size_;
+                if (ready_size_ || rejection_size_) {
+                    std::uint32_t index = 0;
+                    Rejection rejection{};
+                    if (ready_size_) {
+                        index = ready_[ready_head_];
+                        ready_head_ = (ready_head_ + 1) % ready_.size();
+                        --ready_size_;
+                    } else {
+                        rejection = rejections_[rejection_head_];
+                        rejection_head_ = (rejection_head_ + 1) % rejections_.size();
+                        --rejection_size_;
+                    }
                     logger_busy_ = true;
-                    const auto& slot = slots_[index];
+                    auto& slot = slots_[index];
                     lock.unlock();
+                    if (index == 0) {
+                        const auto& request = rejection.request;
+                        slot.status = RequestStatus::rejected;
+                        slot.timing = {request.scheduled_ns, std::nullopt, rejection.completed_ns};
+                        slot.operation = request.event ? request.event->operation : BenchmarkOperation::query;
+                        slot.receipt.reset();
+                        slot.uncertain = false;
+                        const Error error{ErrorCode::resource_exhausted, "Client queue is full"};
+                        if (slot.operation == BenchmarkOperation::query)
+                            QueryLine(slot, options_, request, target_.QueryId(request.row), nullptr, &error);
+                        else
+                            WriteLine(slot, options_, request, *trace_, &error);
+                    }
                     const bool query = slot.operation == BenchmarkOperation::query;
                     const std::string_view record{slot.record.data(), slot.length};
                     const bool ok = !measured_ || (query ? sink_.WriteQuery(record) :
@@ -554,8 +582,7 @@ class Phase {
                         diagnostic_ = "Operation log output failed";
                         frozen_ = true;
                     }
-                    if (index == 0) rejection_busy_ = false;
-                    else free_[free_size_++] = index;
+                    if (index != 0) free_[free_size_++] = index;
                     logger_busy_ = false;
                     changed_.notify_all();
                 } else if (frozen_) {
@@ -581,6 +608,7 @@ public:
         : options_(options), target_(target), sink_(sink), report_(report),
           measured_(measured), duration_(duration), trace_(trace),
           requests_(report.resources.client_slots),
+          rejections_(requests_.size()),
           slots_(report.resources.result_slots),
           ready_(slots_.size()), free_(slots_.size()), sample_buffer_(4096) {
         for (auto& slot : slots_) {
@@ -634,29 +662,14 @@ public:
                 requests_[(request_head_ + request_size_) % requests_.size()] = request;
                 ++request_size_;
                 changed_.notify_all();
-            } else if (!rejection_busy_) {
-                rejection_busy_ = true;
-                auto& slot = slots_[0];
-                slot.status = RequestStatus::rejected;
-                slot.timing = {scheduled, std::nullopt, Elapsed(origin_)};
-                slot.operation = request.event ? request.event->operation : BenchmarkOperation::query;
-                slot.receipt.reset();
-                slot.uncertain = false;
-                const Error error{ErrorCode::resource_exhausted, "Client queue is full"};
-                try {
-                    if (slot.operation == BenchmarkOperation::query)
-                        QueryLine(slot, options_, request, target_.QueryId(request.row), nullptr, &error);
-                    else
-                        WriteLine(slot, options_, request, *trace_, &error);
-                    PublishLocked(0);
-                } catch (...) {
-                    artifact_error_ = true;
-                    diagnostic_ = "Rejection record serialization failed";
-                    frozen_ = true;
-                }
+            } else if (rejection_size_ < rejections_.size()) {
+                rejections_[(rejection_head_ + rejection_size_) % rejections_.size()] =
+                    Rejection{request, Elapsed(origin_)};
+                ++rejection_size_;
+                changed_.notify_all();
             } else {
                 artifact_error_ = true;
-                diagnostic_ = "Dedicated rejection slot is busy; arrival clock was not delayed";
+                diagnostic_ = "Rejection queue is full; arrival clock was not delayed";
                 frozen_ = true;
             }
         }
@@ -665,10 +678,11 @@ public:
         if (!frozen_) {
             changed_.wait_until(lock, origin_ + Ns(duration_), [&] { return frozen_; });
             changed_.wait_until(lock, deadline_, [&] {
-                return frozen_ || (!request_size_ && !active_ && !ready_size_ && !logger_busy_);
+                return frozen_ || (!request_size_ && !active_ && !ready_size_ &&
+                                   !rejection_size_ && !logger_busy_);
             });
         }
-        const bool timed_out = request_size_ || active_ || ready_size_ || logger_busy_;
+        const bool timed_out = request_size_ || active_ || ready_size_ || rejection_size_ || logger_busy_;
         const auto cutoff = Elapsed(origin_);
         frozen_ = true;
         changed_.notify_all();
@@ -724,17 +738,18 @@ Result<BenchmarkResourcePlan> PlanStaticBenchmark(const BenchmarkOptions& option
         const auto per_slot = limits.max_record_bytes +
             std::uint64_t{sizeof(Neighbor)} * options.search.k + sizeof(Slot) +
             2 * sizeof(std::uint32_t) + 128;
+        const auto per_client_slot = sizeof(Request) + sizeof(Rejection) + 64;
         BenchmarkResourcePlan plan;
         plan.client_slots = static_cast<std::uint32_t>((std::min)(
             std::uint64_t{limits.client_queue_capacity},
-            limits.client_queue_bytes / (sizeof(Request) + 64)));
+            limits.client_queue_bytes / per_client_slot));
         plan.result_slots = static_cast<std::uint32_t>((std::min)(
             std::uint64_t{limits.result_queue_capacity},
             limits.result_queue_bytes / per_slot));
         if (!plan.client_slots || plan.result_slots <= limits.workers)
             return Invalid("Result pool needs one slot per worker plus a dedicated rejection slot");
         plan.workspace_bytes = kControlAllowance +
-            std::uint64_t{plan.client_slots} * (sizeof(Request) + 64) +
+            std::uint64_t{plan.client_slots} * per_client_slot +
             std::uint64_t{plan.result_slots} * per_slot +
             std::uint64_t{limits.workers} * kWorkerAllowance;
         return plan;

@@ -261,6 +261,23 @@ void LoggerBackpressure() {
             "Worker entered API without a free result reservation");
     Require(report.exit_code == 5 && report.run_incomplete && report.query.pending > 0,
             "Rejected log saturation delayed arrivals or silently dropped records");
+
+    options.limits.client_queue_capacity = 8;
+    options.target_ops_per_second = 500;
+    options.duration = 30ms;
+    BlockingSink brief_pause;
+    Target second_target;
+    auto burst = std::async(std::launch::async, [&] {
+        return RunStaticBenchmark(options, second_target, brief_pause,
+                                  Take(CreateResourceGovernor(Budget())));
+    });
+    const bool brief_entered = brief_pause.Wait();
+    std::this_thread::sleep_for(40ms);
+    brief_pause.Release();
+    const auto completed = Take(burst.get());
+    Require(brief_entered && completed.exit_code == 0 && completed.query.rejected > 1 &&
+            completed.query.succeeded == second_target.calls && completed.query.pending == 0,
+            "A brief logging pause lost rejection records during an open-loop burst");
 }
 
 void ValidationAndBudgets() {
