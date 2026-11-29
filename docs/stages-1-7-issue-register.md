@@ -102,7 +102,7 @@ DESIGN-1.1、API-1.2、STORAGE-A-1.1、INDEX-B-1.2、FORMAT-1 和 EVAL-1.1 已�
 
 ## 本轮修订证据
 
-在 Windows x64、MSVC 19.43、NTFS 的 LF 检出运行，启用固定 Boost 1.78、Python 3.12 和可选 LangChain 测试。Release、Debug 全量 CTest 各 19/19。`index_engine` 各通过 172 条、`dynamic_engine` 各通过 622 条、`maintenance` 各通过 590 条断言。构建契约各 28 例，LangChain 各 6 例。全量日志见 `D:/agent-io-stages-1-7-fixes/build/segment-budget-ctest-{Release,Debug}.log`。加入运行测量的命令后，再次编译和通过两种构型的 `dynamic_engine`。
+在 Windows x64、MSVC 19.43、NTFS 的 LF 检出运行，启用固定 Boost 1.78 和 Python 3.12。该构型的 LangChain 测试为 `langchain_adapter`。`vector_service_http` 和 `langchain_http` 在后续版本加入。Release、Debug 全量 CTest 各 19/19。`index_engine` 各通过 172 条、`dynamic_engine` 各通过 622 条、`maintenance` 各通过 590 条断言。构建契约各 28 例，`langchain_adapter` 各通过 6 例。全量日志见 `D:/agent-io-stages-1-7-fixes/build/segment-budget-ctest-{Release,Debug}.log`。加入运行测量的命令后，再次编译和通过两种构型的 `dynamic_engine`。
 
 测试前使用 ASCII 运行和临时目录，配置时通过 `AGENT_IO_BOOST_INCLUDE` 和 `AGENT_IO_TEST_PYTHON` 指向锁定依赖。以下命令从该构建配置复跑全量及 IOCP 小矩阵。
 

@@ -4,7 +4,7 @@
 
 ## 结论
 
-B 侧第四阶段的六项产出全部落地并在本机跑通：真实 IndexAdapter、首次构建程序、Engine 静态查询、真实基准目标、评测闭环、交付文档。2026 年 11 月 21 日交付时，`ctest` 11/11 通过（其中 `index_engine` 147 条断言、`build_contract` 28 个用例）；新增 WAL 测试后的复核见[项目状态](project-status.md#本次复核)。在 Job 提交限额下产出的静态基线 `runs/stage4-static-001` 由 `evaluation.check` 判定 `verdict=pass`，10 项协议检查全部 pass、Recall@10 = 1.000；同一命令重复运行 25 项状态严格相同、0 项分歧。
+B 侧第四阶段的六项产出全部落地并在本机跑通：真实 IndexAdapter、首次构建程序、Engine 静态查询、真实基准目标、评测闭环、交付文档。2026 年 11 月 21 日交付时，`ctest` 11/11 通过（其中 `index_engine` 147 条断言、`build_contract` 28 个用例）；新增 WAL 测试后的复核见[项目状态](project-status.md#历史复核)。在 Job 提交限额下产出的静态基线 `runs/stage4-static-001` 由 `evaluation.check` 判定 `verdict=pass`，10 项协议检查全部 pass、Recall@10 = 1.000；同一命令重复运行 25 项状态严格相同、0 项分歧。
 
 有两处必须一并说明，否则数字会被误读：召回 1.000 是在 512 个 16 维向量的小夹具上取得的，每个查询实际读取约 438 行（接近全图），因此它证明的是链路与协议正确，不是检索效率；内存只验证了 Job 提交限额内可运行，`memory_acceptance` 仍为 `not_evaluated`，不构成 REQ-1.0 的内存比例结论。
 
@@ -22,7 +22,7 @@ B 侧第四阶段的六项产出全部落地并在本机跑通：真实 IndexAda
 
 ### 引擎与命令行
 
-- [engine.cpp](../src/engine/engine.cpp)：`Open/Search/Get/Insert/Upsert/Checkpoint/Stats/Close`。`LOCK` 独占打开；`Search` 为视图捕获 → `ComputeScratchPlan` → `TryReserve` → `Expand` → `Refine`，排序用压缩距离而返回距离按原向量 float64 重算。写路径显式返回 `unsupported`，不伪装成功。
+- [engine.cpp](../src/engine/engine.cpp)：`Open/Search/Get/Insert/Upsert/Checkpoint/Stats/Close`。`LOCK` 独占打开；`Search` 为视图捕获 → `ComputeScratchPlan` → `TryReserve` → `Expand` → `Refine`，排序用压缩距离而返回距离按原向量 float64 重算。在 2026 年 11 月 21 日的静态交付中，写路径显式返回 `unsupported`。
 - [vector_build](../tools/build/main.cpp)：首建 CLI，解析 build.json、核对当前 Job 限额、发布索引并输出报告。退出码 2 为请求自相矛盾（解析期拒绝，未触碰文件），4 为请求自洽但数据或环境不符。
 - [engine-target.hpp](../tools/benchmark/engine-target.hpp) / [engine-target.cpp](../tools/benchmark/engine-target.cpp)：真实基准目标，校验四个输入的 SHA256、读查询与 ID、按配置预约 workspace 后调用 `Engine::Open` 与真实 `Search`。
 
@@ -112,7 +112,7 @@ python tools/contracts/check-build.py --output build/build-contract
 ## 已知限制
 
 - **夹具规模小**。512 × 16 只够验证协议，不足以支撑任何性能或内存比例结论。召回 1.000 来自近乎全图扫描。
-- **写路径未实现**。`Insert`/`Upsert`/`Checkpoint` 返回 `unsupported`，动态运行、WAL 重放、后台合并不在本阶段范围，`writes.jsonl` 为空是设计结果。
+- **本次静态基线的范围**。交付时 `Insert`、`Upsert`、`Checkpoint` 返回 `unsupported`，该静态跑次的 `writes.jsonl` 为空。后续[阶段六](stage6-b-completion.md)接通写入和 WAL 重放，[阶段七](stage7-b-completion.md)接通检查点和后台合并。
 - **内存只验证了限额**。`memory_acceptance=not_evaluated`，Job 提交限额是调度限额，不是物理内存测量。
 - **该基线为单 worker**。后续[第五阶段](stage5-a-completion.md)做了两个 worker 的静态读侧对照，规模化并发与混合读写仍待验证。
 - **`code_dirty_at_configure` 当前输出 `"true"` 或 `"false"` 字符串**。若 `code_commit_at_configure` 是 `unavailable-no-git-metadata`，不能从 `"false"` 推断源码没有修改。
@@ -134,4 +134,4 @@ ctest --test-dir build/windows -C Release --output-on-failure
 
 ## 未完成
 
-小规模静态闭环已经验收。静态检索效率与严格内存比例仍需正式规模数据验证；动态运行、增量段、恢复与后台合并按第六、七阶段验收。2026 年 11 月 23 日的干净构建与小夹具复测见[项目状态](project-status.md#本次复核)。
+小规模静态闭环已经验收。静态检索效率与严格内存比例仍需正式规模数据验证；动态运行、增量段、恢复与后台合并按第六、七阶段验收。2026 年 11 月 23 日的干净构建与小夹具复测见[项目状态](project-status.md#历史复核)。

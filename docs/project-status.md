@@ -1,6 +1,6 @@
 # 项目状态与下一步
 
-核对日期为 2026 年 11 月 28 日。本文的当前状态对应 `f3a611f` 及工作区修订。设计版本为 DESIGN-1.1 / API-1.2 / STORAGE-A-1.1 / INDEX-B-1.2 / FORMAT-1 / EVAL-1.1。最新的测试及逐项状态见[前七阶段问题清单](stages-1-7-issue-register.md)。
+本文汇总当前状态与各阶段的历史复核，历史数字对应各自的代码和构型。设计版本为 DESIGN-1.1 / API-1.2 / STORAGE-A-1.1 / INDEX-B-1.2 / FORMAT-1 / EVAL-1.1。最新的测试及逐项状态见[前七阶段问题清单](stages-1-7-issue-register.md)。
 
 初赛作品提交截止为 **2026 年 12 月 11 日 23:59**（希冀赛题窗口）。[赛程与提交要求](open-questions.md#已核实的赛程与提交信息)
 
@@ -17,7 +17,7 @@
 
 ## 历史复核
 
-使用干净的 LF 检出和 ASCII 源码、构建、临时、运行目录。Windows x64，MSVC 19.43.34810.0，Windows SDK 10.0.22621.0，Python 3.12.10（NumPy 2.2.6、Matplotlib 3.10.3），固定 Boost 1.78 头文件。
+以下为 2026 年 11 月 23 日的静态基线复测，早于阶段六、七和 HTTP 服务的回归。使用干净的 LF 检出和 ASCII 源码、构建、临时、运行目录。Windows x64，MSVC 19.43.34810.0，Windows SDK 10.0.22621.0，Python 3.12.10（NumPy 2.2.6、Matplotlib 3.10.3），固定 Boost 1.78 头文件。
 
 | 项目 | 复测结果 |
 | --- | --- |

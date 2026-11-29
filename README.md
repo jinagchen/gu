@@ -82,7 +82,7 @@ CMakeLists.txt
 include/agent_io/     核心公开接口
 src/storage/          同步与 Windows IOCP 读取、块缓存、预取和 WAL
 src/index/            清单与版本目录、首建与图适配
-src/engine/           静态查询引擎（写路径返回 unsupported）
+src/engine/           查询、动态写入、WAL 恢复与后台维护
 src/benchmark/        静态及固定轨迹混合并发基准运行器
 tools/                环境探针、基准与首建 CLI、契约自检与基线驱动
 tests/                静态检索、并发读和 WAL 底层故障测试

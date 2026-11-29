@@ -22,9 +22,11 @@ index/
   wal/
     wal-<start-sequence>-<uuid>.log
     wal-<start-sequence>-<uuid>.pending
-  staging/
-    <build-uuid>/
+  checkpoint-<uuid>/          # 检查点暂存
+  merge-<uuid>/               # 合并暂存
 ```
+
+首建暂存目录由 `staging.directory` 指定，必须和索引目录同卷，且两个目录不得包含对方。
 
 LOCK 在 Windows 由独占打开并保持的文件 HANDLE 实现，不以“文件存在”判断占用。目录级只允许一个读写实例；初版不支持另一个进程直接同时打开它读，外部访问通过同一个引擎。
 
@@ -42,7 +44,7 @@ CURRENT 是小型 UTF-8 JSON，包含 format_version、instance_id、manifest �
 | checkpoint_sequence | C；清单中的完整段集合覆盖所有已提交操作 ≤C |
 | dimension / metric | 单索引固定维度及 squared_l2 |
 | live_count | C 时刻有效逻辑 ID 数量，十进制字符串 |
-| adapter | 实现名、精确提交、原生格式版本及所需构建参数 |
+| adapter | 实现名、提交标识、原生格式版本及所需构建参数 |
 | segments | 段 UUID、范围、文件路径、真实长度、填充长度和校验信息 |
 | wal_replay_after | 等于 C；恢复按日志重放 C 之后完整有效记录 |
 
@@ -72,10 +74,12 @@ segment.json 列出所有必需文件的长度、SHA256、原生格式和版本�
 | format_version / instance_id | Manifest 同名字段；版本为整数 1；非零 UUID，规范小写连字符表示，内存按 RFC 4122 字节序保存 |
 | generation / checkpoint_sequence / live_count | 同名 uint64，编码为规范十进制字符串；generation>0 |
 | dimension / metric / block_bytes | 正整数 dimension≤65536；metric 固定 squared_l2；block_bytes 为正的 uint32 二次幂，实际设备对齐另由 Open 验证 |
-| adapter | ManifestAdapter；name、完整 40 位小写 commit、native_version 各≤128 UTF-8 字节，parameters≤512 字节，均非空、无控制字符；原生版本未知时禁止发布可用清单 |
+| adapter | ManifestAdapter；name、commit、native_version 各≤128 UTF-8 字节，commit 固定 40 位小写十六进制，parameters≤512 字节，均非空、无控制字符；原生版本未知时禁止发布可用清单 |
 | layout | NodeRecordLayout 的全部六个字段，均 uint32 JSON 整数；dimension 与清单一致，0<max_degree≤512，row_bytes 为 block_bytes 的正整数倍 |
 | segments | segment_count 个 ManifestEntry，最多 16 个；id/uuid 各自唯一；固定数组其余条目不参与编码 |
 | wal_replay_after | 同名字段，必须等于 checkpoint_sequence |
+
+`adapter.commit` 记录已知的适配器提交。当前首建器写入 40 个零，表示提交来源未记录。解析器接受该占位值。第三方依赖版本另见 `adapter.native_version` 和[依赖清单](third-party.md)。
 
 layout 的三个不重叠区间分别为 vector_offset 起 dimension×4 字节、neighbor_offset 起 4+max_degree×4 字节（uint32 邻居数与节点号）、metadata_offset 起 16 字节（uint64 ID/版本），都不得超出 row_bytes。节点可以跨多个对齐块；实际原生布局不能满足时由适配器转换或返回 unsupported，不据此假定 DiskANN 原生行就是此布局。
 
@@ -145,7 +149,7 @@ CRC32C 使用 Castagnoli 多项式，标准初始值及最终异或均为 0xffff
 
 以下流程已在本机 NTFS 上进行进程级验证。文件内容刷盘、名字切换和重启恢复有各自的回归用例。断电后的文件名持久性仍待设备试验。
 
-1. 在 staging 构建并核查段，逐个 FlushFileBuffers 后关闭构建句柄。
+1. 在对应的暂存目录构建并核查段。首建使用配置指定的 `staging.directory`，维护使用索引根目录下的 `checkpoint-<uuid>` 或 `merge-<uuid>`。逐个文件执行 `FlushFileBuffers` 后关闭构建句柄。
 2. 使用同卷 MoveFileExW 将段放到 segments 的唯一正式位置，不覆盖现有段；检查返回结果。MOVEFILE_WRITE_THROUGH 不能当作完整目录持久化证明。
 3. 写并刷盘新的 manifest 临时文件，关闭句柄后发布为唯一代次文件名。
 4. 写并刷盘 `CURRENT.tmp`，记录清单路径和哈希。维护使用 `ReplaceFileW` 切换 `CURRENT`，备份使用唯一文件名。首次发布使用同卷 `MoveFileExW`。替换报错后重新读取 `CURRENT` 并比对切换前的内容哈希，只有能确认仍为旧指针才允许原进程重试。

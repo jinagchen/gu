@@ -12,10 +12,10 @@
 | --- | --- | --- |
 | 同步读取 | CreateFileW + ReadFile | 本机临时文件内容比对通过 |
 | 绕过系统文件数据缓存 | FILE_FLAG_NO_BUFFERING | 本机临时文件探针通过，不宣称绕过设备缓存 |
-| 异步读取 | FILE_FLAG_OVERLAPPED + IOCP | 独立探针及真实静态 Engine 已验证；混合负载待验 |
+| 异步读取 | FILE_FLAG_OVERLAPPED + IOCP | 独立探针、真实静态 Engine 及混合小矩阵已验证。正式规模仍待验 |
 | 缓冲对齐 | FileStorageInfo 探测，按逻辑/物理扇区和块大小分配 | 本次逻辑扇区 512 字节，保守地址对齐 4096 字节；正式数据卷需重新探测 |
-| WAL 写入与刷盘 | 普通顺序 WriteFile + FlushFileBuffers | 已有底层轮换、失败与进程终止用例；未接入 Engine，不等于断电恢复 |
-| 目录独占 | 独占打开 LOCK 的 HANDLE，生命周期覆盖 Engine | 静态 Engine 已实现；动态恢复编排尚未接入 |
+| WAL 写入与刷盘 | 普通顺序 WriteFile + FlushFileBuffers | 已接入 Engine，覆盖轮换、失败与进程终止。物理断电待验 |
+| 目录独占 | 独占打开 LOCK 的 HANDLE，生命周期覆盖 Engine | Engine 持独占锁校验并重放 WAL，恢复完成后才对外服务 |
 | 内存限制 | 独立 benchmark Job Object 设置提交内存限额 | 已有启动器、子进程归属、提交拒绝及小数据构建/查询/重建计量；官方口径未关闭 |
 
 每个已接管异步请求持有文件、缓冲和 OVERLAPPED，最终完成前不得回收。默认完成模式下 ReadFile 立即成功也会产生 IOCP 完成通知；只能处理一次业务完成。第一版不启用跳过成功通知的优化，不以 CancelIoEx 返回成功代替实际完成。
@@ -26,11 +26,11 @@
 
 不将 Linux 的 fdatasync、rename 和目录 fsync 调用逐字搬到 Windows。
 
-目标写入顺序是 WAL 完整追加并 `FlushFileBuffers` 成功，再发布内存视图、确认写入。[WAL 底层](stage6-a-wal.md)已验证文件创建、轮换和进程终止后的截断观察；Engine 打开后的重放、尾部处理及恢复后续写仍待验证，不承诺断电安全。
+Engine 完整追加 WAL 并成功执行 `FlushFileBuffers` 后发布内存视图，再确认写入。重放、最新 WAL 的合法残尾处理及恢复后续写均已通过进程级回归。见[动态恢复交付](stage6-b-completion.md)。
 
-新段及清单使用唯一文件名，关闭或刷盘后才允许被发布清单引用。CURRENT 替换拟用 ReplaceFileW，首次创建拟用同卷 MoveFileExW；完整步骤见[存储协议](storage-protocol.md)。ReplaceFileW 的 REPLACEFILE_WRITE_THROUGH 标志不受支持，不能借此声称已同步目录。
+新段及清单使用唯一文件名，关闭或刷盘后才允许被发布清单引用。CURRENT 替换使用 ReplaceFileW，首次创建使用同卷 MoveFileExW；完整步骤见[存储协议](storage-protocol.md)。ReplaceFileW 的 REPLACEFILE_WRITE_THROUGH 标志不受支持，不能借此声称已同步目录。
 
-阶段目标先限定在经测试的本机 NTFS 进程故障恢复；系统掉电与设备故障保证尚未验证。Windows 发布/恢复协议通过故障注入前禁止启用 checkpoint 驱动的 WAL 删除，以免把未经证明的名字持久化假设变成不可逆的数据回收。
+本机 NTFS 已覆盖发布与恢复的进程故障回归。检查点采纳后可以回收完全被覆盖的封闭 WAL。系统掉电与设备故障仍待实测。回收规则见[清单发布协议](storage-protocol.md#5-清单发布协议)。
 
 ## 3 内存计量
 
