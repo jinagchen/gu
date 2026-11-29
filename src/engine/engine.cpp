@@ -328,8 +328,7 @@ struct Engine::Impl {
     // Flushes the published delta prefix into a new segment and switches the
     // generation. Safe to call concurrently with readers; writers wait.
     Result<CheckpointReceipt> RunCheckpoint(std::chrono::milliseconds timeout);
-    // Rewrites every segment into one. Only runs when the segment count is over
-    // the declared budget, and only through the same publish path.
+    // Rewrites an eligible set of immutable segments through the publish path.
     Result<Success> RunCompaction(std::chrono::milliseconds timeout);
     Result<CheckpointReceipt> RunCheckpointLocked();
     Result<Success> RotateWalAfter(Sequence sequence);
@@ -470,8 +469,10 @@ Result<Success> Engine::Impl::PublishAndAdopt(const Manifest& next,
         QueueRecycle(staged_segment);
         return *error;
     }
+    const PriorGeneration previous{manifest, *adapter};
     auto opened = OpenIndexDirectory(directory, reader, registry, options.block_bytes,
-                                     options.max_inflight_reads);
+                                     options.max_inflight_reads,
+                                     options.preserve_base_on_merge ? &previous : nullptr);
     if (const auto* error = std::get_if<Error>(&opened)) return stop_for_recovery(*error);
     const auto adopted = AdoptPublished(std::get<OpenedIndex>(std::move(opened)));
     if (const auto* error = std::get_if<Error>(&adopted)) return stop_for_recovery(*error);
@@ -834,6 +835,7 @@ Result<Success> Engine::Impl::RunCompaction(std::chrono::milliseconds timeout) {
     std::shared_ptr<const BudgetReservation> workspace;
     std::vector<std::filesystem::path> superseded;
     std::vector<FileId> superseded_files;
+    std::unordered_set<SegmentId> compacted;
     {
         std::shared_lock guard(mutex);
         if (closed) return Failure(ErrorCode::closed, "Engine is closed");
@@ -858,12 +860,46 @@ Result<Success> Engine::Impl::RunCompaction(std::chrono::milliseconds timeout) {
                 return Success{};
             }
         }
-        std::uint64_t scanned_rows = 0;
-        for (std::uint32_t index = 0; index < manifest.segment_count; ++index)
-            scanned_rows += manifest.segments[index].node_count;
-        auto reserved = ReserveMaintenance(scanned_rows);
+        std::vector<std::uint32_t> eligible;
+        for (std::uint32_t index = 0; index < manifest.segment_count; ++index) {
+            if (!options.preserve_base_on_merge || manifest.segments[index].kind != SegmentKind::base)
+                eligible.push_back(index);
+        }
+        if (eligible.size() < 2) {
+            if (CheckpointNeedsMerge(manifest.segment_count))
+                return Failure(ErrorCode::resource_exhausted,
+                               "No eligible segment pair fits the manifest slot limit");
+            return Success{};
+        }
+        std::size_t first = 0;
+        std::size_t last = eligible.size();
+        using Reservation = std::shared_ptr<const BudgetReservation>;
+        const auto reserve_group = [&]() -> Result<Reservation> {
+            std::uint64_t rows = 0;
+            for (auto index = first; index < last; ++index)
+                rows += manifest.segments[eligible[index]].node_count;
+            if (options.preserve_base_on_merge &&
+                rows > kMaxAdjacencyWork / manifest.dimension / rows)
+                return Failure(ErrorCode::resource_exhausted, "Compaction group exceeds the graph work bound");
+            return ReserveMaintenance(rows);
+        };
+        auto reserved = reserve_group();
+        if (options.preserve_base_on_merge) {
+            // Try smaller adjacent groups, newest first, if this group cannot fit.
+            while (const auto* error = std::get_if<Error>(&reserved)) {
+                if (error->code != ErrorCode::resource_exhausted) break;
+                if (last - first > 2) {
+                    ++first;
+                } else if (first > 0 && last - first == 2) {
+                    --last;
+                    if (last < 2) break;
+                    first = 0;
+                } else break;
+                reserved = reserve_group();
+            }
+        }
         if (const auto* error = std::get_if<Error>(&reserved)) return *error;
-        workspace = std::get<std::shared_ptr<const BudgetReservation>>(std::move(reserved));
+        workspace = std::get<Reservation>(std::move(reserved));
         materialized = manifest.checkpoint_sequence;
         dimension = manifest.dimension;
         block_bytes = manifest.block_bytes;
@@ -872,14 +908,18 @@ Result<Success> Engine::Impl::RunCompaction(std::chrono::milliseconds timeout) {
         builder_parameters = std::string(ManifestTextView(manifest.adapter.parameters));
         budget = options.rebuild_memory->workspace_bytes;
         source_view = view;
+        source_view.segment_count = 0;
         source = access;
-        for (std::uint32_t index = 0; index < manifest.segment_count; ++index)
-            superseded.push_back(directory / "segments" /
-                                 FormatUuid(manifest.segments[index].uuid));
-        // The registry pins one native handle per file, so the directories
-        // above stay undeletable until these are retired. Captured here because
-        // adopting the merged generation drops the adapter that owns them.
-        if (access) superseded_files = access->SegmentFiles();
+        for (auto index = first; index < last; ++index) {
+            const auto& segment = manifest.segments[eligible[index]];
+            compacted.insert(segment.id);
+            superseded.push_back(directory / "segments" / FormatUuid(segment.uuid));
+            const auto files = source->SegmentFiles(segment.id);
+            superseded_files.insert(superseded_files.end(), files.begin(), files.end());
+        }
+        for (std::uint32_t index = 0; index < view.segment_count; ++index)
+            if (compacted.contains(view.segments[index].id))
+                source_view.segments[source_view.segment_count++] = view.segments[index];
     }
     // The maintenance lock prevents another publication from dropping the
     // source adapter and its file leases while this scan runs.
@@ -941,13 +981,16 @@ Result<Success> Engine::Impl::RunCompaction(std::chrono::milliseconds timeout) {
     // belong to the next checkpoint, including any writes made while staging.
     // A merged segment starts from exactly the rows it holds; the delta keeps
     // whatever arrived afterwards.
-    next.live_count = artifact.node_count;
+    const bool full_merge = compacted.size() == next.segment_count;
+    if (full_merge) next.live_count = artifact.node_count;
     SegmentId highest = 0;
-    for (std::uint32_t index = 0; index < next.segment_count; ++index)
+    std::uint32_t remaining = 0;
+    for (std::uint32_t index = 0; index < next.segment_count; ++index) {
         highest = (std::max)(highest, next.segments[index].id);
-    // One merged segment replaces the whole set, so its slot is reused and the
-    // superseded entries leave the manifest in the same publish.
-    auto& entry = next.segments[0];
+        if (!compacted.contains(next.segments[index].id))
+            next.segments[remaining++] = next.segments[index];
+    }
+    auto& entry = next.segments[remaining];
     entry = ManifestEntry{};
     entry.id = highest + 1;
     entry.uuid = artifact.uuid;
@@ -966,7 +1009,7 @@ Result<Success> Engine::Impl::RunCompaction(std::chrono::milliseconds timeout) {
     entry.metadata.logical_bytes = artifact.metadata_bytes;
     entry.metadata.physical_bytes = artifact.metadata_bytes;
     entry.metadata.sha256 = artifact.metadata_sha256;
-    next.segment_count = 1;
+    next.segment_count = remaining + 1;
 
     const auto adopted = PublishAndAdopt(next, segment_directory);
     if (const auto* error = std::get_if<Error>(&adopted)) return *error;
@@ -1708,6 +1751,7 @@ Result<EngineStats> Engine::Stats() const {
     stats.wal_bytes_written = impl.wal_bytes_written;
     stats.checkpoint_bytes_written = impl.checkpoint_bytes_written;
     stats.merge_bytes_written = impl.merge_bytes_written;
+    stats.compactions_completed = impl.compactions_completed;
     stats.logical_update_bytes = impl.logical_update_bytes;
     stats.pending_write_count = impl.pending_writes.load();
     // Unflushed delta is the merge backlog: bytes that are durable in the WAL

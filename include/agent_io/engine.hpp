@@ -94,6 +94,9 @@ struct EngineOptions {
     std::uint32_t max_inflight_reads = 64;
     std::uint32_t max_prefetch_reads = 16;
     std::uint32_t max_delta_segments = 4;
+    // Keep the immutable first-build graph and compact a budgeted group of
+    // newer segments. Useful when rewriting the base cannot fit online.
+    bool preserve_base_on_merge = false;
     // Skip small merges below this many live segment bytes. Zero disables the
     // threshold, and the hard manifest slot limit always overrides it.
     std::uint64_t merge_min_bytes = 0;
@@ -178,6 +181,7 @@ struct EngineStats {
     std::uint64_t wal_bytes_written = 0;
     std::uint64_t checkpoint_bytes_written = 0;
     std::uint64_t merge_bytes_written = 0;
+    std::uint64_t compactions_completed = 0;
     std::uint64_t logical_update_bytes = 0;
     std::uint64_t pending_write_count = 0;
     std::uint64_t merge_backlog_bytes = 0;

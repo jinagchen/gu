@@ -37,7 +37,7 @@ public:
     // Files this generation pins. A superseded generation may only be deleted
     // once these are retired: the registry pins a native handle per file, and
     // Windows refuses to unlink a file with an open handle.
-    virtual std::vector<FileId> SegmentFiles() const = 0;
+    virtual std::vector<FileId> SegmentFiles(SegmentId segment) const = 0;
 };
 
 // Read-only description used for run artifacts. Evaluates the same metadata
@@ -52,13 +52,20 @@ struct IndexDescription {
     std::string adapter_name;
 };
 
+struct PriorGeneration {
+    const Manifest& manifest;
+    const IndexAdapter& adapter;
+};
+
 Result<IndexDescription> DescribeIndex(const std::filesystem::path& directory);
 
-// Verifies CURRENT and every declared file hash before returning an adapter.
+// On process startup verifies every file hash. In-process publication may
+// reuse unchanged segments and their already verified, pinned handles.
 Result<OpenedIndex> OpenIndexDirectory(
     const std::filesystem::path& directory,
     std::shared_ptr<BlockReader> reader,
     std::shared_ptr<FileRegistry> registry,
-    std::uint32_t block_bytes, std::uint32_t max_batch_blocks = 64);
+    std::uint32_t block_bytes, std::uint32_t max_batch_blocks = 64,
+    const PriorGeneration* previous = nullptr);
 
 }  // namespace agent_io
