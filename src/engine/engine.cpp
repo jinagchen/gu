@@ -809,19 +809,6 @@ Result<Success> Engine::Impl::RunCompaction(std::chrono::milliseconds timeout) {
 
     std::lock_guard<std::mutex> maintenance_guard(maintenance_mutex);
     RecycleDue(4);
-    bool pending = false;
-    bool full = false;
-    {
-        std::shared_lock guard(mutex);
-        if (closed) return Failure(ErrorCode::closed, "Engine is closed");
-        if (recovery_required) return Error{ErrorCode::recovery_required, recovery_message};
-        pending = delta && delta->CommittedCount() > 0;
-        full = CheckpointNeedsMerge(manifest.segment_count);
-    }
-    if (pending && !full) {
-        const auto flushed = RunCheckpointLocked();
-        if (const auto* error = std::get_if<Error>(&flushed)) return *error;
-    }
 
     Sequence materialized = 0;
     std::uint32_t dimension = 0;
@@ -1054,8 +1041,11 @@ void Engine::Impl::MaintenanceLoop() {
         const bool settled =
             options.maintenance_settle_flush && committed > 0 && committed == previous_committed;
         previous_committed = committed;
-        const bool needs_slot = committed > 0 && CheckpointNeedsMerge(segments);
-        if (!needs_slot && (committed >= trigger || settled)) {
+        // Only the checkpoint policy can flush the WAL tail. Flushing it on
+        // every merge could recreate the slot each merge had just freed.
+        const bool checkpoint_due = committed >= trigger || settled;
+        const bool needs_slot = checkpoint_due && CheckpointNeedsMerge(segments);
+        if (checkpoint_due && !needs_slot) {
             static_cast<void>(RunCheckpoint(std::chrono::seconds(60)));
             previous_committed = 0;
             std::shared_lock guard(mutex);
@@ -1068,8 +1058,8 @@ void Engine::Impl::MaintenanceLoop() {
                 RecordMaintenanceFailure(*error);
             } else if (needs_slot) {
                 static_cast<void>(RunCheckpoint(std::chrono::seconds(60)));
+                previous_committed = 0;
             }
-            previous_committed = 0;
         }
         std::lock_guard<std::mutex> maintenance_guard(maintenance_mutex);
         RecycleDue(4);

@@ -68,7 +68,7 @@
 | --- | --- | --- |
 | 攒够再刷 | `checkpoint_trigger_vectors`（0 = 增量槽位一半） | 按条数摊薄段构造成本，避免一条一落段 |
 | 停顿即刷 | `maintenance_settle_flush`（默认开） | 写入流停下时把不足触发量的残留也落段；这是本阶段唯一的自适应规则，也是消融对象 |
-| 段数预算 | `max_delta_segments` | 段数超过预算即合并 |
+| 段数预算 | `max_delta_segments` | 段数超过预算时合并已落段的记录。检查点仍由行数阈值或停顿规则触发 |
 | 最低合并额度 | `merge_min_bytes`（默认 0 = 关） | 活段总字节不足时拒绝合并，避免为空段付一次全量重写 |
 | 硬上限 | `kMaxManifestSegments = 16` | 清单槽位上限；到顶时检查点返回 `resource_exhausted` 而不是继续堆段 |
 | 写入背压 | 增量槽位上限 | 槽位用尽时 `Insert` 返回 `resource_exhausted`，写入不会靠无限积压换取短期低延迟 |

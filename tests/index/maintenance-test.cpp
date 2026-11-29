@@ -524,6 +524,46 @@ void TestMaintenanceDrainsFullManifest() {
             "checkpoints continue after draining a full manifest");
 }
 
+void TestCompactionKeepsSubthresholdWalTail() {
+    using namespace std::chrono_literals;
+    auto fixture = Prepare("compaction-keeps-wal");
+    auto engine = OpenFixture(fixture, Options());
+    if (!engine) return;
+
+    constexpr VectorId first = 940000;
+    for (std::uint32_t index = 0; index < 2; ++index) {
+        Require(std::holds_alternative<WriteReceipt>(
+                    engine->Insert(first + index, FarVector(fixture, index), WriteOptions{})),
+                "fixture write enters its own segment");
+        Require(std::holds_alternative<CheckpointReceipt>(engine->Checkpoint(5s)),
+                "fixture checkpoint publishes");
+    }
+    Require(std::holds_alternative<WriteReceipt>(
+                engine->Insert(first + 2, FarVector(fixture, 2), WriteOptions{})),
+            "fixture confirms one more write in the WAL");
+    Require(!AsError(engine->Close()), "fixture closes before background compaction");
+
+    auto options = PolicyOptions(8, 2, false, 0);
+    options.preserve_base_on_merge = true;
+    engine = OpenFixture(fixture, options);
+    if (!engine) return;
+
+    const bool merged = WaitFor([&] {
+        const auto stats = engine->Stats();
+        const auto* value = std::get_if<EngineStats>(&stats);
+        return value && value->compactions_completed > 0;
+    }, 5s);
+    Require(merged, "background compaction combines the checkpointed segments");
+    const auto stats = engine->Stats();
+    const auto* value = std::get_if<EngineStats>(&stats);
+    Require(value && value->checkpoint_sequence == 2 && value->published_sequence == 3 &&
+                value->merge_backlog_bytes == DeltaRecordBytes(fixture.dimension),
+            "compaction preserves the subthreshold WAL tail");
+    const auto tail = engine->Get(first + 2);
+    const auto* stored = std::get_if<StoredVector>(&tail);
+    Require(stored && stored->version == 3, "the WAL tail remains visible after compaction");
+}
+
 void TestCheckpointPublishesWithoutChangingAnswers() {
     auto fixture = Prepare("publish");
     auto engine = OpenFixture(fixture, Options());
@@ -1648,6 +1688,7 @@ int main() {
     run("CheckpointRetriesAfterFailedCurrentWrite", &TestCheckpointRetriesAfterFailedCurrentWrite);
     run("CheckpointPublicationFailureBoundaries", &TestCheckpointPublicationFailureBoundaries);
     run("MaintenanceDrainsFullManifest", &TestMaintenanceDrainsFullManifest);
+    run("CompactionKeepsSubthresholdWalTail", &TestCompactionKeepsSubthresholdWalTail);
     run("RestartAfterCheckpointDoesNotReplay", &TestRestartAfterCheckpointDoesNotReplay);
     run("MergesKeepSegmentsBounded", &TestMergesKeepSegmentsBounded);
     run("MergeSurvivesRestart", &TestMergeSurvivesRestart);
