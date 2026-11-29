@@ -984,6 +984,9 @@ def _evaluate(run_dir, *, packed=False, generate_answers=False):
             from packed_snapshot import Snapshot
         state = Snapshot(base)
         updates = {(u64(row["id"]), u64(row["sequence"])): row["_vector"] for row in ordered}
+        used_query_ids = {u64(row["query_id"]) for row in query_rows if row["status"] == "ok"}
+        state.prepare_exact({identifier: vector for identifier, vector in query_vectors.items()
+                             if identifier in used_query_ids}, updates, k)
     else:
         prefixes, updates, _ = replay_prefixes(base, write_rows, snapshots)
     dataset = Dataset(base, updates)
@@ -1017,7 +1020,7 @@ def _evaluate(run_dir, *, packed=False, generate_answers=False):
         live_counts[snapshot] = len(state)
         seen, error = check_neighbours(row, dataset, state, snapshot)
         maximum_error = max(maximum_error, error)
-        truth = (state.exact(row["_query_vector"], k, squared_l2) if packed
+        truth = (state.exact(row["_query_vector"], k, squared_l2, index) if packed
                  else exact_top_k(state, row["_query_vector"], k))
         truth_ids = [identifier for _, identifier, _ in truth]
         require(len(truth_ids) == min(k, len(state)),
