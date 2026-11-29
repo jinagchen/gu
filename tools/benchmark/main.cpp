@@ -1,5 +1,6 @@
 #include "config.hpp"
 #include "engine-target.hpp"
+#include "recover.hpp"
 #include "agent_io/synchronous_storage.hpp"
 #include "../../src/index/digest.hpp"
 
@@ -461,12 +462,22 @@ int RunEngine(const Arguments& arguments, const Config& config, bool& output_cre
 }  // namespace
 
 int wmain(int argc, wchar_t** argv) {
+    if (argc == 4 && std::wstring_view(argv[1]) == L"--recover") {
+        try {
+            CheckRecovery(ReadConfig(argv[2]), argv[3]);
+            return 0;
+        } catch (const std::exception& error) {
+            std::fprintf(stderr, "Recovery check: %s\n", error.what());
+            return 4;
+        }
+    }
     if (argc == 2 && std::wstring(argv[1]) == L"--help") {
         std::puts("vector_bench --config run.json --output new-directory "
                   "[--target engine|contract-test] [--job-metrics metrics.json]\n"
                   "engine runs real static or fixed-trace mixed requests and verifies input hashes.\n"
                   "contract-test accepts only purpose=contract_example.\n"
-                  "Test controls: --test-delay-ms N --test-error-every N (0..60000).");
+                  "Test controls: --test-delay-ms N --test-error-every N (0..60000).\n"
+                  "vector_bench --recover run.json latest-receipts.jsonl");
         return 0;
     }
     bool output_created = false;

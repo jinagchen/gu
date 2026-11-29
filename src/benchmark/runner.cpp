@@ -291,6 +291,7 @@ EngineStats Difference(const EngineStats& before, const EngineStats& after) {
     AGENT_IO_DELTA(wal_bytes_written);
     AGENT_IO_DELTA(checkpoint_bytes_written);
     AGENT_IO_DELTA(merge_bytes_written);
+    AGENT_IO_DELTA(compactions_completed);
 #undef AGENT_IO_DELTA
     return delta;
 }
@@ -435,6 +436,13 @@ class Phase {
 
     bool Sample(std::uint64_t sampled_ns) {
         JsonLine line(sample_buffer_);
+        if (const auto result = target_.Stats(); std::holds_alternative<EngineStats>(result)) {
+            const auto& stats = std::get<EngineStats>(result);
+            report_.sampled_peak_pending_writes =
+                (std::max)(report_.sampled_peak_pending_writes, stats.pending_write_count);
+            report_.sampled_peak_merge_backlog_bytes =
+                (std::max)(report_.sampled_peak_merge_backlog_bytes, stats.merge_backlog_bytes);
+        }
         PROCESS_MEMORY_COUNTERS_EX process{};
         process.cb = sizeof(process);
         JOBOBJECT_EXTENDED_LIMIT_INFORMATION job{};

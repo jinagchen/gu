@@ -111,7 +111,7 @@ if(AGENT_IO_BOOST_INCLUDE)
         BOOST_JSON_NO_LIB BOOST_CONTAINER_NO_LIB)
     target_compile_features(agent_io_benchmark_json PUBLIC cxx_std_20)
     add_executable(vector_bench tools/benchmark/main.cpp tools/benchmark/config.cpp
-        tools/benchmark/engine-target.cpp)
+        tools/benchmark/engine-target.cpp tools/benchmark/recover.cpp)
     target_link_libraries(vector_bench PRIVATE agent_io_engine)
     target_link_libraries(vector_bench PRIVATE agent_io_benchmark agent_io_benchmark_json)
     add_executable(vector_tool tools/agent/vector-tool.cpp)

@@ -1,0 +1,11 @@
+{
+  "registered_at": null,
+  "query_qps_min": null,
+  "read_p99_ms_max": null,
+  "write_p99_ms_max": null,
+  "write_amplification_max": null,
+  "rejected_fraction_max": null,
+  "pending_writes_max": null,
+  "drain_ms_max": null,
+  "merge_backlog_bytes_max": null
+}

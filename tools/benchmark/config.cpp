@@ -225,7 +225,8 @@ Config ReadConfig(const std::filesystem::path& path) {
     const auto& engine = Object(root.at("engine"), {"directory", "io_backend", "direct_reads",
         "cache_policy", "block_bytes", "memory", "rebuild_memory", "resources",
         "read_scheduling", "wal", "max_queries", "max_pending_writes", "max_inflight_reads",
-        "max_prefetch_reads", "max_delta_segments", "group_commit_window_ms"});
+        "max_prefetch_reads", "max_delta_segments", "group_commit_window_ms"},
+        {"preserve_base_on_merge", "checkpoint_trigger_vectors", "maintenance_settle_flush"});
     Text(engine.at("directory"));
     const auto backend = Text(engine.at("io_backend"));
     Require(backend == "synchronous" || backend == "windows_iocp", "Invalid I/O backend");
@@ -339,6 +340,15 @@ Config ReadConfig(const std::filesystem::path& path) {
         target.max_inflight_reads = inflight;
         target.max_prefetch_reads = prefetch;
         target.max_delta_segments = U32(engine.at("max_delta_segments"), true);
+        for (const auto key : {"preserve_base_on_merge", "maintenance_settle_flush"})
+            if (const auto* value = engine.if_contains(key))
+                if (!value->is_bool()) throw ConfigError(std::string(key) + " must be boolean");
+        if (const auto* value = engine.if_contains("preserve_base_on_merge"))
+            target.preserve_base_on_merge = value->as_bool();
+        if (const auto* value = engine.if_contains("maintenance_settle_flush"))
+            target.maintenance_settle_flush = value->as_bool();
+        if (const auto* value = engine.if_contains("checkpoint_trigger_vectors"))
+            target.checkpoint_trigger_vectors = U32(*value, true);
         target.group_commit_window = std::chrono::milliseconds(
             static_cast<std::int64_t>(U64(engine.at("group_commit_window_ms"))));
     }
@@ -543,6 +553,10 @@ boost::json::object Summary(const BenchmarkOptions& options, const BenchmarkRepo
         {"end_to_end", Latency(report.timeout_end_to_end)},
         {"queue", Latency(report.timeout_queue)}, {"service", Latency(report.timeout_service)}};
     output["query_log_bytes"] = std::to_string(report.query_log_bytes);
+    output["compactions_completed"] = std::to_string(report.counter_delta.compactions_completed);
+    output["sampled_peak_pending_writes"] = std::to_string(report.sampled_peak_pending_writes);
+    output["sampled_peak_merge_backlog_bytes"] =
+        std::to_string(report.sampled_peak_merge_backlog_bytes);
     output["sample_log_bytes"] = std::to_string(report.sample_log_bytes);
     output["cleanup_ns"] = std::to_string(report.cleanup_ns);
     output["warmup_elapsed_ns"] = std::to_string(report.warmup_elapsed_ns);
