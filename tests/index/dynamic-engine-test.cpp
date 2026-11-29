@@ -602,6 +602,20 @@ void TestRecoveryLiveCountCountsIds() {
     }
 }
 
+void TestRecoveryRejectsConflictingInserts() {
+    for (const bool already_in_base : {false, true}) {
+        auto fixture = Prepare("conflicting_insert");
+        if (fixture.index.empty()) continue;
+        const auto path = WriteWalHeader(fixture, "conflicting-insert.log",
+                                         FixtureInstance(fixture), 1);
+        const VectorId id = already_in_base ? fixture.identifiers.front() : kTailConfirmed;
+        Require(AppendFramePrefix(path, 1, id, kFirstValues, 0), "append complete insert record");
+        if (!already_in_base)
+            Require(AppendFramePrefix(path, 2, id, kNextValues, 0), "append conflicting insert record");
+        ExpectUnchangedCorruption(fixture, Options());
+    }
+}
+
 int TailRecoveryChild(const char* index_path) {
     auto opened = Engine::Open(index_path, Options());
     auto* engine = std::get_if<std::unique_ptr<Engine>>(&opened);
@@ -1541,6 +1555,7 @@ int main(int argc, char** argv) {
     TestConcurrentQueriesAndWrites();
     TestRecoveryReplaysConfirmedWrites();
     TestRecoveryLiveCountCountsIds();
+    TestRecoveryRejectsConflictingInserts();
     TestTornTailThenConfirmedWriteSurvivesAnotherOpen();
     TestEmptyLatestWalIsAdopted();
     TestRotatedEmptyWalIsAdopted();

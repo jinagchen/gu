@@ -1247,14 +1247,21 @@ Result<std::unique_ptr<Engine>> Engine::Open(const std::filesystem::path& direct
         std::unordered_set<VectorId> counted;
         std::uint64_t new_ids = 0;
         for (const auto& record : report.records) {
+            const bool first_in_wal = counted.insert(record.id).second;
+            bool already_exists = !first_in_wal;
+            if (first_in_wal) {
+                const auto in_base = impl->ExistsInBase(record.id);
+                if (const auto* error = std::get_if<Error>(&in_base)) return *error;
+                already_exists = std::get<bool>(in_base);
+            }
+            if (record.operation == WalOperation::insert && already_exists)
+                return Failure(ErrorCode::corruption, "WAL insert reuses an existing vector ID");
+            if (!already_exists) ++new_ids;
+
             const auto restored = impl->delta->RestoreRecord(record.id, record.sequence,
                                                              record.values);
             if (const auto* error = std::get_if<Error>(&restored)) return *error;
             impl->logical_update_bytes += record.values.size() * sizeof(float);
-            if (!counted.insert(record.id).second) continue;
-            auto in_base = impl->ExistsInBase(record.id);
-            if (const auto* error = std::get_if<Error>(&in_base)) return *error;
-            if (!std::get<bool>(in_base)) ++new_ids;
         }
         impl->live_count = impl->manifest.live_count + new_ids;
         // Replayed IDs are visible but not stored in any segment yet, exactly
