@@ -419,6 +419,19 @@ Config ReadConfig(const std::filesystem::path& path) {
     return config;
 }
 
+std::uint64_t FixedTraceWorkspaceBytes(const Config& config) {
+    const auto& spec = config.effective.at("trace").as_object();
+    const auto writes = U64(spec.at("operations"), true);
+    const auto queries = U64(spec.at("queries"), true);
+    Require(queries <= UINT32_MAX && writes <= UINT32_MAX - queries,
+            "Trace length exceeds its supported range");
+    // Charge the event and the temporary uniqueness set, each with a copy
+    // of an operation ID of up to 128 bytes. JSON is parsed one row at a time.
+    constexpr std::uint64_t bytes_per_event = 512;
+    static_assert(sizeof(BenchmarkEvent) + 2 * (129 + sizeof(std::string)) <= bytes_per_event);
+    return (writes + queries) * bytes_per_event;
+}
+
 std::vector<BenchmarkEvent> ReadTrace(const Config& config) {
     std::ifstream input(config.trace, std::ios::binary);
     Require(static_cast<bool>(input), "Cannot open the fixed trace");
@@ -426,12 +439,8 @@ std::vector<BenchmarkEvent> ReadTrace(const Config& config) {
     std::set<std::string> ids;
     std::array<std::uint64_t, 3> counts{};
     const auto& spec = config.effective.at("trace").as_object();
-    const auto writes = U64(spec.at("operations"), true);
     const auto queries = U64(spec.at("queries"), true);
-    Require(queries <= UINT32_MAX && writes <= UINT32_MAX - queries,
-            "Trace length exceeds its supported range");
-    const auto total = writes + queries;
-    Require(total <= config.memory.workspace_bytes / 512, "Trace exceeds workspace budget");
+    const auto total = U64(spec.at("operations"), true) + queries;
     events.reserve(static_cast<std::size_t>(total));
     char line[4097];
     while (input.getline(line, sizeof(line))) {

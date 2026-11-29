@@ -359,10 +359,10 @@ int RunEngine(const Arguments& arguments, const Config& config, bool& output_cre
         if (std::filesystem::absolute(arguments.config).lexically_normal().parent_path() !=
             arguments.output)
             throw ConfigError("The mixed run configuration must be in the output directory");
-        const auto byte_count = std::filesystem::file_size(config.trace);
-        if (byte_count > config.memory.workspace_bytes / 8)
-            throw ConfigError("The fixed trace exceeds the workspace budget");
-        trace_memory = Take(governor->TryReserve({MemoryRegion::workspace, byte_count * 8}));
+        auto reserved = governor->TryReserve({MemoryRegion::workspace, FixedTraceWorkspaceBytes(config)});
+        if (std::holds_alternative<Error>(reserved))
+            throw ConfigError("The fixed trace exceeds the remaining workspace budget");
+        trace_memory = Take(std::move(reserved));
         if (FormatDigest(Take(HashFile(config.trace))) != config.trace_sha256)
             throw ConfigError("Fixed trace SHA256 mismatch");
         events = ReadTrace(config);
