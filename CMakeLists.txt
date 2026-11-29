@@ -178,6 +178,7 @@ if(TARGET vector_bench AND EXISTS "${AGENT_IO_TEST_PYTHON}")
         "${CMAKE_CURRENT_SOURCE_DIR}/tools/benchmark/check-mixed.py"
         --binary $<TARGET_FILE:vector_bench> --build $<TARGET_FILE:vector_build>
         --job-runner $<TARGET_FILE:job_runner>
+        --cache-policy disabled --duration-ms 8000 --ops-per-second 50
         --output-parent "${CMAKE_CURRENT_BINARY_DIR}/benchmark-mixed-$<CONFIG>")
     set_tests_properties(benchmark_mixed PROPERTIES TIMEOUT 120)
 endif()
