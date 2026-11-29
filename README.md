@@ -8,9 +8,9 @@
 | 赛题编号 | proj47 |
 | 赛题名称 | 面向 Agent 记忆的向量检索系统 I/O 优化 |
 
-技术路线为 C++20 核心加 Python 评测，当前平台为原生 Windows x64。Engine 支持静态检索、插入、更新、WAL 恢复、检查点和后台合并。真实 Engine 混合基准可运行 95:5 和 80:20 小矩阵。复测结果及规模、性能与设备试验的待验项见[前七阶段问题清单](docs/stages-1-7-issue-register.md)及[项目状态](docs/project-status.md)。
+技术路线为 C++20 核心加 Python 评测，当前平台为原生 Windows x64。Engine 支持静态检索、插入、更新、WAL 恢复、检查点和后台合并。常驻 HTTP 服务让独立客户端和 LangChain 共用一个可写 Engine。比赛驱动在 Windows Job 限额内执行固定轨迹，离线计算精确答案，再以同一限额核对重启后的写入收据。
 
-华北区域赛**报名截止：2026 年 12 月 6 日**；**初赛作品提交截止：2026 年 12 月 11 日 23:59**（希冀赛题窗口）。准备完整工程、设计实现文档、过程资料、进展汇报幻灯片和仓库内解说视频；用队伍账号核对报名状态、提交入口和回执。[赛程与提交清单](docs/open-questions.md#已核实的赛程与提交信息)
+**初赛作品提交截止：2026 年 12 月 11 日 23:59**（希冀赛题窗口）。准备完整工程、设计实现文档、过程资料、进展汇报幻灯片和仓库内解说视频。[赛程与提交清单](docs/open-questions.md#已核实的赛程与提交信息)
 
 ## 许可证
 
@@ -31,7 +31,7 @@ Copyright 2026 proj47-RecallFlow contributors.
 
 - [需求确认基线](docs/requirements.md)：22 项可追踪需求，区分任务书规定、选定优化方向和工程约定。
 - [验收矩阵](docs/acceptance-matrix.md)：逐项测试方法、通过条件和已有组件级证据，完整系统验收待执行。
-- [待确认事项](docs/open-questions.md)记录部分确认的 Q-01、Q-09 和 8 项待官方确认的问题。任务分配 Q-11 和本机工程可行性 Q-12 已关闭。
+- [评测与交付口径](docs/open-questions.md)记录 Q-02 至 Q-09 的团队选择和 Q-10 的评分跟进。任务分配 Q-11 和本机工程可行性 Q-12 已关闭。
 
 两人任务分配已完成。按用户要求，姓名、熟练度和工时无需登记。八周计划供研发排期参考，初赛材料按公布的赛程准备。
 
@@ -112,7 +112,7 @@ docs/                 设计、实验方法和相关工作
 
 ### 完整测试的前置条件
 
-- **使用 ASCII 路径。** 建议把源码检出到 `D:\agent-io`，并使用只含 ASCII 字符的构建、运行和临时目录。含中文等非 ASCII 字符的路径传给首建时，可能报 `Input paths must be ASCII`。`build_contract` 例外：目标路径非 ASCII 时它会把用例工作区移到 ASCII 临时目录，因此不因检出目录名失败；显式传 `--output` 的其他脚本仍需 ASCII 输出目录。在运行下方命令前，先创建 `D:\agent-io-tmp`，并在当前 PowerShell 中将 `TEMP` 和 `TMP` 都设为该目录。
+- **路径。** 原生 `vector_build` 和 HTTP 服务接受 Windows Unicode 路径。外部 DiskANN 0.6.1 构图程序使用窄字符参数，比赛驱动在运行目录内为它传入相对 ASCII 文件名。单独运行旧探针时建议使用 ASCII 路径。
 - **使用 LF 检出。** `.gitattributes` 默认以 LF 检出文本，标记为 `-text` 的历史工件和补丁保留原始字节。已有工作副本可用 `git ls-files --eol -- evaluation/examples/stage3-b/trace.jsonl` 检查是否为 `w/lf`；如果看到 `w/crlf` 或测试报 `Checksum mismatch: trace.jsonl`，请将包含此规则的版本重新检出到新的 ASCII 目录，保留原工作副本中的未提交改动。
 
 在已加载 Visual Studio 工具环境的 PowerShell 中运行：
@@ -148,20 +148,22 @@ Python 侧校验命令（使用 `.venv` 中的解释器）：
 
 完整阶段二验证使用 `.\tools\environment\bootstrap-stage2.ps1`，包括固定依赖、Release/Debug 检查、Python 隔离依赖、小数据查询、故障注入及新旧索引共存资源演练。默认数据目录为 `D:\agent-io-stage2\20261110`。依赖与许可证见[第三方记录](docs/third-party.md)，结果、容量估算和限制见[阶段二验收](docs/stage2-completion.md)。
 
-### LangChain 本机适配
+### 常驻服务与 LangChain
 
-`vector_tool` 将 `search`、`insert`、`upsert` 接到同一 Engine，适配器通过 LangChain 的 `StructuredTool` 提供三个工具。每次调用单独打开索引，返回结果或结构化错误。下面的检查创建独立的小索引，验证跨进程可见性、重复插入和无效查询。
+`vector_service` 在 Windows 本机回环地址持有一个可写 Engine。独立客户端与 LangChain `StructuredTool` 共享同一服务地址。下面的检查自建小索引，演示两个客户端交叠读写、确认后读回、重复插入、过载、退出和重启。[HTTP 接口](docs/http-service.md)
 
 ```powershell
 .\.venv\Scripts\python.exe -m venv build/agent-demo-venv
 $agentPython = 'build/agent-demo-venv/Scripts/python.exe'
 & $agentPython -m pip install -r tools/agent/requirements.txt
-cmake --build build/windows --config Release --target vector_tool vector_build
-& $agentPython tools/agent/check-langchain.py --binary build/windows/Release/vector_tool.exe `
-  --build build/windows/Release/vector_build.exe --output-parent D:/agent-io-demo
+cmake --build build/windows --config Release --target vector_service vector_build
+& $agentPython tools/agent/check-http.py --binary build/windows/Release/vector_service.exe `
+  --build build/windows/Release/vector_build.exe --output-parent runs/http-demo --langchain
 ```
 
-应用从 [适配器](tools/agent/langchain_adapter.py) 调用 `create_tools(binary, index)`，传入构建产物和已有索引目录。调用会锁定索引，用于本机单实例演示。设置 `AGENT_IO_AGENT_TEST_PYTHON` 为该虚拟环境解释器的绝对路径可将 `langchain_adapter` 加入 CTest。
+启动已有索引时运行 `vector_service.exe <索引目录> 0`，并使用标准输出的地址。独立客户端运行 `python tools/agent/http_client.py <地址> ready`。LangChain 应用调用 `create_http_tools(address)`。既有 `vector_tool` 和 `create_tools(binary, index)` 继续提供每次调用打开索引的 CLI 适配。设置 `AGENT_IO_AGENT_TEST_PYTHON` 为示例虚拟环境解释器的绝对路径可注册两种 LangChain CTest。
+
+比赛数据与负载、内存计量、离线交付和验收条件见[初赛实施与验收方案](docs/implementation-plan-2026-11-28.md)。
 
 完整架构、内存预算、实验矩阵和排期见同目录参赛技术方案。
 
