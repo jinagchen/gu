@@ -58,12 +58,14 @@ def require(condition, message):
         raise ContractError(message)
 
 
-def shape(value, fields, where=""):
+def shape(value, fields, where="", optional=()):
     require(type(value) is dict, f"Expected object{where}")
     expected = set(fields)
-    require(set(value) == expected,
-            f"Fields mismatch{where}: missing={sorted(expected - set(value))}, "
-            f"extra={sorted(set(value) - expected)}")
+    allowed = expected | set(optional)
+    missing = sorted(expected - set(value))
+    extra = sorted(set(value) - allowed)
+    require(not missing and not extra,
+            f"Fields mismatch{where}: missing={missing}, extra={extra}")
 
 
 def text(value, maximum=None):
@@ -248,7 +250,7 @@ def validate_engine(engine, dimension):
                    "memory", "rebuild_memory", "resources", "read_scheduling", "wal",
                    "max_queries", "max_pending_writes", "max_inflight_reads",
                    "max_prefetch_reads", "max_delta_segments", "group_commit_window_ms"),
-          " (engine)")
+          " (engine)", optional=("checkpoint_trigger_vectors", "merge_min_bytes"))
     text(engine["directory"])
     require(engine["io_backend"] in ("synchronous", "windows_iocp"), "Invalid backend")
     require(engine["cache_policy"] in ("disabled", "clock"), "Invalid cache policy")
@@ -278,6 +280,10 @@ def validate_engine(engine, dimension):
         u32(engine[key], positive=True)
     require(engine["max_delta_segments"] <= 4, "ReadView delta capacity exceeded")
     u32(engine["max_prefetch_reads"])
+    if "checkpoint_trigger_vectors" in engine:
+        u32(engine["checkpoint_trigger_vectors"])
+    if engine.get("merge_min_bytes") is not None:
+        u64(engine["merge_min_bytes"])
     require(u64(engine["group_commit_window_ms"]) <= (1 << 63) - 1, "chrono overflow")
     scheduling = engine["read_scheduling"]
     shape(scheduling, ("demand_reserve", "background_reserve", "max_background_reads",
@@ -954,8 +960,6 @@ def _evaluate(run_dir):
             result["notes"].append(
                 "Raw Job high-water mark exceeds the limit; retain the original evidence "
                 "and investigate rejected allocations before resource acceptance.")
-        (run_dir / "evaluation.json").write_text(
-            json.dumps(result, indent=2) + "\n", encoding="utf-8", newline="\n")
         return result
 
     prefixes, updates, sequences = replay_prefixes(base, write_rows, snapshots)
@@ -1048,18 +1052,20 @@ def _evaluate(run_dir):
             "Protocol completeness is not evidence that the 0.85 recall target was reached.",
         ],
     }
-    (run_dir / "evaluation.json").write_text(
-        json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")
     return result
 
 
-def evaluate(run_dir):
+def evaluate(run_dir, *, write_report=True):
     run_dir = Path(run_dir).resolve()
-    report = artifact_path(run_dir, "evaluation.json")
+    report = artifact_path(run_dir, "evaluation.json") if write_report else None
     try:
-        return _evaluate(run_dir)
+        result = _evaluate(run_dir)
+        if report is not None:
+            report.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n",
+                              encoding="utf-8", newline="\n")
+        return result
     except (ContractError, OSError, ValueError, KeyError, TypeError) as error:
-        if run_dir.is_dir():
+        if report is not None and run_dir.is_dir():
             report.write_text(json.dumps({"verdict": "invalid", "diagnostic": str(error)}) + "\n",
                               encoding="utf-8", newline="\n")
         raise
