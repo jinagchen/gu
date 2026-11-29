@@ -1,6 +1,6 @@
 # 本机 Windows 平台约定
 
-决策日期：2026 年 11 月 10 日。用户确定使用本机原生 Windows 开发、运行和评测，不使用 WSL 或租用服务器作为当前运行环境。当前冻结基线为 DESIGN-1.1 / [API-1.2](interface-contract.md)；任务书正文与需求编号不变。性能组和设备试验的工程配置见[实施计划](implementation-plan-2026-11-28.md#写入与设备故障验收)。
+决策日期：2026 年 11 月 10 日。用户确定使用本机原生 Windows 开发、运行和评测，不使用 WSL 或租用服务器作为当前运行环境。当前冻结基线为 DESIGN-1.1 / [API-1.2](interface-contract.md)；任务书正文与需求编号不变。性能和进程恢复的工程配置见[实施计划](implementation-plan-2026-11-28.md#写入与进程恢复验收)。
 
 平台决策时采用 API-1.1。2026 年 11 月 11 日新增 [第三阶段 A 契约](stage3-a-contract.md)时修订为 API-1.2，11 月 17 日随设计冻结；平台路线和本文件的持久化限制不变。
 
@@ -14,7 +14,7 @@
 | 绕过系统文件数据缓存 | FILE_FLAG_NO_BUFFERING | 本机临时文件探针通过，不宣称绕过设备缓存 |
 | 异步读取 | FILE_FLAG_OVERLAPPED + IOCP | 独立探针、真实静态 Engine 及混合小矩阵已验证。正式规模仍待验 |
 | 缓冲对齐 | FileStorageInfo 探测，按逻辑/物理扇区和块大小分配 | 本次逻辑扇区 512 字节，保守地址对齐 4096 字节；正式数据卷需重新探测 |
-| WAL 写入与刷盘 | 普通顺序 WriteFile + FlushFileBuffers | 已接入 Engine，覆盖轮换、失败与进程终止。物理断电待验 |
+| WAL 写入与刷盘 | 普通顺序 WriteFile + FlushFileBuffers | 已接入 Engine，覆盖轮换、失败与进程终止 |
 | 目录独占 | 独占打开 LOCK 的 HANDLE，生命周期覆盖 Engine | Engine 持独占锁校验并重放 WAL，恢复完成后才对外服务 |
 | 内存限制 | 独立 benchmark Job Object 设置提交内存限额 | 已有启动器、子进程归属、提交拒绝及小数据构建/查询/重建计量；官方口径未关闭 |
 
@@ -30,7 +30,7 @@ Engine 完整追加 WAL 并成功执行 `FlushFileBuffers` 后发布内存视图
 
 新段及清单使用唯一文件名，关闭或刷盘后才允许被发布清单引用。CURRENT 替换使用 ReplaceFileW，首次创建使用同卷 MoveFileExW；完整步骤见[存储协议](storage-protocol.md)。ReplaceFileW 的 REPLACEFILE_WRITE_THROUGH 标志不受支持，不能借此声称已同步目录。
 
-本机 NTFS 已覆盖发布与恢复的进程故障回归。检查点采纳后可以回收完全被覆盖的封闭 WAL。系统掉电与设备故障仍待实测。回收规则见[清单发布协议](storage-protocol.md#5-清单发布协议)。
+本机 NTFS 已覆盖发布与恢复的进程故障回归。检查点采纳后可以回收完全被覆盖的封闭 WAL。回收规则见[清单发布协议](storage-protocol.md#5-清单发布协议)。
 
 ## 3 内存计量
 

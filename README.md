@@ -31,7 +31,7 @@ Copyright 2026 proj47-RecallFlow contributors.
 
 - [需求确认基线](docs/requirements.md)：22 项可追踪需求，区分任务书规定、选定优化方向和工程约定。
 - [验收矩阵](docs/acceptance-matrix.md)：逐项测试方法、通过条件和已有组件级证据，完整系统验收待执行。
-- [评测与交付口径](docs/open-questions.md)记录 Q-02 至 Q-09 的团队选择和 Q-10 的评分跟进。任务分配 Q-11 和本机工程可行性 Q-12 已关闭。
+- [评测与交付口径](docs/open-questions.md)记录 Q-02 至 Q-09 的团队选择和 Q-10 的公开评分核查。任务分配 Q-11 和本机工程可行性 Q-12 已关闭。
 
 两人任务分配已完成。按用户要求，姓名、熟练度和工时无需登记。八周计划供研发排期参考，初赛材料按公布的赛程准备。
 
@@ -50,6 +50,7 @@ Copyright 2026 proj47-RecallFlow contributors.
 - [第六阶段 B：动态闭环](docs/stage6-b-completion.md)：序号分配、增量层发布、查询融合与 WAL 重放；确认与可见延迟、恢复耗时和写放大的实测。
 - [第七阶段 A：固定后台读配额](docs/stage7-a-read-scheduling.md)：后台读按预留槽调度，可独立于合并任务启用。
 - [第七阶段 B：检查点、合并与回收](docs/stage7-b-completion.md)：增量落段、清单代次切换、后台合并、旧段目录回收，以及交付批次的维护消融和短时定速负载。
+- [前七阶段补验记录](docs/stages-1-7-acceptance-2026-11-29.md)记录全量 SIFT1M、Agent 负载、恢复、性能对照与离线交付的本机结果。
 
 公开声明位于 [engine.hpp](include/agent_io/engine.hpp)、[storage.hpp](include/agent_io/storage.hpp) 和 [index.hpp](include/agent_io/index.hpp)。Engine 已按声明实现静态查询、动态写入、恢复、检查点与后台整理；同步存储已有独立实现。协议示例放在 configs/examples 和 evaluation/examples；阶段二小数据实测另见[验收记录](docs/stage2-completion.md)，不与协议示例混用。
 
