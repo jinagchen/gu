@@ -1,0 +1,14 @@
+{
+  "registered_at": "2026-11-29T15:14:30+08:00",
+  "calibration": "sift1m-15-calibration",
+  "calibration_sha256": "c6610c9106cd364cf8ccb4460012ab2cc53fd7a1aef04b2ca92bde77d476bf23",
+  "basis": "SIFT1M, 73 MiB, Release, synchronous CLOCK, 8 workers, 10 offered ops/s, 80:20. QPS floor is 95% of offered queries. Latency and amplification caps round up roughly twice the observed calibration. Backlog, pending and drain headroom is fixed before the long trials.",
+  "query_qps_min": 7.6,
+  "read_p99_ms_max": 750,
+  "write_p99_ms_max": 400,
+  "write_amplification_max": 128,
+  "rejected_fraction_max": 0.01,
+  "pending_writes_max": 16,
+  "drain_ms_max": 2000,
+  "merge_backlog_bytes_max": 71680
+}
