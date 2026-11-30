@@ -1188,7 +1188,9 @@ void TestCheckpointDoesNotReturnStaleVersions() {
 
 void TestQueriesStayExactAfterMerge() {
     auto fixture = Prepare("merge-exact", 4096, 128, 32);
-    EngineOptions merge_options = PolicyOptions(4, 2, true, 0);
+    constexpr std::uint32_t write_pairs = 24;
+    // Flush the entire burst together, then merge the base and the flushed segment.
+    EngineOptions merge_options = PolicyOptions(write_pairs * 2, 1, false, 0);
     merge_options.io_backend = IoBackend::windows_iocp;
     auto engine = OpenFixture(fixture, merge_options);
     if (!engine) return;
@@ -1255,7 +1257,7 @@ void TestQueriesStayExactAfterMerge() {
     score_against("base", before_merge);
     Require(before_merge == queries.size(), "the first-build graph answers the exact top-10");
 
-    for (std::uint32_t index = 0; index < 24; ++index) {
+    for (std::uint32_t index = 0; index < write_pairs; ++index) {
         std::vector<float> values = VectorFor(fixture, (index * 37) % fixture.count);
         values[0] = static_cast<float>(values[0] + 0.01);
         const auto receipt = engine->Insert(700000 + index, values, WriteOptions{});
@@ -1273,7 +1275,8 @@ void TestQueriesStayExactAfterMerge() {
     const bool merged = WaitFor([&] {
         const auto stats = engine->Stats();
         const auto* value = std::get_if<EngineStats>(&stats);
-        return value && value->merge_bytes_written > 0 && value->maintenance_failures == 0;
+        return value && value->checkpoint_sequence == write_pairs * 2 &&
+               value->merge_bytes_written > 0 && value->maintenance_failures == 0;
     }, std::chrono::seconds(30));
     Require(merged, "a merge completes without a maintenance failure");
 
