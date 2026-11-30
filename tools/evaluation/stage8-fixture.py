@@ -89,7 +89,7 @@ def main(argv=None):
     parser.add_argument("--workers", type=int, default=1)
     parser.add_argument("--memory-mib", type=int, default=256)
     parser.add_argument("--cache-mib", type=int, default=0,
-                        help="0 keeps the fixture default of 40% of total memory")
+                        help="0 keeps the fixture default of 40%% of total memory")
     parser.add_argument("--io-backend", choices=("synchronous", "windows_iocp"),
                         default="windows_iocp")
     parser.add_argument("--prefetch-blocks", type=int, default=4)
