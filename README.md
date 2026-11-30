@@ -50,6 +50,7 @@ Copyright 2026 proj47-RecallFlow contributors.
 - [第六阶段 B：动态闭环](docs/stage6-b-completion.md)：序号分配、增量层发布、查询融合与 WAL 重放；确认与可见延迟、恢复耗时和写放大的实测。
 - [第七阶段 A：固定后台读配额](docs/stage7-a-read-scheduling.md)：后台读按预留槽调度，可独立于合并任务启用。
 - [第七阶段 B：检查点、合并与回收](docs/stage7-b-completion.md)：增量落段、清单代次切换、后台合并、旧段目录回收，以及交付批次的维护消融和短时定速负载。
+- [第八阶段 B：系统验证](docs/stage8-b-completion.md)记录 19 个合成负载配置的重复实验、退化对照及复现命令。
 - [前七阶段补验记录](docs/stages-1-7-acceptance-2026-11-29.md)记录全量 SIFT1M、Agent 负载、恢复、性能对照与离线交付的本机结果。
 
 公开声明位于 [engine.hpp](include/agent_io/engine.hpp)、[storage.hpp](include/agent_io/storage.hpp) 和 [index.hpp](include/agent_io/index.hpp)。Engine 已按声明实现静态查询、动态写入、恢复、检查点与后台整理；同步存储已有独立实现。协议示例放在 configs/examples 和 evaluation/examples；阶段二小数据实测另见[验收记录](docs/stage2-completion.md)，不与协议示例混用。

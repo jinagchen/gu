@@ -17,7 +17,7 @@ namespace agent_io {
 namespace {
 
 constexpr std::uint32_t kPageEntries = 128;  // 4096 / 32
-constexpr std::uint32_t kEntrySeeds = 16;
+constexpr std::uint32_t kEntrySeeds = 32;
 constexpr const char* kAdapterName = "agent_io_native_graph";
 constexpr std::uint64_t kMaxMetadataBytes = 1u << 20;
 
@@ -434,12 +434,18 @@ private:
         // local neighbourhood. A fixed deterministic spread of entry seeds (the
         // baseline stands in for hierarchical upper layers) keeps every region
         // reachable without inflating the visited set.
+        //
+        // The seeds are evenly spaced over the node ids rather than stepped by a
+        // hashed stride: a stride that shares a factor with the number of
+        // clusters only ever lands in a few of them, and every query in the
+        // unseeded clusters then answers from the wrong region. Even spacing
+        // does not care how the data is clustered.
         std::vector<NativeNodeId> seeds;
         seeds.reserve(kEntrySeeds);
         const std::uint64_t count = state.descriptor.node_count;
-        const std::uint64_t stride = 0x9E3779B97F4A7C15ull % count | 1ull;
         for (std::uint32_t index = 0; index < kEntrySeeds && seeds.size() < count; ++index) {
-            const auto candidate = static_cast<NativeNodeId>((index * stride) % count);
+            const auto candidate = static_cast<NativeNodeId>(
+                static_cast<std::uint64_t>(index) * count / kEntrySeeds);
             if (std::find(seeds.begin(), seeds.end(), candidate) != seeds.end()) continue;
             seeds.push_back(candidate);
         }

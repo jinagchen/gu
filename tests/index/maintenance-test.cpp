@@ -84,8 +84,11 @@ struct Fixture {
 
 std::uint64_t g_serial = 0;
 
-Fixture Prepare(const std::string& name) {
+Fixture Prepare(const std::string& name, std::uint32_t count = 384,
+                std::uint32_t dimension = 8, std::uint32_t degree = 16) {
     Fixture fixture;
+    fixture.count = count;
+    fixture.dimension = dimension;
     fixture.root = std::filesystem::temp_directory_path() /
         ("agent_io_maintenance_" + name + "_" + std::to_string(GetCurrentProcessId()) + "_" +
          std::to_string(++g_serial));
@@ -102,7 +105,10 @@ Fixture Prepare(const std::string& name) {
     fixture.values.assign(static_cast<std::size_t>(fixture.count) * fixture.dimension, 0.0f);
     fixture.identifiers.resize(fixture.count);
     for (std::uint32_t index = 0; index < fixture.count; ++index) {
-        const std::uint32_t cluster = index % clusters;
+        // Scatter cluster membership instead of assigning it by row number.
+        // A row-modulo layout aliases with any evenly spaced entry seeds, which
+        // makes a search defect look like a fixture property.
+        const std::uint32_t cluster = static_cast<std::uint32_t>(NextRandom(seed) % clusters);
         for (std::uint32_t component = 0; component < fixture.dimension; ++component) {
             const double noise = (NextUnit(seed) - 0.5) * 0.05;
             fixture.values[static_cast<std::size_t>(index) * fixture.dimension + component] =
@@ -129,7 +135,7 @@ Fixture Prepare(const std::string& name) {
     request.vectors_path = vectors_path;
     request.ids_path = ids_path;
     request.dimension = fixture.dimension;
-    request.max_degree = 16;
+    request.max_degree = degree;
     request.build_beam = 4;
     request.vector_count = fixture.count;
     request.staging_directory = fixture.staging;
@@ -1088,6 +1094,244 @@ void TestDiskSegmentBudgetIncludesRetiredFiles() {
 
 // A generation switch replaces the adapter under readers. Queries running while
 // maintenance publishes must never fail and never see a different answer.
+// A merge rebuilds the graph from the merged rows. The rebuilt graph has to be
+// navigable exactly like the one it replaces: a query that answered the exact
+// top-10 before the merge must still answer it after, or the merge silently
+// starts returning neighbours from the wrong cluster.
+void TestCheckpointDoesNotReturnStaleVersions() {
+    // A checkpoint moves an upsert out of the delta into a small segment. If the
+    // moved vector is far from its old position, the incremental segment's copy
+    // is pruned by the per-segment candidate window and the stale base row wins
+    // on distance alone. The answer must follow the newest version instead.
+    auto fixture = Prepare("stale-version", 2048, 16, 16);
+    EngineOptions options = PolicyOptions(4, 2, true, 0);
+    options.io_backend = IoBackend::windows_iocp;
+    auto engine = OpenFixture(fixture, options);
+    if (!engine) return;
+
+    std::vector<std::vector<float>> state;
+    std::vector<VectorId> ids;
+    std::vector<Sequence> versions;
+    for (std::uint32_t index = 0; index < fixture.count; ++index) {
+        state.push_back(VectorFor(fixture, index));
+        ids.push_back(fixture.identifiers[index]);
+        versions.push_back(0);
+    }
+    const auto exact = [&](const std::vector<float>& query) {
+        std::vector<std::pair<double, VectorId>> scored;
+        scored.reserve(state.size());
+        for (std::size_t row = 0; row < state.size(); ++row)
+            scored.emplace_back(
+                SquaredL2(query.data(), state[row].data(), fixture.dimension), ids[row]);
+        std::sort(scored.begin(), scored.end(),
+                  [](const std::pair<double, VectorId>& left,
+                     const std::pair<double, VectorId>& right) {
+                      if (left.first != right.first) return left.first < right.first;
+                      return left.second < right.second;
+                  });
+        std::vector<VectorId> top;
+        for (std::size_t row = 0; row < 10 && row < scored.size(); ++row)
+            top.push_back(scored[row].second);
+        return top;
+    };
+
+    // Move a whole band of vectors to a distant cluster. Their old positions are
+    // exactly where the queries look, so a stale answer is easy to spot.
+    const std::uint32_t moved_rows = 24;
+    for (std::uint32_t index = 0; index < moved_rows; ++index) {
+        const std::uint32_t row = index * 7 + 3;
+        std::vector<float> moved = VectorFor(fixture, fixture.count - 1 - row);
+        for (auto& value : moved) value = static_cast<float>(value * 3.0 + 12.0);
+        const auto receipt = engine->Upsert(fixture.identifiers[row], moved, WriteOptions{});
+        Require(std::holds_alternative<WriteReceipt>(receipt), "stale fixture upsert");
+        state[row] = moved;
+        versions[row] = std::get<WriteReceipt>(receipt).sequence;
+    }
+
+    const auto checkpoint = engine->Checkpoint(std::chrono::milliseconds(5000));
+    if (const auto* error = std::get_if<Error>(&checkpoint)) {
+        std::fprintf(stderr, "  checkpoint failed: %s\n", error->message.c_str());
+        Require(false, "the checkpoint publishes the moved vectors");
+        return;
+    }
+
+    std::uint32_t exact_rows = 0;
+    std::uint32_t stale_rows = 0;
+    for (std::uint32_t index = 0; index < 24; ++index) {
+        const std::vector<float> query = VectorFor(fixture, index * 53 + 11);
+        const auto expected = exact(query);
+        SearchOptions search;
+        search.k = 10;
+        search.candidate_limit = 128;
+        const auto found = engine->Search(query, search);
+        const auto* answer = std::get_if<SearchResult>(&found);
+        Require(answer != nullptr, "the checkpointed index answers the query");
+        if (answer == nullptr) continue;
+        std::size_t matched = 0;
+        for (const auto& neighbour : answer->neighbors) {
+            if (std::find(expected.begin(), expected.end(), neighbour.id) != expected.end())
+                ++matched;
+            const auto row = std::find(ids.begin(), ids.end(), neighbour.id);
+            if (row == ids.end()) continue;
+            const auto slot = static_cast<std::size_t>(row - ids.begin());
+            if (versions[slot] != 0 && neighbour.version != versions[slot]) ++stale_rows;
+        }
+        if (matched == expected.size()) ++exact_rows;
+    }
+    if (stale_rows != 0)
+        std::fprintf(stderr, "  %u neighbours reported an older version than the live write\n",
+                     stale_rows);
+    Require(stale_rows == 0, "a checkpointed upsert is never reported with its old version");
+    Require(exact_rows == 24, "the exact top-10 after a checkpoint follows the moved vectors");
+    static_cast<void>(engine->Close());
+}
+
+void TestQueriesStayExactAfterMerge() {
+    auto fixture = Prepare("merge-exact", 4096, 128, 32);
+    EngineOptions merge_options = PolicyOptions(4, 2, true, 0);
+    merge_options.io_backend = IoBackend::windows_iocp;
+    auto engine = OpenFixture(fixture, merge_options);
+    if (!engine) return;
+
+    std::vector<std::vector<float>> state;
+    std::vector<VectorId> ids;
+    for (std::uint32_t index = 0; index < fixture.count; ++index) {
+        state.push_back(VectorFor(fixture, index));
+        ids.push_back(fixture.identifiers[index]);
+    }
+    const auto exact = [&](const std::vector<float>& query) {
+        std::vector<std::pair<double, VectorId>> scored;
+        scored.reserve(state.size());
+        for (std::size_t row = 0; row < state.size(); ++row)
+            scored.emplace_back(
+                SquaredL2(query.data(), state[row].data(), fixture.dimension), ids[row]);
+        std::sort(scored.begin(), scored.end(),
+                  [](const std::pair<double, VectorId>& left,
+                     const std::pair<double, VectorId>& right) {
+                      if (left.first != right.first) return left.first < right.first;
+                      return left.second < right.second;
+                  });
+        std::vector<VectorId> top;
+        for (std::size_t row = 0; row < 10 && row < scored.size(); ++row)
+            top.push_back(scored[row].second);
+        return top;
+    };
+
+    std::vector<std::vector<float>> queries;
+    for (std::uint32_t index = 0; index < 32; ++index)
+        queries.push_back(VectorFor(fixture, index * 127 + 3));
+
+    const auto score_against = [&](const char* stage, std::uint32_t& matched_rows) {
+        for (std::size_t index = 0; index < queries.size(); ++index) {
+            const auto expected = exact(queries[index]);
+            SearchOptions search;
+            search.k = 10;
+            search.candidate_limit = 128;
+            const auto found = engine->Search(queries[index], search);
+            const auto* answer = std::get_if<SearchResult>(&found);
+            if (answer == nullptr) {
+                std::fprintf(stderr, "  %s query %zu returned an error\n", stage, index);
+                continue;
+            }
+            std::size_t matched = 0;
+            for (const auto& neighbour : answer->neighbors)
+                if (std::find(expected.begin(), expected.end(), neighbour.id) != expected.end())
+                    ++matched;
+            if (matched == expected.size()) {
+                ++matched_rows;
+            } else {
+                std::fprintf(stderr, "  %s query %zu matched %zu of %zu: got", stage, index,
+                             matched, expected.size());
+                for (std::size_t slot = 0; slot < answer->neighbors.size() && slot < 3; ++slot)
+                    std::fprintf(stderr, " %llu@%.3f",
+                                 static_cast<unsigned long long>(answer->neighbors[slot].id),
+                                 answer->neighbors[slot].squared_distance);
+                std::fprintf(stderr, " want first %llu\n",
+                             static_cast<unsigned long long>(expected.front()));
+            }
+        }
+    };
+    std::uint32_t before_merge = 0;
+    score_against("base", before_merge);
+    Require(before_merge == queries.size(), "the first-build graph answers the exact top-10");
+
+    for (std::uint32_t index = 0; index < 24; ++index) {
+        std::vector<float> values = VectorFor(fixture, (index * 37) % fixture.count);
+        values[0] = static_cast<float>(values[0] + 0.01);
+        const auto receipt = engine->Insert(700000 + index, values, WriteOptions{});
+        Require(std::holds_alternative<WriteReceipt>(receipt), "merge fixture insert");
+        state.push_back(values);
+        ids.push_back(700000 + index);
+
+        const std::uint32_t row = (index * 29) % fixture.count;
+        std::vector<float> moved = VectorFor(fixture, (row * 13 + 5) % fixture.count);
+        const auto updated = engine->Upsert(fixture.identifiers[row], moved, WriteOptions{});
+        Require(std::holds_alternative<WriteReceipt>(updated), "merge fixture upsert");
+        state[row] = moved;
+    }
+
+    const bool merged = WaitFor([&] {
+        const auto stats = engine->Stats();
+        const auto* value = std::get_if<EngineStats>(&stats);
+        return value && value->merge_bytes_written > 0 && value->maintenance_failures == 0;
+    }, std::chrono::seconds(30));
+    Require(merged, "a merge completes without a maintenance failure");
+
+    std::uint32_t compared = 0;
+    std::uint32_t exact_matches = 0;
+    for (const auto& query : queries) {
+        const auto expected = exact(query);
+        SearchOptions search;
+        search.k = 10;
+        search.candidate_limit = 128;
+        const auto found = engine->Search(query, search);
+        const auto* answer = std::get_if<SearchResult>(&found);
+        Require(answer != nullptr, "the merged segment answers the query");
+        if (answer == nullptr) continue;
+        ++compared;
+        std::size_t matched = 0;
+        for (const auto& neighbour : answer->neighbors)
+            if (std::find(expected.begin(), expected.end(), neighbour.id) != expected.end())
+                ++matched;
+        if (matched == expected.size()) {
+            ++exact_matches;
+        } else {
+            std::fprintf(stderr, "  merge query %u matched %zu of %zu\n",
+                         compared, matched, expected.size());
+        }
+    }
+    Require(compared == queries.size(), "every query is answered after the merge");
+    Require(exact_matches == compared, "the merged graph answers the exact top-10");
+    // The same segment set read by a fresh process must answer the same way.
+    // If it does, the rows on disk are right and the live view after adoption
+    // is what disagrees; if it does not, the rebuilt graph is not navigable.
+    static_cast<void>(engine->Close());
+    EngineOptions reopen_options = Options();
+    reopen_options.io_backend = IoBackend::windows_iocp;
+    engine = OpenFixture(fixture, reopen_options);
+    if (!engine) return;
+    std::uint32_t reopened_matches = 0;
+    for (const auto& query : queries) {
+        const auto expected = exact(query);
+        SearchOptions search;
+        search.k = 10;
+        search.candidate_limit = 128;
+        const auto found = engine->Search(query, search);
+        const auto* answer = std::get_if<SearchResult>(&found);
+        if (answer == nullptr) continue;
+        std::size_t matched = 0;
+        for (const auto& neighbour : answer->neighbors)
+            if (std::find(expected.begin(), expected.end(), neighbour.id) != expected.end())
+                ++matched;
+        if (matched == expected.size()) ++reopened_matches;
+        else std::fprintf(stderr, "  reopened query matched %zu of %zu\n",
+                          matched, expected.size());
+    }
+    Require(reopened_matches == queries.size(),
+            "a reopened index answers the exact top-10 from the merged segment");
+    static_cast<void>(engine->Close());
+}
+
 void TestQueriesAnswerAcrossGenerationSwitches() {
     auto fixture = Prepare("switch");
     auto engine = OpenFixture(fixture, Options(8u << 20, true));
@@ -1698,6 +1942,8 @@ int main() {
     run("DiskSegmentBudgetIncludesRetiredFiles", &TestDiskSegmentBudgetIncludesRetiredFiles);
     run("QueryResultsSurviveMerge", &TestQueryResultsSurviveMerge);
     run("QueriesAnswerAcrossGenerationSwitches", &TestQueriesAnswerAcrossGenerationSwitches);
+    run("QueriesStayExactAfterMerge", &TestQueriesStayExactAfterMerge);
+    run("CheckpointDoesNotReturnStaleVersions", &TestCheckpointDoesNotReturnStaleVersions);
     run("BackgroundMaintenanceFlushesWithoutACall",
         &TestBackgroundMaintenanceFlushesWithoutACall);
     run("MaintenancePolicyAblation", &TestMaintenancePolicyAblation);

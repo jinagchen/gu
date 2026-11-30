@@ -226,7 +226,8 @@ Config ReadConfig(const std::filesystem::path& path) {
         "cache_policy", "block_bytes", "memory", "rebuild_memory", "resources",
         "read_scheduling", "wal", "max_queries", "max_pending_writes", "max_inflight_reads",
         "max_prefetch_reads", "max_delta_segments", "group_commit_window_ms"},
-        {"preserve_base_on_merge", "checkpoint_trigger_vectors", "maintenance_settle_flush"});
+        {"preserve_base_on_merge", "checkpoint_trigger_vectors", "maintenance_settle_flush",
+         "merge_min_bytes"});
     Text(engine.at("directory"));
     const auto backend = Text(engine.at("io_backend"));
     Require(backend == "synchronous" || backend == "windows_iocp", "Invalid I/O backend");
@@ -349,6 +350,8 @@ Config ReadConfig(const std::filesystem::path& path) {
             target.maintenance_settle_flush = value->as_bool();
         if (const auto* value = engine.if_contains("checkpoint_trigger_vectors"))
             target.checkpoint_trigger_vectors = U32(*value, true);
+        if (const auto* value = engine.if_contains("merge_min_bytes"))
+            target.merge_min_bytes = U64(*value);
         target.group_commit_window = std::chrono::milliseconds(
             static_cast<std::int64_t>(U64(engine.at("group_commit_window_ms"))));
     }
@@ -549,6 +552,23 @@ boost::json::object Summary(const BenchmarkOptions& options, const BenchmarkRepo
         {"engine_accounted_bytes", std::to_string(report.end_stats.memory_accounted_bytes)},
         {"peak_inflight_reads", report.end_stats.peak_inflight_reads},
         {"peak_prefetch_reads", report.end_stats.peak_prefetch_reads}};
+    // Maintenance outcome is reported separately from the scored counters: a
+    // failed checkpoint explains a large merge backlog, and without this field
+    // the failure would look like a quiet policy decision.
+    output["maintenance"] = json::object{
+        {"published_sequence", std::to_string(report.end_stats.published_sequence)},
+        {"checkpoint_sequence", std::to_string(report.end_stats.checkpoint_sequence)},
+        {"view_generation", std::to_string(report.end_stats.view_generation)},
+        {"live_vectors", std::to_string(report.end_stats.live_vectors)},
+        {"merge_backlog_bytes", std::to_string(report.end_stats.merge_backlog_bytes)},
+        {"maintenance_failures", std::to_string(report.end_stats.maintenance_failures)},
+        {"small_merges_skipped", std::to_string(report.end_stats.small_merges_skipped)},
+        {"workspace_peak_bytes", std::to_string(report.end_stats.maintenance_workspace_peak_bytes)},
+        {"segments_pending_reclamation",
+         std::to_string(report.end_stats.segments_pending_reclamation)},
+        {"last_error", report.end_stats.last_maintenance_error.empty()
+                           ? json::value(nullptr)
+                           : json::value(report.end_stats.last_maintenance_error)}};
     constexpr const char* error_codes[] = {
         "invalid_argument", "not_found", "already_exists", "resource_exhausted",
         "deadline_exceeded", "search_incomplete", "io_error", "corruption",

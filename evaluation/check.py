@@ -58,12 +58,14 @@ def require(condition, message):
         raise ContractError(message)
 
 
-def shape(value, fields, where=""):
+def shape(value, fields, where="", optional=()):
     require(type(value) is dict, f"Expected object{where}")
     expected = set(fields)
-    require(set(value) == expected,
-            f"Fields mismatch{where}: missing={sorted(expected - set(value))}, "
-            f"extra={sorted(set(value) - expected)}")
+    allowed = expected | set(optional)
+    missing = sorted(expected - set(value))
+    extra = sorted(set(value) - allowed)
+    require(not missing and not extra,
+            f"Fields mismatch{where}: missing={missing}, extra={extra}")
 
 
 def text(value, maximum=None):
@@ -245,13 +247,13 @@ def memory_budget(value):
 
 
 def validate_engine(engine, dimension):
-    optional = ("preserve_base_on_merge", "checkpoint_trigger_vectors", "maintenance_settle_flush")
+    optional = ("preserve_base_on_merge", "checkpoint_trigger_vectors",
+                "maintenance_settle_flush", "merge_min_bytes")
     shape(engine, ("directory", "io_backend", "direct_reads", "cache_policy", "block_bytes",
                    "memory", "rebuild_memory", "resources", "read_scheduling", "wal",
                    "max_queries", "max_pending_writes", "max_inflight_reads",
-                   "max_prefetch_reads", "max_delta_segments", "group_commit_window_ms") +
-          tuple(key for key in optional if key in engine),
-          " (engine)")
+                   "max_prefetch_reads", "max_delta_segments", "group_commit_window_ms"),
+          " (engine)", optional=optional)
     for key in ("preserve_base_on_merge", "maintenance_settle_flush"):
         if key in engine:
             boolean(engine[key])
@@ -286,6 +288,8 @@ def validate_engine(engine, dimension):
         u32(engine[key], positive=True)
     require(engine["max_delta_segments"] <= 4, "ReadView delta capacity exceeded")
     u32(engine["max_prefetch_reads"])
+    if "merge_min_bytes" in engine:
+        u64(engine["merge_min_bytes"])
     require(u64(engine["group_commit_window_ms"]) <= (1 << 63) - 1, "chrono overflow")
     scheduling = engine["read_scheduling"]
     shape(scheduling, ("demand_reserve", "background_reserve", "max_background_reads",

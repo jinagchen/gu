@@ -1,0 +1,5107 @@
+{
+  "schema_version": 1,
+  "purpose": "stage8_b_validation",
+  "root": "D:\\agent-io-stage8\\matrix",
+  "configurations": [
+    {
+      "label": "cache-16mib-rw80",
+      "configured": {
+        "profile": "uniform",
+        "write_fraction": 0.2,
+        "workers": 4,
+        "rate": 150.0,
+        "duration_ms": 6000,
+        "warmup_ms": 2000,
+        "memory_mib": 256,
+        "vectors": 4096,
+        "dimension": 128,
+        "max_delta_segments": 2,
+        "checkpoint_vectors": 48,
+        "cache_mib": 16,
+        "seed": 20261129,
+        "binary_dir": "D:\\\u6bd4\u8d5b\\gu-main\\gu-main\\build\\release"
+      },
+      "runs": 3,
+      "verdicts": [
+        "pass"
+      ],
+      "metrics": {
+        "recall": {
+          "count": 3,
+          "mean": 0.6404166666666665,
+          "min": 0.6241666666666665,
+          "max": 0.657361111111111,
+          "stdev": 0.01660811474275878
+        },
+        "query_qps": {
+          "count": 3,
+          "mean": 50.928129541507,
+          "min": 49.58331504259934,
+          "max": 52.54060948503652,
+          "stdev": 1.496706784076602
+        },
+        "write_qps": {
+          "count": 3,
+          "mean": 12.72278961187043,
+          "min": 12.120365899302062,
+          "max": 13.190574955104104,
+          "stdev": 0.5476609111968861
+        },
+        "total_qps": {
+          "count": 3,
+          "mean": 63.65091915337742,
+          "min": 61.703680941901396,
+          "max": 65.73118444014062,
+          "stdev": 2.017044436583363
+        },
+        "p50_ms": {
+          "count": 3,
+          "mean": 2147.483647,
+          "min": 2147.483647,
+          "max": 2147.483647,
+          "stdev": 0.0
+        },
+        "p95_ms": {
+          "count": 3,
+          "mean": 4294.967295,
+          "min": 4294.967295,
+          "max": 4294.967295,
+          "stdev": 0.0
+        },
+        "p99_ms": {
+          "count": 3,
+          "mean": 4294.967295,
+          "min": 4294.967295,
+          "max": 4294.967295,
+          "stdev": 0.0
+        },
+        "p99_low_ms": {
+          "count": 3,
+          "mean": 2147.483648,
+          "min": 2147.483648,
+          "max": 2147.483648,
+          "stdev": 0.0
+        },
+        "peak_commit": {
+          "count": 3,
+          "mean": 49594368.0,
+          "min": 48795648,
+          "max": 50241536,
+          "stdev": 734761.208600454
+        },
+        "read_bytes": {
+          "count": 3,
+          "mean": 851289429.3333334,
+          "min": 831782912,
+          "max": 874659840,
+          "stdev": 21698041.212234557
+        },
+        "write_amplification": {
+          "count": 3,
+          "mean": 297.5588972472244,
+          "min": 288.088284532563,
+          "max": 310.9112571022727,
+          "stdev": 11.896343550682133
+        },
+        "checkpoint_bytes": {
+          "count": 3,
+          "mean": 455273.0,
+          "min": 422504,
+          "max": 483946,
+          "stdev": 30925.115246349527
+        },
+        "merge_bytes": {
+          "count": 3,
+          "mean": 17029239.333333332,
+          "min": 17023778,
+          "max": 17040162,
+          "stdev": 9459.306810402828
+        },
+        "incremental_amplification": {
+          "count": 3,
+          "mean": 8.847317545778024,
+          "min": 8.642471590909091,
+          "max": 9.219317574786325,
+          "stdev": 0.3227122335066735
+        },
+        "compaction_amplification": {
+          "count": 3,
+          "mean": 8.012582941535268,
+          "min": 8.010013588593111,
+          "max": 8.015791523663294,
+          "stdev": 0.002941529174233049
+        },
+        "merge_backlog": {
+          "count": 3,
+          "mean": 6346.666666666667,
+          "min": 3360,
+          "max": 7840,
+          "stdev": 2586.5292059695234
+        },
+        "maintenance_failures": {
+          "count": 3,
+          "mean": 0.0,
+          "min": 0,
+          "max": 0,
+          "stdev": 0.0
+        },
+        "error_rate": {
+          "count": 3,
+          "mean": 0.3587962962962963,
+          "min": 0.3416666666666667,
+          "max": 0.375,
+          "stdev": 0.016685945639759347
+        }
+      },
+      "requests": {
+        "query_succeeded": [
+          450,
+          461,
+          474
+        ],
+        "query_scheduled": [
+          720,
+          720,
+          720
+        ],
+        "writes_ok": [
+          110,
+          117,
+          119
+        ],
+        "writes_scheduled": [
+          180,
+          180,
+          180
+        ]
+      }
+    },
+    {
+      "label": "cache-4mib-rw80",
+      "configured": {
+        "profile": "uniform",
+        "write_fraction": 0.2,
+        "workers": 4,
+        "rate": 150.0,
+        "duration_ms": 6000,
+        "warmup_ms": 2000,
+        "memory_mib": 256,
+        "vectors": 4096,
+        "dimension": 128,
+        "max_delta_segments": 2,
+        "checkpoint_vectors": 48,
+        "cache_mib": 4,
+        "seed": 20261129,
+        "binary_dir": "D:\\\u6bd4\u8d5b\\gu-main\\gu-main\\build\\release"
+      },
+      "runs": 3,
+      "verdicts": [
+        "pass"
+      ],
+      "metrics": {
+        "recall": {
+          "count": 3,
+          "mean": 0.40416666666666673,
+          "min": 0.3980555555555556,
+          "max": 0.41055555555555556,
+          "stdev": 0.006254627916220924
+        },
+        "query_qps": {
+          "count": 3,
+          "mean": 30.675565666785435,
+          "min": 29.743774791164242,
+          "max": 31.29031820672971,
+          "stdev": 0.8205693838876894
+        },
+        "write_qps": {
+          "count": 3,
+          "mean": 7.507632914030815,
+          "min": 7.311826934905913,
+          "max": 7.852855743867153,
+          "stdev": 0.2998701210339193
+        },
+        "total_qps": {
+          "count": 3,
+          "mean": 38.18319858081625,
+          "min": 37.10199085448362,
+          "max": 38.84545974632951,
+          "stdev": 0.944223548650092
+        },
+        "p50_ms": {
+          "count": 3,
+          "mean": 4294.967295,
+          "min": 4294.967295,
+          "max": 4294.967295,
+          "stdev": 0.0
+        },
+        "p95_ms": {
+          "count": 3,
+          "mean": 7158.278825666665,
+          "min": 4294.967295,
+          "max": 8589.934591,
+          "stdev": 2479.7005245062383
+        },
+        "p99_ms": {
+          "count": 3,
+          "mean": 8589.934591,
+          "min": 8589.934591,
+          "max": 8589.934591,
+          "stdev": 0.0
+        },
+        "p99_low_ms": {
+          "count": 3,
+          "mean": 4294.967296,
+          "min": 4294.967296,
+          "max": 4294.967296,
+          "stdev": 0.0
+        },
+        "peak_commit": {
+          "count": 3,
+          "mean": 34168832.0,
+          "min": 34029568,
+          "max": 34336768,
+          "stdev": 155594.09592911936
+        },
+        "read_bytes": {
+          "count": 3,
+          "mean": 920981504.0,
+          "min": 906035200,
+          "max": 938684416,
+          "stdev": 16498242.091293
+        },
+        "write_amplification": {
+          "count": 3,
+          "mean": 471.45488321883914,
+          "min": 448.00408854166665,
+          "max": 493.1810661764706,
+          "stdev": 22.63781220085718
+        },
+        "checkpoint_bytes": {
+          "count": 3,
+          "mean": 221793.33333333334,
+          "min": 205406,
+          "max": 229987,
+          "stdev": 14191.84696695019
+        },
+        "merge_bytes": {
+          "count": 3,
+          "mean": 16928204.666666668,
+          "min": 16925474,
+          "max": 16929570,
+          "stdev": 2364.826702600707
+        },
+        "incremental_amplification": {
+          "count": 3,
+          "mean": 7.212515185578339,
+          "min": 7.040383731617647,
+          "max": 7.467292033450704,
+          "stdev": 0.22513411646085055
+        },
+        "compaction_amplification": {
+          "count": 3,
+          "mean": 7.992655100161875,
+          "min": 7.979142472550675,
+          "max": 8.000379091541626,
+          "stdev": 0.011742219918172878
+        },
+        "merge_backlog": {
+          "count": 3,
+          "mean": 13626.666666666666,
+          "min": 12320,
+          "max": 14560,
+          "stdev": 1165.7329597010344
+        },
+        "maintenance_failures": {
+          "count": 3,
+          "mean": 0.0,
+          "min": 0,
+          "max": 0,
+          "stdev": 0.0
+        },
+        "error_rate": {
+          "count": 3,
+          "mean": 0.5953703703703703,
+          "min": 0.5888888888888889,
+          "max": 0.6013888888888889,
+          "stdev": 0.006262846878920664
+        }
+      },
+      "requests": {
+        "query_succeeded": [
+          291,
+          296,
+          287
+        ],
+        "query_scheduled": [
+          720,
+          720,
+          720
+        ],
+        "writes_ok": [
+          68,
+          75,
+          71
+        ],
+        "writes_scheduled": [
+          180,
+          180,
+          180
+        ]
+      }
+    },
+    {
+      "label": "cache-8mib-rw80",
+      "configured": {
+        "profile": "uniform",
+        "write_fraction": 0.2,
+        "workers": 4,
+        "rate": 150.0,
+        "duration_ms": 6000,
+        "warmup_ms": 2000,
+        "memory_mib": 256,
+        "vectors": 4096,
+        "dimension": 128,
+        "max_delta_segments": 2,
+        "checkpoint_vectors": 48,
+        "cache_mib": 8,
+        "seed": 20261129,
+        "binary_dir": "D:\\\u6bd4\u8d5b\\gu-main\\gu-main\\build\\release"
+      },
+      "runs": 3,
+      "verdicts": [
+        "pass"
+      ],
+      "metrics": {
+        "recall": {
+          "count": 3,
+          "mean": 0.4130092592592593,
+          "min": 0.4063888888888889,
+          "max": 0.4202777777777778,
+          "stdev": 0.006967092697706577
+        },
+        "query_qps": {
+          "count": 3,
+          "mean": 32.048504510367586,
+          "min": 30.69570966904064,
+          "max": 32.949269901269304,
+          "stdev": 1.1928459238767692
+        },
+        "write_qps": {
+          "count": 3,
+          "mean": 8.112082137905627,
+          "min": 7.647736538702958,
+          "max": 8.590733736634572,
+          "stdev": 0.47166134571698093
+        },
+        "total_qps": {
+          "count": 3,
+          "mean": 40.16058664827321,
+          "min": 38.3434462077436,
+          "max": 41.54000363790388,
+          "stdev": 1.6426187067236229
+        },
+        "p50_ms": {
+          "count": 3,
+          "mean": 4294.967295,
+          "min": 4294.967295,
+          "max": 4294.967295,
+          "stdev": 0.0
+        },
+        "p95_ms": {
+          "count": 3,
+          "mean": 8589.934591,
+          "min": 8589.934591,
+          "max": 8589.934591,
+          "stdev": 0.0
+        },
+        "p99_ms": {
+          "count": 3,
+          "mean": 8589.934591,
+          "min": 8589.934591,
+          "max": 8589.934591,
+          "stdev": 0.0
+        },
+        "p99_low_ms": {
+          "count": 3,
+          "mean": 4294.967296,
+          "min": 4294.967296,
+          "max": 4294.967296,
+          "stdev": 0.0
+        },
+        "peak_commit": {
+          "count": 3,
+          "mean": 38503765.333333336,
+          "min": 37875712,
+          "max": 38969344,
+          "stdev": 564629.3039130482
+        },
+        "read_bytes": {
+          "count": 3,
+          "mean": 802598912.0,
+          "min": 790691840,
+          "max": 821178368,
+          "stdev": 16301767.651279047
+        },
+        "write_amplification": {
+          "count": 3,
+          "mean": 446.65204634662194,
+          "min": 425.884394778481,
+          "max": 460.13720034246575,
+          "stdev": 18.25074657154934
+        },
+        "checkpoint_bytes": {
+          "count": 3,
+          "mean": 236810.0,
+          "min": 229982,
+          "max": 250466,
+          "stdev": 11826.442914080295
+        },
+        "merge_bytes": {
+          "count": 3,
+          "mean": 16926839.333333332,
+          "min": 16925474,
+          "max": 16929570,
+          "stdev": 2364.826702600707
+        },
+        "incremental_amplification": {
+          "count": 3,
+          "mean": 7.279139920072773,
+          "min": 7.2106735641891895,
+          "max": 7.33292128164557,
+          "stdev": 0.06243286713946953
+        },
+        "compaction_amplification": {
+          "count": 3,
+          "mean": 7.998449102848455,
+          "min": 7.990712036309811,
+          "max": 8.006191912387987,
+          "stdev": 0.007739939637068291
+        },
+        "merge_backlog": {
+          "count": 3,
+          "mean": 13813.333333333334,
+          "min": 13440,
+          "max": 14000,
+          "stdev": 323.31615074619043
+        },
+        "maintenance_failures": {
+          "count": 3,
+          "mean": 0.0,
+          "min": 0,
+          "max": 0,
+          "stdev": 0.0
+        },
+        "error_rate": {
+          "count": 3,
+          "mean": 0.5865740740740741,
+          "min": 0.5791666666666667,
+          "max": 0.5930555555555556,
+          "stdev": 0.006990587440065484
+        }
+      },
+      "requests": {
+        "query_succeeded": [
+          297,
+          293,
+          303
+        ],
+        "query_scheduled": [
+          720,
+          720,
+          720
+        ],
+        "writes_ok": [
+          74,
+          73,
+          79
+        ],
+        "writes_scheduled": [
+          180,
+          180,
+          180
+        ]
+      }
+    },
+    {
+      "label": "conc-w1-rw80",
+      "configured": {
+        "profile": "uniform",
+        "write_fraction": 0.2,
+        "workers": 1,
+        "rate": 150.0,
+        "duration_ms": 6000,
+        "warmup_ms": 2000,
+        "memory_mib": 256,
+        "vectors": 4096,
+        "dimension": 128,
+        "max_delta_segments": 2,
+        "checkpoint_vectors": 48,
+        "seed": 20261129,
+        "binary_dir": "D:\\\u6bd4\u8d5b\\gu-main\\gu-main\\build\\release"
+      },
+      "runs": 3,
+      "verdicts": [
+        "pass"
+      ],
+      "metrics": {
+        "recall": {
+          "count": 3,
+          "mean": 0.998148148148148,
+          "min": 0.997222222222222,
+          "max": 0.998611111111111,
+          "stdev": 0.0008018753738745415
+        },
+        "query_qps": {
+          "count": 3,
+          "mean": 119.17108553796936,
+          "min": 118.22036035111414,
+          "max": 119.96634943898236,
+          "stdev": 0.8833151375842667
+        },
+        "write_qps": {
+          "count": 3,
+          "mean": 29.80647332704578,
+          "min": 29.596195915438866,
+          "max": 29.99158735974559,
+          "stdev": 0.19889317556481528
+        },
+        "total_qps": {
+          "count": 3,
+          "mean": 148.97755886501514,
+          "min": 147.816556266553,
+          "max": 149.95793679872796,
+          "stdev": 1.0820566519509658
+        },
+        "p50_ms": {
+          "count": 3,
+          "mean": 4.194303,
+          "min": 4.194303,
+          "max": 4.194303,
+          "stdev": 0.0
+        },
+        "p95_ms": {
+          "count": 3,
+          "mean": 1073.741823,
+          "min": 1073.741823,
+          "max": 1073.741823,
+          "stdev": 0.0
+        },
+        "p99_ms": {
+          "count": 3,
+          "mean": 1073.741823,
+          "min": 1073.741823,
+          "max": 1073.741823,
+          "stdev": 0.0
+        },
+        "p99_low_ms": {
+          "count": 3,
+          "mean": 536.870912,
+          "min": 536.870912,
+          "max": 536.870912,
+          "stdev": 0.0
+        },
+        "peak_commit": {
+          "count": 3,
+          "mean": 66150400.0,
+          "min": 65863680,
+          "max": 66322432,
+          "stdev": 249956.7010183964
+        },
+        "read_bytes": {
+          "count": 3,
+          "mean": 18930346.666666668,
+          "min": 18046976,
+          "max": 19623936,
+          "stdev": 805427.4804483227
+        },
+        "write_amplification": {
+          "count": 3,
+          "mean": 193.62447193287036,
+          "min": 193.54756944444443,
+          "max": 193.73383246527777,
+          "stdev": 0.09728114769480117
+        },
+        "checkpoint_bytes": {
+          "count": 3,
+          "mean": 625421.3333333334,
+          "min": 618334,
+          "max": 635500,
+          "stdev": 8965.430571552786
+        },
+        "merge_bytes": {
+          "count": 3,
+          "mean": 17113890.0,
+          "min": 17113890,
+          "max": 17113890,
+          "stdev": 0.0
+        },
+        "incremental_amplification": {
+          "count": 3,
+          "mean": 7.926880787037038,
+          "min": 7.849978298611111,
+          "max": 8.036241319444445,
+          "stdev": 0.09728114769480037
+        },
+        "compaction_amplification": {
+          "count": 3,
+          "mean": 7.9850851424390825,
+          "min": 7.9850851424390825,
+          "max": 7.9850851424390825,
+          "stdev": 0.0
+        },
+        "merge_backlog": {
+          "count": 3,
+          "mean": 18853.333333333332,
+          "min": 17920,
+          "max": 19600,
+          "stdev": 855.4141297250901
+        },
+        "maintenance_failures": {
+          "count": 3,
+          "mean": 0.0,
+          "min": 0,
+          "max": 0,
+          "stdev": 0.0
+        },
+        "error_rate": {
+          "count": 3,
+          "mean": 0.000462962962962963,
+          "min": 0.0,
+          "max": 0.001388888888888889,
+          "stdev": 0.0008018753738744803
+        }
+      },
+      "requests": {
+        "query_succeeded": [
+          719,
+          720,
+          720
+        ],
+        "query_scheduled": [
+          720,
+          720,
+          720
+        ],
+        "writes_ok": [
+          180,
+          180,
+          180
+        ],
+        "writes_scheduled": [
+          180,
+          180,
+          180
+        ]
+      }
+    },
+    {
+      "label": "conc-w2-rw80",
+      "configured": {
+        "profile": "uniform",
+        "write_fraction": 0.2,
+        "workers": 2,
+        "rate": 150.0,
+        "duration_ms": 6000,
+        "warmup_ms": 2000,
+        "memory_mib": 256,
+        "vectors": 4096,
+        "dimension": 128,
+        "max_delta_segments": 2,
+        "checkpoint_vectors": 48,
+        "seed": 20261129,
+        "binary_dir": "D:\\\u6bd4\u8d5b\\gu-main\\gu-main\\build\\release"
+      },
+      "runs": 3,
+      "verdicts": [
+        "pass"
+      ],
+      "metrics": {
+        "recall": {
+          "count": 3,
+          "mean": 0.998611111111111,
+          "min": 0.998611111111111,
+          "max": 0.998611111111111,
+          "stdev": 0.0
+        },
+        "query_qps": {
+          "count": 3,
+          "mean": 119.97678801167615,
+          "min": 119.95398565110423,
+          "max": 119.99006682230156,
+          "stdev": 0.019836487376313442
+        },
+        "write_qps": {
+          "count": 3,
+          "mean": 29.994197002919037,
+          "min": 29.98849641277606,
+          "max": 29.99751670557539,
+          "stdev": 0.0049591218440783605
+        },
+        "total_qps": {
+          "count": 3,
+          "mean": 149.9709850145952,
+          "min": 149.94248206388028,
+          "max": 149.98758352787695,
+          "stdev": 0.024795609220402012
+        },
+        "p50_ms": {
+          "count": 3,
+          "mean": 4.194303,
+          "min": 4.194303,
+          "max": 4.194303,
+          "stdev": 0.0
+        },
+        "p95_ms": {
+          "count": 3,
+          "mean": 536.870911,
+          "min": 536.870911,
+          "max": 536.870911,
+          "stdev": 0.0
+        },
+        "p99_ms": {
+          "count": 3,
+          "mean": 894.7848523333333,
+          "min": 536.870911,
+          "max": 1073.741823,
+          "stdev": 309.96256556327995
+        },
+        "p99_low_ms": {
+          "count": 3,
+          "mean": 447.3924266666666,
+          "min": 268.435456,
+          "max": 536.870912,
+          "stdev": 154.98128278163995
+        },
+        "peak_commit": {
+          "count": 3,
+          "mean": 66525866.666666664,
+          "min": 66265088,
+          "max": 66879488,
+          "stdev": 317547.88704277866
+        },
+        "read_bytes": {
+          "count": 3,
+          "mean": 17691989.333333332,
+          "min": 17682432,
+          "max": 17707008,
+          "stdev": 13166.797839009048
+        },
+        "write_amplification": {
+          "count": 3,
+          "mean": 193.49463975694445,
+          "min": 193.40575086805555,
+          "max": 193.62797309027778,
+          "stdev": 0.11758894715842852
+        },
+        "checkpoint_bytes": {
+          "count": 3,
+          "mean": 612090.6666666666,
+          "min": 605264,
+          "max": 621648,
+          "stdev": 8526.50393381328
+        },
+        "merge_bytes": {
+          "count": 3,
+          "mean": 17115255.333333332,
+          "min": 17113890,
+          "max": 17117986,
+          "stdev": 2364.826702600707
+        },
+        "incremental_amplification": {
+          "count": 3,
+          "mean": 7.782233796296296,
+          "min": 7.708159722222222,
+          "max": 7.8859375,
+          "stdev": 0.09251848886516148
+        },
+        "compaction_amplification": {
+          "count": 3,
+          "mean": 7.985722186554388,
+          "min": 7.9850851424390825,
+          "max": 7.986996274784998,
+          "stdev": 0.001103392774371219
+        },
+        "merge_backlog": {
+          "count": 3,
+          "mean": 19786.666666666668,
+          "min": 18480,
+          "max": 20720,
+          "stdev": 1165.7329597010344
+        },
+        "maintenance_failures": {
+          "count": 3,
+          "mean": 0.0,
+          "min": 0,
+          "max": 0,
+          "stdev": 0.0
+        },
+        "error_rate": {
+          "count": 3,
+          "mean": 0.0,
+          "min": 0.0,
+          "max": 0.0,
+          "stdev": 0.0
+        }
+      },
+      "requests": {
+        "query_succeeded": [
+          720,
+          720,
+          720
+        ],
+        "query_scheduled": [
+          720,
+          720,
+          720
+        ],
+        "writes_ok": [
+          180,
+          180,
+          180
+        ],
+        "writes_scheduled": [
+          180,
+          180,
+          180
+        ]
+      }
+    },
+    {
+      "label": "conc-w8-rw80",
+      "configured": {
+        "profile": "uniform",
+        "write_fraction": 0.2,
+        "workers": 8,
+        "rate": 150.0,
+        "duration_ms": 6000,
+        "warmup_ms": 2000,
+        "memory_mib": 256,
+        "vectors": 4096,
+        "dimension": 128,
+        "max_delta_segments": 2,
+        "checkpoint_vectors": 48,
+        "seed": 20261129,
+        "binary_dir": "D:\\\u6bd4\u8d5b\\gu-main\\gu-main\\build\\release"
+      },
+      "runs": 3,
+      "verdicts": [
+        "pass"
+      ],
+      "metrics": {
+        "recall": {
+          "count": 3,
+          "mean": 0.998611111111111,
+          "min": 0.998611111111111,
+          "max": 0.998611111111111,
+          "stdev": 0.0
+        },
+        "query_qps": {
+          "count": 3,
+          "mean": 119.96744071636793,
+          "min": 119.95602012448836,
+          "max": 119.97381971297497,
+          "stdev": 0.009913102427701357
+        },
+        "write_qps": {
+          "count": 3,
+          "mean": 29.991860179091983,
+          "min": 29.98900503112209,
+          "max": 29.993454928243743,
+          "stdev": 0.0024782756069253392
+        },
+        "total_qps": {
+          "count": 3,
+          "mean": 149.9593008954599,
+          "min": 149.94502515561044,
+          "max": 149.96727464121872,
+          "stdev": 0.012391378034635362
+        },
+        "p50_ms": {
+          "count": 3,
+          "mean": 4.194303,
+          "min": 4.194303,
+          "max": 4.194303,
+          "stdev": 0.0
+        },
+        "p95_ms": {
+          "count": 3,
+          "mean": 536.870911,
+          "min": 536.870911,
+          "max": 536.870911,
+          "stdev": 0.0
+        },
+        "p99_ms": {
+          "count": 3,
+          "mean": 894.7848523333333,
+          "min": 536.870911,
+          "max": 1073.741823,
+          "stdev": 309.96256556327995
+        },
+        "p99_low_ms": {
+          "count": 3,
+          "mean": 447.3924266666666,
+          "min": 268.435456,
+          "max": 536.870912,
+          "stdev": 154.98128278163995
+        },
+        "peak_commit": {
+          "count": 3,
+          "mean": 67182592.0,
+          "min": 66760704,
+          "max": 67678208,
+          "stdev": 463174.11520075257
+        },
+        "read_bytes": {
+          "count": 3,
+          "mean": 17705642.666666668,
+          "min": 17698816,
+          "max": 17711104,
+          "stdev": 6256.743348846374
+        },
+        "write_amplification": {
+          "count": 3,
+          "mean": 193.6724428530093,
+          "min": 193.62799479166668,
+          "max": 193.76133897569446,
+          "stdev": 0.07698630054330813
+        },
+        "checkpoint_bytes": {
+          "count": 3,
+          "mean": 625746.3333333334,
+          "min": 621650,
+          "max": 633939,
+          "stdev": 7095.057458071311
+        },
+        "merge_bytes": {
+          "count": 3,
+          "mean": 17117986.0,
+          "min": 17117986,
+          "max": 17117986,
+          "stdev": 0.0
+        },
+        "incremental_amplification": {
+          "count": 3,
+          "mean": 7.930407262731482,
+          "min": 7.885959201388889,
+          "max": 8.019303385416666,
+          "stdev": 0.07698630054330813
+        },
+        "compaction_amplification": {
+          "count": 3,
+          "mean": 7.986996274784997,
+          "min": 7.986996274784998,
+          "max": 7.986996274784998,
+          "stdev": 0.0
+        },
+        "merge_backlog": {
+          "count": 3,
+          "mean": 17920.0,
+          "min": 16800,
+          "max": 18480,
+          "stdev": 969.9484522385712
+        },
+        "maintenance_failures": {
+          "count": 3,
+          "mean": 0.0,
+          "min": 0,
+          "max": 0,
+          "stdev": 0.0
+        },
+        "error_rate": {
+          "count": 3,
+          "mean": 0.0,
+          "min": 0.0,
+          "max": 0.0,
+          "stdev": 0.0
+        }
+      },
+      "requests": {
+        "query_succeeded": [
+          720,
+          720,
+          720
+        ],
+        "query_scheduled": [
+          720,
+          720,
+          720
+        ],
+        "writes_ok": [
+          180,
+          180,
+          180
+        ],
+        "writes_scheduled": [
+          180,
+          180,
+          180
+        ]
+      }
+    },
+    {
+      "label": "main-mem128-rw100",
+      "configured": {
+        "profile": "uniform",
+        "write_fraction": 0.0,
+        "workers": 4,
+        "rate": 150.0,
+        "duration_ms": 6000,
+        "warmup_ms": 2000,
+        "memory_mib": 128,
+        "vectors": 4096,
+        "dimension": 128,
+        "max_delta_segments": 2,
+        "checkpoint_vectors": 48,
+        "seed": 20261129,
+        "binary_dir": "D:\\\u6bd4\u8d5b\\gu-main\\gu-main\\build\\release"
+      },
+      "runs": 3,
+      "verdicts": [
+        "pass"
+      ],
+      "metrics": {
+        "recall": {
+          "count": 3,
+          "mean": 0.9988888888888887,
+          "min": 0.9988888888888887,
+          "max": 0.9988888888888887,
+          "stdev": 0.0
+        },
+        "query_qps": {
+          "count": 3,
+          "mean": 149.96457485745327,
+          "min": 149.9509835226695,
+          "max": 149.97435688454536,
+          "stdev": 0.012143378037524868
+        },
+        "write_qps": null,
+        "total_qps": {
+          "count": 3,
+          "mean": 149.96457485745327,
+          "min": 149.9509835226695,
+          "max": 149.97435688454536,
+          "stdev": 0.012143378037524868
+        },
+        "p50_ms": {
+          "count": 3,
+          "mean": 4.194303,
+          "min": 4.194303,
+          "max": 4.194303,
+          "stdev": 0.0
+        },
+        "p95_ms": {
+          "count": 3,
+          "mean": 4.194303,
+          "min": 4.194303,
+          "max": 4.194303,
+          "stdev": 0.0
+        },
+        "p99_ms": {
+          "count": 3,
+          "mean": 4.194303,
+          "min": 4.194303,
+          "max": 4.194303,
+          "stdev": 0.0
+        },
+        "p99_low_ms": {
+          "count": 3,
+          "mean": 2.097152,
+          "min": 2.097152,
+          "max": 2.097152,
+          "stdev": 0.0
+        },
+        "peak_commit": {
+          "count": 3,
+          "mean": 57169237.333333336,
+          "min": 57028608,
+          "max": 57266176,
+          "stdev": 124664.72805622821
+        },
+        "read_bytes": {
+          "count": 3,
+          "mean": 0.0,
+          "min": 0,
+          "max": 0,
+          "stdev": 0.0
+        },
+        "write_amplification": null,
+        "checkpoint_bytes": {
+          "count": 3,
+          "mean": 0.0,
+          "min": 0,
+          "max": 0,
+          "stdev": 0.0
+        },
+        "merge_bytes": {
+          "count": 3,
+          "mean": 0.0,
+          "min": 0,
+          "max": 0,
+          "stdev": 0.0
+        },
+        "incremental_amplification": null,
+        "compaction_amplification": {
+          "count": 3,
+          "mean": 0.0,
+          "min": 0.0,
+          "max": 0.0,
+          "stdev": 0.0
+        },
+        "merge_backlog": {
+          "count": 3,
+          "mean": 0.0,
+          "min": 0,
+          "max": 0,
+          "stdev": 0.0
+        },
+        "maintenance_failures": {
+          "count": 3,
+          "mean": 0.0,
+          "min": 0,
+          "max": 0,
+          "stdev": 0.0
+        },
+        "error_rate": {
+          "count": 3,
+          "mean": 0.0,
+          "min": 0.0,
+          "max": 0.0,
+          "stdev": 0.0
+        }
+      },
+      "requests": {
+        "query_succeeded": [
+          900,
+          900,
+          900
+        ],
+        "query_scheduled": [
+          900,
+          900,
+          900
+        ],
+        "writes_ok": [
+          0,
+          0,
+          0
+        ],
+        "writes_scheduled": [
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    {
+      "label": "main-mem128-rw80",
+      "configured": {
+        "profile": "uniform",
+        "write_fraction": 0.2,
+        "workers": 4,
+        "rate": 150.0,
+        "duration_ms": 6000,
+        "warmup_ms": 2000,
+        "memory_mib": 128,
+        "vectors": 4096,
+        "dimension": 128,
+        "max_delta_segments": 2,
+        "checkpoint_vectors": 48,
+        "seed": 20261129,
+        "binary_dir": "D:\\\u6bd4\u8d5b\\gu-main\\gu-main\\build\\release"
+      },
+      "runs": 3,
+      "verdicts": [
+        "pass"
+      ],
+      "metrics": {
+        "recall": {
+          "count": 3,
+          "mean": 0.998611111111111,
+          "min": 0.998611111111111,
+          "max": 0.998611111111111,
+          "stdev": 0.0
+        },
+        "query_qps": {
+          "count": 3,
+          "mean": 119.97186394579109,
+          "min": 119.9706072012357,
+          "max": 119.97364179089854,
+          "stdev": 0.0015829854530210903
+        },
+        "write_qps": {
+          "count": 3,
+          "mean": 29.99296598644777,
+          "min": 29.992651800308924,
+          "max": 29.993410447724635,
+          "stdev": 0.0003957463632552726
+        },
+        "total_qps": {
+          "count": 3,
+          "mean": 149.96482993223887,
+          "min": 149.96325900154463,
+          "max": 149.96705223862318,
+          "stdev": 0.0019787318162749526
+        },
+        "p50_ms": {
+          "count": 3,
+          "mean": 4.194303,
+          "min": 4.194303,
+          "max": 4.194303,
+          "stdev": 0.0
+        },
+        "p95_ms": {
+          "count": 3,
+          "mean": 447.39242566666667,
+          "min": 268.435455,
+          "max": 536.870911,
+          "stdev": 154.98128278163995
+        },
+        "p99_ms": {
+          "count": 3,
+          "mean": 715.8278816666667,
+          "min": 536.870911,
+          "max": 1073.741823,
+          "stdev": 309.96256556327995
+        },
+        "p99_low_ms": {
+          "count": 3,
+          "mean": 357.9139413333333,
+          "min": 268.435456,
+          "max": 536.870912,
+          "stdev": 154.98128278163995
+        },
+        "peak_commit": {
+          "count": 3,
+          "mean": 66908160.0,
+          "min": 66781184,
+          "max": 67080192,
+          "stdev": 154512.06544474125
+        },
+        "read_bytes": {
+          "count": 3,
+          "mean": 17691989.333333332,
+          "min": 17686528,
+          "max": 17698816,
+          "stdev": 6256.743348846374
+        },
+        "write_amplification": {
+          "count": 3,
+          "mean": 193.53908420138887,
+          "min": 193.4501953125,
+          "max": 193.67241753472223,
+          "stdev": 0.11758894715842852
+        },
+        "checkpoint_bytes": {
+          "count": 3,
+          "mean": 616186.6666666666,
+          "min": 609360,
+          "max": 625744,
+          "stdev": 8526.50393381328
+        },
+        "merge_bytes": {
+          "count": 3,
+          "mean": 17115255.333333332,
+          "min": 17113890,
+          "max": 17117986,
+          "stdev": 2364.826702600707
+        },
+        "incremental_amplification": {
+          "count": 3,
+          "mean": 7.8266782407407405,
+          "min": 7.752604166666667,
+          "max": 7.930381944444444,
+          "stdev": 0.09251848886516113
+        },
+        "compaction_amplification": {
+          "count": 3,
+          "mean": 7.985722186554388,
+          "min": 7.9850851424390825,
+          "max": 7.986996274784998,
+          "stdev": 0.001103392774371219
+        },
+        "merge_backlog": {
+          "count": 3,
+          "mean": 19226.666666666668,
+          "min": 17920,
+          "max": 20160,
+          "stdev": 1165.7329597010344
+        },
+        "maintenance_failures": {
+          "count": 3,
+          "mean": 0.0,
+          "min": 0,
+          "max": 0,
+          "stdev": 0.0
+        },
+        "error_rate": {
+          "count": 3,
+          "mean": 0.0,
+          "min": 0.0,
+          "max": 0.0,
+          "stdev": 0.0
+        }
+      },
+      "requests": {
+        "query_succeeded": [
+          720,
+          720,
+          720
+        ],
+        "query_scheduled": [
+          720,
+          720,
+          720
+        ],
+        "writes_ok": [
+          180,
+          180,
+          180
+        ],
+        "writes_scheduled": [
+          180,
+          180,
+          180
+        ]
+      }
+    },
+    {
+      "label": "main-mem128-rw95",
+      "configured": {
+        "profile": "uniform",
+        "write_fraction": 0.05,
+        "workers": 4,
+        "rate": 150.0,
+        "duration_ms": 6000,
+        "warmup_ms": 2000,
+        "memory_mib": 128,
+        "vectors": 4096,
+        "dimension": 128,
+        "max_delta_segments": 2,
+        "checkpoint_vectors": 48,
+        "seed": 20261129,
+        "binary_dir": "D:\\\u6bd4\u8d5b\\gu-main\\gu-main\\build\\release"
+      },
+      "runs": 3,
+      "verdicts": [
+        "pass"
+      ],
+      "metrics": {
+        "recall": {
+          "count": 3,
+          "mean": 0.9985964912280701,
+          "min": 0.99859649122807,
+          "max": 0.99859649122807,
+          "stdev": 0.0
+        },
+        "query_qps": {
+          "count": 3,
+          "mean": 142.47223412988436,
+          "min": 142.4575334092907,
+          "max": 142.48903784335525,
+          "stdev": 0.01585715219429701
+        },
+        "write_qps": {
+          "count": 3,
+          "mean": 7.498538638414966,
+          "min": 7.497764916278458,
+          "max": 7.499423044387118,
+          "stdev": 0.0008345869575947032
+        },
+        "total_qps": {
+          "count": 3,
+          "mean": 149.97077276829933,
+          "min": 149.95529832556917,
+          "max": 149.98846088774238,
+          "stdev": 0.016691739151892183
+        },
+        "p50_ms": {
+          "count": 3,
+          "mean": 4.194303,
+          "min": 4.194303,
+          "max": 4.194303,
+          "stdev": 0.0
+        },
+        "p95_ms": {
+          "count": 3,
+          "mean": 536.870911,
+          "min": 536.870911,
+          "max": 536.870911,
+          "stdev": 0.0
+        },
+        "p99_ms": {
+          "count": 3,
+          "mean": 894.7848523333333,
+          "min": 536.870911,
+          "max": 1073.741823,
+          "stdev": 309.96256556327995
+        },
+        "p99_low_ms": {
+          "count": 3,
+          "mean": 447.3924266666666,
+          "min": 268.435456,
+          "max": 536.870912,
+          "stdev": 154.98128278163995
+        },
+        "peak_commit": {
+          "count": 3,
+          "mean": 68240725.33333333,
+          "min": 68050944,
+          "max": 68448256,
+          "stdev": 199249.80667828346
+        },
+        "read_bytes": {
+          "count": 3,
+          "mean": 34089642.666666664,
+          "min": 34078720,
+          "max": 34095104,
+          "stdev": 9459.306810402828
+        },
+        "write_amplification": {
+          "count": 3,
+          "mean": 1480.7347222222222,
+          "min": 1480.2380208333334,
+          "max": 1480.9830729166667,
+          "stdev": 0.43015602087280025
+        },
+        "checkpoint_bytes": {
+          "count": 3,
+          "mean": 207497.33333333334,
+          "min": 198784,
+          "max": 211854,
+          "stdev": 7545.968018308408
+        },
+        "merge_bytes": {
+          "count": 3,
+          "mean": 33882350.666666664,
+          "min": 33879620,
+          "max": 33883716,
+          "stdev": 2364.826702600707
+        },
+        "incremental_amplification": {
+          "count": 3,
+          "mean": 10.146585648148148,
+          "min": 9.768402777777778,
+          "max": 10.335677083333334,
+          "stdev": 0.3275159730168579
+        },
+        "compaction_amplification": {
+          "count": 3,
+          "mean": 16.0661486151574,
+          "min": 16.064853802500608,
+          "max": 16.066796021485796,
+          "stdev": 0.0011213406539239321
+        },
+        "merge_backlog": {
+          "count": 3,
+          "mean": 2613.3333333333335,
+          "min": 2240,
+          "max": 3360,
+          "stdev": 646.6323014923809
+        },
+        "maintenance_failures": {
+          "count": 3,
+          "mean": 0.0,
+          "min": 0,
+          "max": 0,
+          "stdev": 0.0
+        },
+        "error_rate": {
+          "count": 3,
+          "mean": 0.0,
+          "min": 0.0,
+          "max": 0.0,
+          "stdev": 0.0
+        }
+      },
+      "requests": {
+        "query_succeeded": [
+          855,
+          855,
+          855
+        ],
+        "query_scheduled": [
+          855,
+          855,
+          855
+        ],
+        "writes_ok": [
+          45,
+          45,
+          45
+        ],
+        "writes_scheduled": [
+          45,
+          45,
+          45
+        ]
+      }
+    },
+    {
+      "label": "main-mem256-rw100",
+      "configured": {
+        "profile": "uniform",
+        "write_fraction": 0.0,
+        "workers": 4,
+        "rate": 150.0,
+        "duration_ms": 6000,
+        "warmup_ms": 2000,
+        "memory_mib": 256,
+        "vectors": 4096,
+        "dimension": 128,
+        "max_delta_segments": 2,
+        "checkpoint_vectors": 48,
+        "seed": 20261129,
+        "binary_dir": "D:\\\u6bd4\u8d5b\\gu-main\\gu-main\\build\\release"
+      },
+      "runs": 3,
+      "verdicts": [
+        "pass"
+      ],
+      "metrics": {
+        "recall": {
+          "count": 3,
+          "mean": 0.9988888888888887,
+          "min": 0.9988888888888887,
+          "max": 0.9988888888888887,
+          "stdev": 0.0
+        },
+        "query_qps": {
+          "count": 3,
+          "mean": 149.97036368310347,
+          "min": 149.96343391603014,
+          "max": 149.97994518166345,
+          "stdev": 0.008569085897073336
+        },
+        "write_qps": null,
+        "total_qps": {
+          "count": 3,
+          "mean": 149.97036368310347,
+          "min": 149.96343391603014,
+          "max": 149.97994518166345,
+          "stdev": 0.008569085897073336
+        },
+        "p50_ms": {
+          "count": 3,
+          "mean": 4.194303,
+          "min": 4.194303,
+          "max": 4.194303,
+          "stdev": 0.0
+        },
+        "p95_ms": {
+          "count": 3,
+          "mean": 4.194303,
+          "min": 4.194303,
+          "max": 4.194303,
+          "stdev": 0.0
+        },
+        "p99_ms": {
+          "count": 3,
+          "mean": 4.194303,
+          "min": 4.194303,
+          "max": 4.194303,
+          "stdev": 0.0
+        },
+        "p99_low_ms": {
+          "count": 3,
+          "mean": 2.097152,
+          "min": 2.097152,
+          "max": 2.097152,
+          "stdev": 0.0
+        },
+        "peak_commit": {
+          "count": 3,
+          "mean": 57106432.0,
+          "min": 57061376,
+          "max": 57163776,
+          "stdev": 52294.22729135597
+        },
+        "read_bytes": {
+          "count": 3,
+          "mean": 0.0,
+          "min": 0,
+          "max": 0,
+          "stdev": 0.0
+        },
+        "write_amplification": null,
+        "checkpoint_bytes": {
+          "count": 3,
+          "mean": 0.0,
+          "min": 0,
+          "max": 0,
+          "stdev": 0.0
+        },
+        "merge_bytes": {
+          "count": 3,
+          "mean": 0.0,
+          "min": 0,
+          "max": 0,
+          "stdev": 0.0
+        },
+        "incremental_amplification": null,
+        "compaction_amplification": {
+          "count": 3,
+          "mean": 0.0,
+          "min": 0.0,
+          "max": 0.0,
+          "stdev": 0.0
+        },
+        "merge_backlog": {
+          "count": 3,
+          "mean": 0.0,
+          "min": 0,
+          "max": 0,
+          "stdev": 0.0
+        },
+        "maintenance_failures": {
+          "count": 3,
+          "mean": 0.0,
+          "min": 0,
+          "max": 0,
+          "stdev": 0.0
+        },
+        "error_rate": {
+          "count": 3,
+          "mean": 0.0,
+          "min": 0.0,
+          "max": 0.0,
+          "stdev": 0.0
+        }
+      },
+      "requests": {
+        "query_succeeded": [
+          900,
+          900,
+          900
+        ],
+        "query_scheduled": [
+          900,
+          900,
+          900
+        ],
+        "writes_ok": [
+          0,
+          0,
+          0
+        ],
+        "writes_scheduled": [
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    {
+      "label": "main-mem256-rw80",
+      "configured": {
+        "profile": "uniform",
+        "write_fraction": 0.2,
+        "workers": 4,
+        "rate": 150.0,
+        "duration_ms": 6000,
+        "warmup_ms": 2000,
+        "memory_mib": 256,
+        "vectors": 4096,
+        "dimension": 128,
+        "max_delta_segments": 2,
+        "checkpoint_vectors": 48,
+        "seed": 20261129,
+        "binary_dir": "D:\\\u6bd4\u8d5b\\gu-main\\gu-main\\build\\release"
+      },
+      "runs": 3,
+      "verdicts": [
+        "pass"
+      ],
+      "metrics": {
+        "recall": {
+          "count": 3,
+          "mean": 0.998611111111111,
+          "min": 0.998611111111111,
+          "max": 0.998611111111111,
+          "stdev": 0.0
+        },
+        "query_qps": {
+          "count": 3,
+          "mean": 119.97910605524534,
+          "min": 119.96302739495687,
+          "max": 119.9881391724428,
+          "stdev": 0.013959946282536549
+        },
+        "write_qps": {
+          "count": 3,
+          "mean": 29.994776513811335,
+          "min": 29.990756848739217,
+          "max": 29.9970347931107,
+          "stdev": 0.003489986570634137
+        },
+        "total_qps": {
+          "count": 3,
+          "mean": 149.97388256905666,
+          "min": 149.95378424369608,
+          "max": 149.98517396555349,
+          "stdev": 0.017449932853171972
+        },
+        "p50_ms": {
+          "count": 3,
+          "mean": 4.194303,
+          "min": 4.194303,
+          "max": 4.194303,
+          "stdev": 0.0
+        },
+        "p95_ms": {
+          "count": 3,
+          "mean": 715.8278816666667,
+          "min": 536.870911,
+          "max": 1073.741823,
+          "stdev": 309.96256556327995
+        },
+        "p99_ms": {
+          "count": 3,
+          "mean": 1073.741823,
+          "min": 1073.741823,
+          "max": 1073.741823,
+          "stdev": 0.0
+        },
+        "p99_low_ms": {
+          "count": 3,
+          "mean": 536.870912,
+          "min": 536.870912,
+          "max": 536.870912,
+          "stdev": 0.0
+        },
+        "peak_commit": {
+          "count": 3,
+          "mean": 66741589.333333336,
+          "min": 66490368,
+          "max": 66961408,
+          "stdev": 237084.93415932893
+        },
+        "read_bytes": {
+          "count": 3,
+          "mean": 17690624.0,
+          "min": 17682432,
+          "max": 17694720,
+          "stdev": 7094.480107802121
+        },
+        "write_amplification": {
+          "count": 3,
+          "mean": 193.58353587962964,
+          "min": 193.49463975694445,
+          "max": 193.62799479166668,
+          "stdev": 0.07698630130797385
+        },
+        "checkpoint_bytes": {
+          "count": 3,
+          "mean": 618918.0,
+          "min": 613456,
+          "max": 621650,
+          "stdev": 4730.230861173691
+        },
+        "merge_bytes": {
+          "count": 3,
+          "mean": 17116620.666666668,
+          "min": 17113890,
+          "max": 17117986,
+          "stdev": 2364.826702600707
+        },
+        "incremental_amplification": {
+          "count": 3,
+          "mean": 7.856315104166666,
+          "min": 7.797048611111111,
+          "max": 7.885959201388889,
+          "stdev": 0.051326289726277015
+        },
+        "compaction_amplification": {
+          "count": 3,
+          "mean": 7.986359230669692,
+          "min": 7.9850851424390825,
+          "max": 7.986996274784998,
+          "stdev": 0.001103392774371219
+        },
+        "merge_backlog": {
+          "count": 3,
+          "mean": 18853.333333333332,
+          "min": 18480,
+          "max": 19600,
+          "stdev": 646.6323014923809
+        },
+        "maintenance_failures": {
+          "count": 3,
+          "mean": 0.0,
+          "min": 0,
+          "max": 0,
+          "stdev": 0.0
+        },
+        "error_rate": {
+          "count": 3,
+          "mean": 0.0,
+          "min": 0.0,
+          "max": 0.0,
+          "stdev": 0.0
+        }
+      },
+      "requests": {
+        "query_succeeded": [
+          720,
+          720,
+          720
+        ],
+        "query_scheduled": [
+          720,
+          720,
+          720
+        ],
+        "writes_ok": [
+          180,
+          180,
+          180
+        ],
+        "writes_scheduled": [
+          180,
+          180,
+          180
+        ]
+      }
+    },
+    {
+      "label": "main-mem256-rw95",
+      "configured": {
+        "profile": "uniform",
+        "write_fraction": 0.05,
+        "workers": 4,
+        "rate": 150.0,
+        "duration_ms": 6000,
+        "warmup_ms": 2000,
+        "memory_mib": 256,
+        "vectors": 4096,
+        "dimension": 128,
+        "max_delta_segments": 2,
+        "checkpoint_vectors": 48,
+        "seed": 20261129,
+        "binary_dir": "D:\\\u6bd4\u8d5b\\gu-main\\gu-main\\build\\release"
+      },
+      "runs": 3,
+      "verdicts": [
+        "pass"
+      ],
+      "metrics": {
+        "recall": {
+          "count": 3,
+          "mean": 0.9985964912280701,
+          "min": 0.99859649122807,
+          "max": 0.99859649122807,
+          "stdev": 0.0
+        },
+        "query_qps": {
+          "count": 3,
+          "mean": 142.46966186032773,
+          "min": 142.45113925923408,
+          "max": 142.48771755874643,
+          "stdev": 0.018293619034640766
+        },
+        "write_qps": {
+          "count": 3,
+          "mean": 7.498403255806722,
+          "min": 7.497428382064951,
+          "max": 7.499353555723497,
+          "stdev": 0.0009628220544552367
+        },
+        "total_qps": {
+          "count": 3,
+          "mean": 149.96806511613445,
+          "min": 149.94856764129904,
+          "max": 149.98707111446993,
+          "stdev": 0.019256441089097586
+        },
+        "p50_ms": {
+          "count": 3,
+          "mean": 4.194303,
+          "min": 4.194303,
+          "max": 4.194303,
+          "stdev": 0.0
+        },
+        "p95_ms": {
+          "count": 3,
+          "mean": 536.870911,
+          "min": 536.870911,
+          "max": 536.870911,
+          "stdev": 0.0
+        },
+        "p99_ms": {
+          "count": 3,
+          "mean": 715.8278816666667,
+          "min": 536.870911,
+          "max": 1073.741823,
+          "stdev": 309.96256556327995
+        },
+        "p99_low_ms": {
+          "count": 3,
+          "mean": 357.9139413333333,
+          "min": 268.435456,
+          "max": 536.870912,
+          "stdev": 154.98128278163995
+        },
+        "peak_commit": {
+          "count": 3,
+          "mean": 68609365.33333333,
+          "min": 68235264,
+          "max": 69275648,
+          "stdev": 578469.6755451692
+        },
+        "read_bytes": {
+          "count": 3,
+          "mean": 34082816.0,
+          "min": 34078720,
+          "max": 34086912,
+          "stdev": 4096.0
+        },
+        "write_amplification": {
+          "count": 3,
+          "mean": 1480.4976851851852,
+          "min": 1480.2380208333334,
+          "max": 1480.6275173611111,
+          "stdev": 0.2248759251609012
+        },
+        "checkpoint_bytes": {
+          "count": 3,
+          "mean": 204766.66666666666,
+          "min": 198784,
+          "max": 207758,
+          "stdev": 5181.141315707701
+        },
+        "merge_bytes": {
+          "count": 3,
+          "mean": 33879620.0,
+          "min": 33879620,
+          "max": 33879620,
+          "stdev": 0.0
+        },
+        "incremental_amplification": {
+          "count": 3,
+          "mean": 10.028067129629632,
+          "min": 9.768402777777778,
+          "max": 10.157899305555556,
+          "stdev": 0.2248759251609248
+        },
+        "compaction_amplification": {
+          "count": 3,
+          "mean": 16.064853802500608,
+          "min": 16.064853802500608,
+          "max": 16.064853802500608,
+          "stdev": 0.0
+        },
+        "merge_backlog": {
+          "count": 3,
+          "mean": 2986.6666666666665,
+          "min": 2800,
+          "max": 3360,
+          "stdev": 323.31615074619043
+        },
+        "maintenance_failures": {
+          "count": 3,
+          "mean": 0.0,
+          "min": 0,
+          "max": 0,
+          "stdev": 0.0
+        },
+        "error_rate": {
+          "count": 3,
+          "mean": 0.0,
+          "min": 0.0,
+          "max": 0.0,
+          "stdev": 0.0
+        }
+      },
+      "requests": {
+        "query_succeeded": [
+          855,
+          855,
+          855
+        ],
+        "query_scheduled": [
+          855,
+          855,
+          855
+        ],
+        "writes_ok": [
+          45,
+          45,
+          45
+        ],
+        "writes_scheduled": [
+          45,
+          45,
+          45
+        ]
+      }
+    },
+    {
+      "label": "main-mem512-rw100",
+      "configured": {
+        "profile": "uniform",
+        "write_fraction": 0.0,
+        "workers": 4,
+        "rate": 150.0,
+        "duration_ms": 6000,
+        "warmup_ms": 2000,
+        "memory_mib": 512,
+        "vectors": 4096,
+        "dimension": 128,
+        "max_delta_segments": 2,
+        "checkpoint_vectors": 48,
+        "seed": 20261129,
+        "binary_dir": "D:\\\u6bd4\u8d5b\\gu-main\\gu-main\\build\\release"
+      },
+      "runs": 3,
+      "verdicts": [
+        "pass"
+      ],
+      "metrics": {
+        "recall": {
+          "count": 3,
+          "mean": 0.9988888888888887,
+          "min": 0.9988888888888887,
+          "max": 0.9988888888888887,
+          "stdev": 0.0
+        },
+        "query_qps": {
+          "count": 3,
+          "mean": 149.97913985308628,
+          "min": 149.97171533448793,
+          "max": 149.98762352126576,
+          "stdev": 0.0080068064804884
+        },
+        "write_qps": null,
+        "total_qps": {
+          "count": 3,
+          "mean": 149.97913985308628,
+          "min": 149.97171533448793,
+          "max": 149.98762352126576,
+          "stdev": 0.0080068064804884
+        },
+        "p50_ms": {
+          "count": 3,
+          "mean": 4.194303,
+          "min": 4.194303,
+          "max": 4.194303,
+          "stdev": 0.0
+        },
+        "p95_ms": {
+          "count": 3,
+          "mean": 4.194303,
+          "min": 4.194303,
+          "max": 4.194303,
+          "stdev": 0.0
+        },
+        "p99_ms": {
+          "count": 3,
+          "mean": 4.194303,
+          "min": 4.194303,
+          "max": 4.194303,
+          "stdev": 0.0
+        },
+        "p99_low_ms": {
+          "count": 3,
+          "mean": 2.097152,
+          "min": 2.097152,
+          "max": 2.097152,
+          "stdev": 0.0
+        },
+        "peak_commit": {
+          "count": 3,
+          "mean": 57073664.0,
+          "min": 56844288,
+          "max": 57200640,
+          "stdev": 199025.1415675919
+        },
+        "read_bytes": {
+          "count": 3,
+          "mean": 0.0,
+          "min": 0,
+          "max": 0,
+          "stdev": 0.0
+        },
+        "write_amplification": null,
+        "checkpoint_bytes": {
+          "count": 3,
+          "mean": 0.0,
+          "min": 0,
+          "max": 0,
+          "stdev": 0.0
+        },
+        "merge_bytes": {
+          "count": 3,
+          "mean": 0.0,
+          "min": 0,
+          "max": 0,
+          "stdev": 0.0
+        },
+        "incremental_amplification": null,
+        "compaction_amplification": {
+          "count": 3,
+          "mean": 0.0,
+          "min": 0.0,
+          "max": 0.0,
+          "stdev": 0.0
+        },
+        "merge_backlog": {
+          "count": 3,
+          "mean": 0.0,
+          "min": 0,
+          "max": 0,
+          "stdev": 0.0
+        },
+        "maintenance_failures": {
+          "count": 3,
+          "mean": 0.0,
+          "min": 0,
+          "max": 0,
+          "stdev": 0.0
+        },
+        "error_rate": {
+          "count": 3,
+          "mean": 0.0,
+          "min": 0.0,
+          "max": 0.0,
+          "stdev": 0.0
+        }
+      },
+      "requests": {
+        "query_succeeded": [
+          900,
+          900,
+          900
+        ],
+        "query_scheduled": [
+          900,
+          900,
+          900
+        ],
+        "writes_ok": [
+          0,
+          0,
+          0
+        ],
+        "writes_scheduled": [
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    {
+      "label": "main-mem512-rw80",
+      "configured": {
+        "profile": "uniform",
+        "write_fraction": 0.2,
+        "workers": 4,
+        "rate": 150.0,
+        "duration_ms": 6000,
+        "warmup_ms": 2000,
+        "memory_mib": 512,
+        "vectors": 4096,
+        "dimension": 128,
+        "max_delta_segments": 2,
+        "checkpoint_vectors": 48,
+        "seed": 20261129,
+        "binary_dir": "D:\\\u6bd4\u8d5b\\gu-main\\gu-main\\build\\release"
+      },
+      "runs": 3,
+      "verdicts": [
+        "pass"
+      ],
+      "metrics": {
+        "recall": {
+          "count": 3,
+          "mean": 0.998611111111111,
+          "min": 0.998611111111111,
+          "max": 0.998611111111111,
+          "stdev": 0.0
+        },
+        "query_qps": {
+          "count": 3,
+          "mean": 119.97992582095664,
+          "min": 119.97058321299617,
+          "max": 119.98880504448935,
+          "stdev": 0.00911974942568923
+        },
+        "write_qps": {
+          "count": 3,
+          "mean": 29.99498145523916,
+          "min": 29.992645803249044,
+          "max": 29.99720126112234,
+          "stdev": 0.0022799373564223076
+        },
+        "total_qps": {
+          "count": 3,
+          "mean": 149.9749072761958,
+          "min": 149.9632290162452,
+          "max": 149.98600630561168,
+          "stdev": 0.011399686782111718
+        },
+        "p50_ms": {
+          "count": 3,
+          "mean": 4.194303,
+          "min": 4.194303,
+          "max": 4.194303,
+          "stdev": 0.0
+        },
+        "p95_ms": {
+          "count": 3,
+          "mean": 715.8278816666667,
+          "min": 536.870911,
+          "max": 1073.741823,
+          "stdev": 309.96256556327995
+        },
+        "p99_ms": {
+          "count": 3,
+          "mean": 894.7848523333333,
+          "min": 536.870911,
+          "max": 1073.741823,
+          "stdev": 309.96256556327995
+        },
+        "p99_low_ms": {
+          "count": 3,
+          "mean": 447.3924266666666,
+          "min": 268.435456,
+          "max": 536.870912,
+          "stdev": 154.98128278163995
+        },
+        "peak_commit": {
+          "count": 3,
+          "mean": 66742954.666666664,
+          "min": 66404352,
+          "max": 66977792,
+          "stdev": 300472.6138957315
+        },
+        "read_bytes": {
+          "count": 3,
+          "mean": 17694720.0,
+          "min": 17690624,
+          "max": 17698816,
+          "stdev": 4096.0
+        },
+        "write_amplification": {
+          "count": 3,
+          "mean": 193.53908420138887,
+          "min": 193.49463975694445,
+          "max": 193.58352864583333,
+          "stdev": 0.04444444444443718
+        },
+        "checkpoint_bytes": {
+          "count": 3,
+          "mean": 614821.3333333334,
+          "min": 613456,
+          "max": 617552,
+          "stdev": 2364.826702600707
+        },
+        "merge_bytes": {
+          "count": 3,
+          "mean": 17116620.666666668,
+          "min": 17113890,
+          "max": 17117986,
+          "stdev": 2364.826702600707
+        },
+        "incremental_amplification": {
+          "count": 3,
+          "mean": 7.811863425925925,
+          "min": 7.797048611111111,
+          "max": 7.8414930555555555,
+          "stdev": 0.025660011963983275
+        },
+        "compaction_amplification": {
+          "count": 3,
+          "mean": 7.986359230669692,
+          "min": 7.9850851424390825,
+          "max": 7.986996274784998,
+          "stdev": 0.001103392774371219
+        },
+        "merge_backlog": {
+          "count": 3,
+          "mean": 19413.333333333332,
+          "min": 19040,
+          "max": 19600,
+          "stdev": 323.31615074619043
+        },
+        "maintenance_failures": {
+          "count": 3,
+          "mean": 0.0,
+          "min": 0,
+          "max": 0,
+          "stdev": 0.0
+        },
+        "error_rate": {
+          "count": 3,
+          "mean": 0.0,
+          "min": 0.0,
+          "max": 0.0,
+          "stdev": 0.0
+        }
+      },
+      "requests": {
+        "query_succeeded": [
+          720,
+          720,
+          720
+        ],
+        "query_scheduled": [
+          720,
+          720,
+          720
+        ],
+        "writes_ok": [
+          180,
+          180,
+          180
+        ],
+        "writes_scheduled": [
+          180,
+          180,
+          180
+        ]
+      }
+    },
+    {
+      "label": "main-mem512-rw95",
+      "configured": {
+        "profile": "uniform",
+        "write_fraction": 0.05,
+        "workers": 4,
+        "rate": 150.0,
+        "duration_ms": 6000,
+        "warmup_ms": 2000,
+        "memory_mib": 512,
+        "vectors": 4096,
+        "dimension": 128,
+        "max_delta_segments": 2,
+        "checkpoint_vectors": 48,
+        "seed": 20261129,
+        "binary_dir": "D:\\\u6bd4\u8d5b\\gu-main\\gu-main\\build\\release"
+      },
+      "runs": 3,
+      "verdicts": [
+        "pass"
+      ],
+      "metrics": {
+        "recall": {
+          "count": 3,
+          "mean": 0.9986354775828459,
+          "min": 0.99859649122807,
+          "max": 0.9987134502923976,
+          "stdev": 6.752634727365774e-05
+        },
+        "query_qps": {
+          "count": 3,
+          "mean": 142.45965472482607,
+          "min": 142.45550877035254,
+          "max": 142.4642652134756,
+          "stdev": 0.004396665559538597
+        },
+        "write_qps": {
+          "count": 3,
+          "mean": 7.49787656446453,
+          "min": 7.497658356334345,
+          "max": 7.498119221761875,
+          "stdev": 0.0002314034505018549
+        },
+        "total_qps": {
+          "count": 3,
+          "mean": 149.95753128929059,
+          "min": 149.95316712668688,
+          "max": 149.96238443523748,
+          "stdev": 0.004628069010038586
+        },
+        "p50_ms": {
+          "count": 3,
+          "mean": 4.194303,
+          "min": 4.194303,
+          "max": 4.194303,
+          "stdev": 0.0
+        },
+        "p95_ms": {
+          "count": 3,
+          "mean": 536.870911,
+          "min": 536.870911,
+          "max": 536.870911,
+          "stdev": 0.0
+        },
+        "p99_ms": {
+          "count": 3,
+          "mean": 536.870911,
+          "min": 536.870911,
+          "max": 536.870911,
+          "stdev": 0.0
+        },
+        "p99_low_ms": {
+          "count": 3,
+          "mean": 268.435456,
+          "min": 268.435456,
+          "max": 268.435456,
+          "stdev": 0.0
+        },
+        "peak_commit": {
+          "count": 3,
+          "mean": 68162901.33333333,
+          "min": 67629056,
+          "max": 68964352,
+          "stdev": 706727.1840854385
+        },
+        "read_bytes": {
+          "count": 3,
+          "mean": 34075989.333333336,
+          "min": 34066432,
+          "max": 34082816,
+          "stdev": 8526.50393381328
+        },
+        "write_amplification": {
+          "count": 3,
+          "mean": 1480.0601996527778,
+          "min": 1479.4928385416667,
+          "max": 1480.6275173611111,
+          "stdev": 0.5673394109673493
+        },
+        "checkpoint_bytes": {
+          "count": 3,
+          "mean": 196052.33333333334,
+          "min": 185711,
+          "max": 207758,
+          "stdev": 11086.640894938977
+        },
+        "merge_bytes": {
+          "count": 3,
+          "mean": 33878254.666666664,
+          "min": 33875524,
+          "max": 33879620,
+          "stdev": 2364.826702600707
+        },
+        "incremental_amplification": {
+          "count": 3,
+          "mean": 9.649840856481482,
+          "min": 9.20099826388889,
+          "max": 10.157899305555556,
+          "stdev": 0.48119101106505996
+        },
+        "compaction_amplification": {
+          "count": 3,
+          "mean": 16.06420639617221,
+          "min": 16.062911583515415,
+          "max": 16.064853802500608,
+          "stdev": 0.0011213406539259832
+        },
+        "merge_backlog": {
+          "count": 3,
+          "mean": 3733.3333333333335,
+          "min": 2800,
+          "max": 4480,
+          "stdev": 855.4141297250901
+        },
+        "maintenance_failures": {
+          "count": 3,
+          "mean": 0.0,
+          "min": 0,
+          "max": 0,
+          "stdev": 0.0
+        },
+        "error_rate": {
+          "count": 3,
+          "mean": 0.0,
+          "min": 0.0,
+          "max": 0.0,
+          "stdev": 0.0
+        }
+      },
+      "requests": {
+        "query_succeeded": [
+          855,
+          855,
+          855
+        ],
+        "query_scheduled": [
+          855,
+          855,
+          855
+        ],
+        "writes_ok": [
+          45,
+          45,
+          45
+        ],
+        "writes_scheduled": [
+          45,
+          45,
+          45
+        ]
+      }
+    },
+    {
+      "label": "shape-burst-rw80",
+      "configured": {
+        "profile": "burst",
+        "write_fraction": 0.2,
+        "workers": 4,
+        "rate": 150.0,
+        "duration_ms": 6000,
+        "warmup_ms": 2000,
+        "memory_mib": 256,
+        "vectors": 4096,
+        "dimension": 128,
+        "max_delta_segments": 2,
+        "checkpoint_vectors": 48,
+        "seed": 20261129,
+        "binary_dir": "D:\\\u6bd4\u8d5b\\gu-main\\gu-main\\build\\release"
+      },
+      "runs": 3,
+      "verdicts": [
+        "pass"
+      ],
+      "metrics": {
+        "recall": {
+          "count": 3,
+          "mean": 0.9987499999999999,
+          "min": 0.9987499999999999,
+          "max": 0.9987499999999999,
+          "stdev": 0.0
+        },
+        "query_qps": {
+          "count": 3,
+          "mean": 119.97569207549664,
+          "min": 119.96991154618422,
+          "max": 119.98645552894504,
+          "stdev": 0.00932995129173455
+        },
+        "write_qps": {
+          "count": 3,
+          "mean": 29.99392301887416,
+          "min": 29.992477886546055,
+          "max": 29.99661388223626,
+          "stdev": 0.0023324878229336373
+        },
+        "total_qps": {
+          "count": 3,
+          "mean": 149.96961509437082,
+          "min": 149.96238943273028,
+          "max": 149.9830694111813,
+          "stdev": 0.011662439114670084
+        },
+        "p50_ms": {
+          "count": 3,
+          "mean": 4.194303,
+          "min": 4.194303,
+          "max": 4.194303,
+          "stdev": 0.0
+        },
+        "p95_ms": {
+          "count": 3,
+          "mean": 246.06583366666666,
+          "min": 67.108863,
+          "max": 536.870911,
+          "stdev": 254.070058564517
+        },
+        "p99_ms": {
+          "count": 3,
+          "mean": 447.39242566666667,
+          "min": 268.435455,
+          "max": 536.870911,
+          "stdev": 154.98128278163995
+        },
+        "p99_low_ms": {
+          "count": 3,
+          "mean": 223.6962133333333,
+          "min": 134.217728,
+          "max": 268.435456,
+          "stdev": 77.49064139081997
+        },
+        "peak_commit": {
+          "count": 3,
+          "mean": 67454293.33333333,
+          "min": 67153920,
+          "max": 67874816,
+          "stdev": 375166.1730877843
+        },
+        "read_bytes": {
+          "count": 3,
+          "mean": 17782101.333333332,
+          "min": 17780736,
+          "max": 17784832,
+          "stdev": 2364.826702600707
+        },
+        "write_amplification": {
+          "count": 3,
+          "mean": 194.0513527199074,
+          "min": 194.0365451388889,
+          "max": 194.08096788194445,
+          "stdev": 0.025647482661262568
+        },
+        "checkpoint_bytes": {
+          "count": 3,
+          "mean": 742586.6666666666,
+          "min": 741222,
+          "max": 745316,
+          "stdev": 2363.672002062328
+        },
+        "merge_bytes": {
+          "count": 3,
+          "mean": 17036066.0,
+          "min": 17036066,
+          "max": 17036066,
+          "stdev": 0.0
+        },
+        "incremental_amplification": {
+          "count": 3,
+          "mean": 9.198206018518517,
+          "min": 9.1833984375,
+          "max": 9.227821180555555,
+          "stdev": 0.02564748266126667
+        },
+        "compaction_amplification": {
+          "count": 3,
+          "mean": 7.948773627866697,
+          "min": 7.948773627866698,
+          "max": 7.948773627866698,
+          "stdev": 0.0
+        },
+        "merge_backlog": {
+          "count": 3,
+          "mean": 2613.3333333333335,
+          "min": 2240,
+          "max": 2800,
+          "stdev": 323.31615074619043
+        },
+        "maintenance_failures": {
+          "count": 3,
+          "mean": 0.0,
+          "min": 0,
+          "max": 0,
+          "stdev": 0.0
+        },
+        "error_rate": {
+          "count": 3,
+          "mean": 0.0,
+          "min": 0.0,
+          "max": 0.0,
+          "stdev": 0.0
+        }
+      },
+      "requests": {
+        "query_succeeded": [
+          720,
+          720,
+          720
+        ],
+        "query_scheduled": [
+          720,
+          720,
+          720
+        ],
+        "writes_ok": [
+          180,
+          180,
+          180
+        ],
+        "writes_scheduled": [
+          180,
+          180,
+          180
+        ]
+      }
+    },
+    {
+      "label": "shape-burst-rw95",
+      "configured": {
+        "profile": "burst",
+        "write_fraction": 0.05,
+        "workers": 4,
+        "rate": 150.0,
+        "duration_ms": 6000,
+        "warmup_ms": 2000,
+        "memory_mib": 256,
+        "vectors": 4096,
+        "dimension": 128,
+        "max_delta_segments": 2,
+        "checkpoint_vectors": 48,
+        "seed": 20261129,
+        "binary_dir": "D:\\\u6bd4\u8d5b\\gu-main\\gu-main\\build\\release"
+      },
+      "runs": 3,
+      "verdicts": [
+        "pass"
+      ],
+      "metrics": {
+        "recall": {
+          "count": 3,
+          "mean": 0.9987914230019492,
+          "min": 0.9987134502923976,
+          "max": 0.9988304093567251,
+          "stdev": 6.752634727365774e-05
+        },
+        "query_qps": {
+          "count": 3,
+          "mean": 142.48131041611086,
+          "min": 142.48032584167336,
+          "max": 142.4825791299917,
+          "stdev": 0.0011532035721651829
+        },
+        "write_qps": {
+          "count": 3,
+          "mean": 7.499016337690045,
+          "min": 7.498964517982809,
+          "max": 7.499083112104827,
+          "stdev": 6.069492485108115e-05
+        },
+        "total_qps": {
+          "count": 3,
+          "mean": 149.9803267538009,
+          "min": 149.97929035965618,
+          "max": 149.98166224209655,
+          "stdev": 0.0012138984970222948
+        },
+        "p50_ms": {
+          "count": 3,
+          "mean": 4.194303,
+          "min": 4.194303,
+          "max": 4.194303,
+          "stdev": 0.0
+        },
+        "p95_ms": {
+          "count": 3,
+          "mean": 536.870911,
+          "min": 536.870911,
+          "max": 536.870911,
+          "stdev": 0.0
+        },
+        "p99_ms": {
+          "count": 3,
+          "mean": 894.7848523333333,
+          "min": 536.870911,
+          "max": 1073.741823,
+          "stdev": 309.96256556327995
+        },
+        "p99_low_ms": {
+          "count": 3,
+          "mean": 447.3924266666666,
+          "min": 268.435456,
+          "max": 536.870912,
+          "stdev": 154.98128278163995
+        },
+        "peak_commit": {
+          "count": 3,
+          "mean": 66674688.0,
+          "min": 66150400,
+          "max": 67305472,
+          "stdev": 584853.7251381751
+        },
+        "read_bytes": {
+          "count": 3,
+          "mean": 17179989.333333332,
+          "min": 17178624,
+          "max": 17182720,
+          "stdev": 2364.826702600707
+        },
+        "write_amplification": {
+          "count": 3,
+          "mean": 746.6975405092593,
+          "min": 746.4125,
+          "max": 746.9459201388889,
+          "stdev": 0.26859314253063044
+        },
+        "checkpoint_bytes": {
+          "count": 3,
+          "mean": 207101.33333333334,
+          "min": 203850,
+          "max": 208728,
+          "stdev": 2815.737440411185
+        },
+        "merge_bytes": {
+          "count": 3,
+          "mean": 16970530.0,
+          "min": 16962338,
+          "max": 16974626,
+          "stdev": 7094.480107802121
+        },
+        "incremental_amplification": {
+          "count": 3,
+          "mean": 10.129398148148148,
+          "min": 9.98828125,
+          "max": 10.2,
+          "stdev": 0.12221082640673543
+        },
+        "compaction_amplification": {
+          "count": 3,
+          "mean": 8.046993543639234,
+          "min": 8.04310910566885,
+          "max": 8.048935762624424,
+          "stdev": 0.0033640219617758985
+        },
+        "merge_backlog": {
+          "count": 3,
+          "mean": 0.0,
+          "min": 0,
+          "max": 0,
+          "stdev": 0.0
+        },
+        "maintenance_failures": {
+          "count": 3,
+          "mean": 0.0,
+          "min": 0,
+          "max": 0,
+          "stdev": 0.0
+        },
+        "error_rate": {
+          "count": 3,
+          "mean": 0.0,
+          "min": 0.0,
+          "max": 0.0,
+          "stdev": 0.0
+        }
+      },
+      "requests": {
+        "query_succeeded": [
+          855,
+          855,
+          855
+        ],
+        "query_scheduled": [
+          855,
+          855,
+          855
+        ],
+        "writes_ok": [
+          45,
+          45,
+          45
+        ],
+        "writes_scheduled": [
+          45,
+          45,
+          45
+        ]
+      }
+    },
+    {
+      "label": "shape-hotspot-rw80",
+      "configured": {
+        "profile": "hotspot",
+        "write_fraction": 0.2,
+        "workers": 4,
+        "rate": 150.0,
+        "duration_ms": 6000,
+        "warmup_ms": 2000,
+        "memory_mib": 256,
+        "vectors": 4096,
+        "dimension": 128,
+        "max_delta_segments": 2,
+        "checkpoint_vectors": 48,
+        "seed": 20261129,
+        "binary_dir": "D:\\\u6bd4\u8d5b\\gu-main\\gu-main\\build\\release"
+      },
+      "runs": 3,
+      "verdicts": [
+        "pass"
+      ],
+      "metrics": {
+        "recall": {
+          "count": 3,
+          "mean": 0.9987499999999999,
+          "min": 0.9987499999999999,
+          "max": 0.9987499999999999,
+          "stdev": 0.0
+        },
+        "query_qps": {
+          "count": 3,
+          "mean": 119.98158546804507,
+          "min": 119.96934783162902,
+          "max": 119.98947892252315,
+          "stdev": 0.010745656921731735
+        },
+        "write_qps": {
+          "count": 3,
+          "mean": 29.995396367011267,
+          "min": 29.992336957907256,
+          "max": 29.997369730630787,
+          "stdev": 0.002686414230432934
+        },
+        "total_qps": {
+          "count": 3,
+          "mean": 149.97698183505634,
+          "min": 149.96168478953626,
+          "max": 149.98684865315394,
+          "stdev": 0.013432071152173215
+        },
+        "p50_ms": {
+          "count": 3,
+          "mean": 4.194303,
+          "min": 4.194303,
+          "max": 4.194303,
+          "stdev": 0.0
+        },
+        "p95_ms": {
+          "count": 3,
+          "mean": 626.3493963333334,
+          "min": 268.435455,
+          "max": 1073.741823,
+          "stdev": 410.04193210999597
+        },
+        "p99_ms": {
+          "count": 3,
+          "mean": 715.8278816666667,
+          "min": 536.870911,
+          "max": 1073.741823,
+          "stdev": 309.96256556327995
+        },
+        "p99_low_ms": {
+          "count": 3,
+          "mean": 357.9139413333333,
+          "min": 268.435456,
+          "max": 536.870912,
+          "stdev": 154.98128278163995
+        },
+        "peak_commit": {
+          "count": 3,
+          "mean": 66674688.0,
+          "min": 66469888,
+          "max": 66867200,
+          "stdev": 198940.82674001332
+        },
+        "read_bytes": {
+          "count": 3,
+          "mean": 17694720.0,
+          "min": 17682432,
+          "max": 17715200,
+          "stdev": 17854.0500727426
+        },
+        "write_amplification": {
+          "count": 3,
+          "mean": 193.62797309027778,
+          "min": 193.49463975694445,
+          "max": 193.8501953125,
+          "stdev": 0.19372884193513873
+        },
+        "checkpoint_bytes": {
+          "count": 3,
+          "mean": 621648.0,
+          "min": 609360,
+          "max": 642128,
+          "stdev": 17854.0500727426
+        },
+        "merge_bytes": {
+          "count": 3,
+          "mean": 17117986.0,
+          "min": 17117986,
+          "max": 17117986,
+          "stdev": 0.0
+        },
+        "incremental_amplification": {
+          "count": 3,
+          "mean": 7.8859375,
+          "min": 7.752604166666667,
+          "max": 8.108159722222222,
+          "stdev": 0.19372884193514087
+        },
+        "compaction_amplification": {
+          "count": 3,
+          "mean": 7.986996274784997,
+          "min": 7.986996274784998,
+          "max": 7.986996274784998,
+          "stdev": 0.0
+        },
+        "merge_backlog": {
+          "count": 3,
+          "mean": 18480.0,
+          "min": 15680,
+          "max": 20160,
+          "stdev": 2440.9834083827773
+        },
+        "maintenance_failures": {
+          "count": 3,
+          "mean": 0.0,
+          "min": 0,
+          "max": 0,
+          "stdev": 0.0
+        },
+        "error_rate": {
+          "count": 3,
+          "mean": 0.0,
+          "min": 0.0,
+          "max": 0.0,
+          "stdev": 0.0
+        }
+      },
+      "requests": {
+        "query_succeeded": [
+          720,
+          720,
+          720
+        ],
+        "query_scheduled": [
+          720,
+          720,
+          720
+        ],
+        "writes_ok": [
+          180,
+          180,
+          180
+        ],
+        "writes_scheduled": [
+          180,
+          180,
+          180
+        ]
+      }
+    },
+    {
+      "label": "shape-hotspot-rw95",
+      "configured": {
+        "profile": "hotspot",
+        "write_fraction": 0.05,
+        "workers": 4,
+        "rate": 150.0,
+        "duration_ms": 6000,
+        "warmup_ms": 2000,
+        "memory_mib": 256,
+        "vectors": 4096,
+        "dimension": 128,
+        "max_delta_segments": 2,
+        "checkpoint_vectors": 48,
+        "seed": 20261129,
+        "binary_dir": "D:\\\u6bd4\u8d5b\\gu-main\\gu-main\\build\\release"
+      },
+      "runs": 3,
+      "verdicts": [
+        "pass"
+      ],
+      "metrics": {
+        "recall": {
+          "count": 3,
+          "mean": 0.9987134502923976,
+          "min": 0.9987134502923976,
+          "max": 0.9987134502923976,
+          "stdev": 0.0
+        },
+        "query_qps": {
+          "count": 3,
+          "mean": 142.47082583981094,
+          "min": 142.45675013066034,
+          "max": 142.4908972065168,
+          "stdev": 0.017845633346188314
+        },
+        "write_qps": {
+          "count": 3,
+          "mean": 7.498464517884787,
+          "min": 7.497723691087385,
+          "max": 7.499520905606147,
+          "stdev": 0.0009392438603259178
+        },
+        "total_qps": {
+          "count": 3,
+          "mean": 149.9692903576957,
+          "min": 149.9544738217477,
+          "max": 149.99041811212294,
+          "stdev": 0.01878487720652033
+        },
+        "p50_ms": {
+          "count": 3,
+          "mean": 4.194303,
+          "min": 4.194303,
+          "max": 4.194303,
+          "stdev": 0.0
+        },
+        "p95_ms": {
+          "count": 3,
+          "mean": 715.8278816666667,
+          "min": 536.870911,
+          "max": 1073.741823,
+          "stdev": 309.96256556327995
+        },
+        "p99_ms": {
+          "count": 3,
+          "mean": 715.8278816666667,
+          "min": 536.870911,
+          "max": 1073.741823,
+          "stdev": 309.96256556327995
+        },
+        "p99_low_ms": {
+          "count": 3,
+          "mean": 357.9139413333333,
+          "min": 268.435456,
+          "max": 536.870912,
+          "stdev": 154.98128278163995
+        },
+        "peak_commit": {
+          "count": 3,
+          "mean": 69039445.33333333,
+          "min": 68780032,
+          "max": 69214208,
+          "stdev": 229132.06076263823
+        },
+        "read_bytes": {
+          "count": 3,
+          "mean": 34084181.333333336,
+          "min": 34082816,
+          "max": 34086912,
+          "stdev": 2364.826702600707
+        },
+        "write_amplification": {
+          "count": 3,
+          "mean": 1480.6867766203704,
+          "min": 1480.6275173611111,
+          "max": 1480.8052951388888,
+          "stdev": 0.10264004785588388
+        },
+        "checkpoint_bytes": {
+          "count": 3,
+          "mean": 209123.33333333334,
+          "min": 207758,
+          "max": 211854,
+          "stdev": 2364.826702600707
+        },
+        "merge_bytes": {
+          "count": 3,
+          "mean": 33879620.0,
+          "min": 33879620,
+          "max": 33879620,
+          "stdev": 0.0
+        },
+        "incremental_amplification": {
+          "count": 3,
+          "mean": 10.217158564814815,
+          "min": 10.157899305555556,
+          "max": 10.335677083333334,
+          "stdev": 0.1026400478559331
+        },
+        "compaction_amplification": {
+          "count": 3,
+          "mean": 16.064853802500608,
+          "min": 16.064853802500608,
+          "max": 16.064853802500608,
+          "stdev": 0.0
+        },
+        "merge_backlog": {
+          "count": 3,
+          "mean": 2613.3333333333335,
+          "min": 2240,
+          "max": 2800,
+          "stdev": 323.31615074619043
+        },
+        "maintenance_failures": {
+          "count": 3,
+          "mean": 0.0,
+          "min": 0,
+          "max": 0,
+          "stdev": 0.0
+        },
+        "error_rate": {
+          "count": 3,
+          "mean": 0.0,
+          "min": 0.0,
+          "max": 0.0,
+          "stdev": 0.0
+        }
+      },
+      "requests": {
+        "query_succeeded": [
+          855,
+          855,
+          855
+        ],
+        "query_scheduled": [
+          855,
+          855,
+          855
+        ],
+        "writes_ok": [
+          45,
+          45,
+          45
+        ],
+        "writes_scheduled": [
+          45,
+          45,
+          45
+        ]
+      }
+    }
+  ],
+  "cells": [
+    {
+      "recall": 0.6241666666666665,
+      "query_succeeded": 450,
+      "query_scheduled": 720,
+      "query_rejected": 270,
+      "writes_ok": 110,
+      "writes_scheduled": 180,
+      "query_qps": 49.58331504259934,
+      "write_qps": 12.120365899302062,
+      "p50_ms": 2147.483647,
+      "p95_ms": 4294.967295,
+      "p99_ms": 4294.967295,
+      "p99_low_ms": 2147.483648,
+      "write_p99_ms": 536.870911,
+      "total_qps": 61.703680941901396,
+      "peak_commit": 49745920,
+      "read_bytes": 831782912,
+      "wal_bytes": 64240,
+      "checkpoint_bytes": 422504,
+      "merge_bytes": 17023778,
+      "write_amplification": 310.9112571022727,
+      "incremental_amplification": 8.642471590909091,
+      "compaction_amplification": 8.011943712349398,
+      "merge_backlog": 7840,
+      "maintenance_failures": 0,
+      "segments_pending": 0,
+      "error_rate": 0.375,
+      "verdict": "pass",
+      "check_exit": 0,
+      "snapshots": 106,
+      "acknowledged": 110,
+      "label": "cache-16mib-rw80-r1"
+    },
+    {
+      "recall": 0.6397222222222221,
+      "query_succeeded": 461,
+      "query_scheduled": 720,
+      "query_rejected": 259,
+      "writes_ok": 117,
+      "writes_scheduled": 180,
+      "query_qps": 50.660464096885136,
+      "write_qps": 12.857427981205122,
+      "p50_ms": 2147.483647,
+      "p95_ms": 4294.967295,
+      "p99_ms": 4294.967295,
+      "p99_low_ms": 2147.483648,
+      "write_p99_ms": 536.870911,
+      "total_qps": 63.517892078090256,
+      "peak_commit": 48795648,
+      "read_bytes": 847425536,
+      "wal_bytes": 68328,
+      "checkpoint_bytes": 483946,
+      "merge_bytes": 17040162,
+      "write_amplification": 293.6771501068376,
+      "incremental_amplification": 9.219317574786325,
+      "compaction_amplification": 8.015791523663294,
+      "merge_backlog": 3360,
+      "maintenance_failures": 0,
+      "segments_pending": 0,
+      "error_rate": 0.3597222222222222,
+      "verdict": "pass",
+      "check_exit": 0,
+      "snapshots": 110,
+      "acknowledged": 117,
+      "label": "cache-16mib-rw80-r2"
+    },
+    {
+      "recall": 0.657361111111111,
+      "query_succeeded": 474,
+      "query_scheduled": 720,
+      "query_rejected": 246,
+      "writes_ok": 119,
+      "writes_scheduled": 180,
+      "query_qps": 52.54060948503652,
+      "write_qps": 13.190574955104104,
+      "p50_ms": 2147.483647,
+      "p95_ms": 4294.967295,
+      "p99_ms": 4294.967295,
+      "p99_low_ms": 2147.483648,
+      "write_p99_ms": 536.870911,
+      "total_qps": 65.73118444014062,
+      "peak_commit": 50241536,
+      "read_bytes": 874659840,
+      "wal_bytes": 69496,
+      "checkpoint_bytes": 459369,
+      "merge_bytes": 17023778,
+      "write_amplification": 288.088284532563,
+      "incremental_amplification": 8.680163471638656,
+      "compaction_amplification": 8.010013588593111,
+      "merge_backlog": 7840,
+      "maintenance_failures": 0,
+      "segments_pending": 0,
+      "error_rate": 0.3416666666666667,
+      "verdict": "pass",
+      "check_exit": 0,
+      "snapshots": 116,
+      "acknowledged": 119,
+      "label": "cache-16mib-rw80-r3"
+    },
+    {
+      "recall": 0.4038888888888889,
+      "query_succeeded": 291,
+      "query_scheduled": 720,
+      "query_rejected": 429,
+      "writes_ok": 68,
+      "writes_scheduled": 180,
+      "query_qps": 31.29031820672971,
+      "write_qps": 7.311826934905913,
+      "p50_ms": 4294.967295,
+      "p95_ms": 8589.934591,
+      "p99_ms": 8589.934591,
+      "p99_low_ms": 4294.967296,
+      "write_p99_ms": 536.870911,
+      "total_qps": 38.602145141635624,
+      "peak_commit": 34336768,
+      "read_bytes": 918224896,
+      "wal_bytes": 39712,
+      "checkpoint_bytes": 205406,
+      "merge_bytes": 16925474,
+      "write_amplification": 493.1810661764706,
+      "incremental_amplification": 7.040383731617647,
+      "compaction_amplification": 8.000379091541626,
+      "merge_backlog": 14000,
+      "maintenance_failures": 0,
+      "segments_pending": 0,
+      "error_rate": 0.5958333333333333,
+      "verdict": "pass",
+      "check_exit": 0,
+      "snapshots": 67,
+      "acknowledged": 68,
+      "label": "cache-4mib-rw80-r1"
+    },
+    {
+      "recall": 0.41055555555555556,
+      "query_succeeded": 296,
+      "query_scheduled": 720,
+      "query_rejected": 424,
+      "writes_ok": 75,
+      "writes_scheduled": 180,
+      "query_qps": 30.99260400246236,
+      "write_qps": 7.852855743867153,
+      "p50_ms": 4294.967295,
+      "p95_ms": 4294.967295,
+      "p99_ms": 8589.934591,
+      "p99_low_ms": 4294.967296,
+      "write_p99_ms": 536.870911,
+      "total_qps": 38.84545974632951,
+      "peak_commit": 34140160,
+      "read_bytes": 938684416,
+      "wal_bytes": 43800,
+      "checkpoint_bytes": 229987,
+      "merge_bytes": 16929570,
+      "write_amplification": 448.00408854166665,
+      "incremental_amplification": 7.129869791666667,
+      "compaction_amplification": 7.979142472550675,
+      "merge_backlog": 14560,
+      "maintenance_failures": 0,
+      "segments_pending": 0,
+      "error_rate": 0.5888888888888889,
+      "verdict": "pass",
+      "check_exit": 0,
+      "snapshots": 71,
+      "acknowledged": 75,
+      "label": "cache-4mib-rw80-r2"
+    },
+    {
+      "recall": 0.3980555555555556,
+      "query_succeeded": 287,
+      "query_scheduled": 720,
+      "query_rejected": 433,
+      "writes_ok": 71,
+      "writes_scheduled": 180,
+      "query_qps": 29.743774791164242,
+      "write_qps": 7.358216063319377,
+      "p50_ms": 4294.967295,
+      "p95_ms": 8589.934591,
+      "p99_ms": 8589.934591,
+      "p99_low_ms": 4294.967296,
+      "write_p99_ms": 1073.741823,
+      "total_qps": 37.10199085448362,
+      "peak_commit": 34029568,
+      "read_bytes": 906035200,
+      "wal_bytes": 41464,
+      "checkpoint_bytes": 229987,
+      "merge_bytes": 16929570,
+      "write_amplification": 473.1794949383803,
+      "incremental_amplification": 7.467292033450704,
+      "compaction_amplification": 7.998443736393324,
+      "merge_backlog": 12320,
+      "maintenance_failures": 0,
+      "segments_pending": 0,
+      "error_rate": 0.6013888888888889,
+      "verdict": "pass",
+      "check_exit": 0,
+      "snapshots": 68,
+      "acknowledged": 71,
+      "label": "cache-4mib-rw80-r3"
+    },
+    {
+      "recall": 0.41236111111111107,
+      "query_succeeded": 297,
+      "query_scheduled": 720,
+      "query_rejected": 423,
+      "writes_ok": 74,
+      "writes_scheduled": 180,
+      "query_qps": 32.5005339607928,
+      "write_qps": 8.097776138379352,
+      "p50_ms": 4294.967295,
+      "p95_ms": 8589.934591,
+      "p99_ms": 8589.934591,
+      "p99_low_ms": 4294.967296,
+      "write_p99_ms": 536.870911,
+      "total_qps": 40.59831009917215,
+      "peak_commit": 37875712,
+      "read_bytes": 795926528,
+      "wal_bytes": 43216,
+      "checkpoint_bytes": 229982,
+      "merge_bytes": 16925474,
+      "write_amplification": 453.9345439189189,
+      "incremental_amplification": 7.2106735641891895,
+      "compaction_amplification": 8.006191912387987,
+      "merge_backlog": 14000,
+      "maintenance_failures": 0,
+      "segments_pending": 0,
+      "error_rate": 0.5875,
+      "verdict": "pass",
+      "check_exit": 0,
+      "snapshots": 70,
+      "acknowledged": 74,
+      "label": "cache-8mib-rw80-r1"
+    },
+    {
+      "recall": 0.4063888888888889,
+      "query_succeeded": 293,
+      "query_scheduled": 720,
+      "query_rejected": 427,
+      "writes_ok": 73,
+      "writes_scheduled": 180,
+      "query_qps": 30.69570966904064,
+      "write_qps": 7.647736538702958,
+      "p50_ms": 4294.967295,
+      "p95_ms": 8589.934591,
+      "p99_ms": 8589.934591,
+      "p99_low_ms": 4294.967296,
+      "write_p99_ms": 536.870911,
+      "total_qps": 38.3434462077436,
+      "peak_commit": 38969344,
+      "read_bytes": 790691840,
+      "wal_bytes": 42632,
+      "checkpoint_bytes": 229982,
+      "merge_bytes": 16925474,
+      "write_amplification": 460.13720034246575,
+      "incremental_amplification": 7.293824914383562,
+      "compaction_amplification": 7.998443359847569,
+      "merge_backlog": 13440,
+      "maintenance_failures": 0,
+      "segments_pending": 0,
+      "error_rate": 0.5930555555555556,
+      "verdict": "pass",
+      "check_exit": 0,
+      "snapshots": 71,
+      "acknowledged": 73,
+      "label": "cache-8mib-rw80-r2"
+    },
+    {
+      "recall": 0.4202777777777778,
+      "query_succeeded": 303,
+      "query_scheduled": 720,
+      "query_rejected": 417,
+      "writes_ok": 79,
+      "writes_scheduled": 180,
+      "query_qps": 32.949269901269304,
+      "write_qps": 8.590733736634572,
+      "p50_ms": 4294.967295,
+      "p95_ms": 8589.934591,
+      "p99_ms": 8589.934591,
+      "p99_low_ms": 4294.967296,
+      "write_p99_ms": 536.870911,
+      "total_qps": 41.54000363790388,
+      "peak_commit": 38666240,
+      "read_bytes": 821178368,
+      "wal_bytes": 46136,
+      "checkpoint_bytes": 250466,
+      "merge_bytes": 16929570,
+      "write_amplification": 425.884394778481,
+      "incremental_amplification": 7.33292128164557,
+      "compaction_amplification": 7.990712036309811,
+      "merge_backlog": 14000,
+      "maintenance_failures": 0,
+      "segments_pending": 0,
+      "error_rate": 0.5791666666666667,
+      "verdict": "pass",
+      "check_exit": 0,
+      "snapshots": 77,
+      "acknowledged": 79,
+      "label": "cache-8mib-rw80-r3"
+    },
+    {
+      "recall": 0.997222222222222,
+      "query_succeeded": 719,
+      "query_scheduled": 720,
+      "query_rejected": 1,
+      "writes_ok": 180,
+      "writes_scheduled": 180,
+      "query_qps": 118.22036035111414,
+      "write_qps": 29.596195915438866,
+      "p50_ms": 4.194303,
+      "p95_ms": 1073.741823,
+      "p99_ms": 1073.741823,
+      "p99_low_ms": 536.870912,
+      "write_p99_ms": 67.108863,
+      "total_qps": 147.816556266553,
+      "peak_commit": 66265088,
+      "read_bytes": 19623936,
+      "wal_bytes": 105120,
+      "checkpoint_bytes": 618334,
+      "merge_bytes": 17113890,
+      "write_amplification": 193.54756944444443,
+      "incremental_amplification": 7.849978298611111,
+      "compaction_amplification": 7.9850851424390825,
+      "merge_backlog": 19600,
+      "maintenance_failures": 0,
+      "segments_pending": 0,
+      "error_rate": 0.001388888888888889,
+      "verdict": "pass",
+      "check_exit": 0,
+      "snapshots": 180,
+      "acknowledged": 180,
+      "label": "conc-w1-rw80-r1"
+    },
+    {
+      "recall": 0.998611111111111,
+      "query_succeeded": 720,
+      "query_scheduled": 720,
+      "query_rejected": 0,
+      "writes_ok": 180,
+      "writes_scheduled": 180,
+      "query_qps": 119.32654682381155,
+      "write_qps": 29.83163670595289,
+      "p50_ms": 4.194303,
+      "p95_ms": 1073.741823,
+      "p99_ms": 1073.741823,
+      "p99_low_ms": 536.870912,
+      "write_p99_ms": 67.108863,
+      "total_qps": 149.15818352976444,
+      "peak_commit": 66322432,
+      "read_bytes": 19120128,
+      "wal_bytes": 105120,
+      "checkpoint_bytes": 622430,
+      "merge_bytes": 17113890,
+      "write_amplification": 193.59201388888889,
+      "incremental_amplification": 7.894422743055555,
+      "compaction_amplification": 7.9850851424390825,
+      "merge_backlog": 19040,
+      "maintenance_failures": 0,
+      "segments_pending": 0,
+      "error_rate": 0.0,
+      "verdict": "pass",
+      "check_exit": 0,
+      "snapshots": 180,
+      "acknowledged": 180,
+      "label": "conc-w1-rw80-r2"
+    },
+    {
+      "recall": 0.998611111111111,
+      "query_succeeded": 720,
+      "query_scheduled": 720,
+      "query_rejected": 0,
+      "writes_ok": 180,
+      "writes_scheduled": 180,
+      "query_qps": 119.96634943898236,
+      "write_qps": 29.99158735974559,
+      "p50_ms": 4.194303,
+      "p95_ms": 1073.741823,
+      "p99_ms": 1073.741823,
+      "p99_low_ms": 536.870912,
+      "write_p99_ms": 67.108863,
+      "total_qps": 149.95793679872796,
+      "peak_commit": 65863680,
+      "read_bytes": 18046976,
+      "wal_bytes": 105120,
+      "checkpoint_bytes": 635500,
+      "merge_bytes": 17113890,
+      "write_amplification": 193.73383246527777,
+      "incremental_amplification": 8.036241319444445,
+      "compaction_amplification": 7.9850851424390825,
+      "merge_backlog": 17920,
+      "maintenance_failures": 0,
+      "segments_pending": 0,
+      "error_rate": 0.0,
+      "verdict": "pass",
+      "check_exit": 0,
+      "snapshots": 180,
+      "acknowledged": 180,
+      "label": "conc-w1-rw80-r3"
+    },
+    {
+      "recall": 0.998611111111111,
+      "query_succeeded": 720,
+      "query_scheduled": 720,
+      "query_rejected": 0,
+      "writes_ok": 180,
+      "writes_scheduled": 180,
+      "query_qps": 119.95398565110423,
+      "write_qps": 29.98849641277606,
+      "p50_ms": 4.194303,
+      "p95_ms": 536.870911,
+      "p99_ms": 536.870911,
+      "p99_low_ms": 268.435456,
+      "write_p99_ms": 67.108863,
+      "total_qps": 149.94248206388028,
+      "peak_commit": 66433024,
+      "read_bytes": 17707008,
+      "wal_bytes": 105120,
+      "checkpoint_bytes": 621648,
+      "merge_bytes": 17117986,
+      "write_amplification": 193.62797309027778,
+      "incremental_amplification": 7.8859375,
+      "compaction_amplification": 7.986996274784998,
+      "merge_backlog": 18480,
+      "maintenance_failures": 0,
+      "segments_pending": 0,
+      "error_rate": 0.0,
+      "verdict": "pass",
+      "check_exit": 0,
+      "snapshots": 180,
+      "acknowledged": 180,
+      "label": "conc-w2-rw80-r1"
+    },
+    {
+      "recall": 0.998611111111111,
+      "query_succeeded": 720,
+      "query_scheduled": 720,
+      "query_rejected": 0,
+      "writes_ok": 180,
+      "writes_scheduled": 180,
+      "query_qps": 119.98631156162268,
+      "write_qps": 29.99657789040567,
+      "p50_ms": 4.194303,
+      "p95_ms": 536.870911,
+      "p99_ms": 1073.741823,
+      "p99_low_ms": 536.870912,
+      "write_p99_ms": 67.108863,
+      "total_qps": 149.98288945202836,
+      "peak_commit": 66879488,
+      "read_bytes": 17682432,
+      "wal_bytes": 105120,
+      "checkpoint_bytes": 605264,
+      "merge_bytes": 17113890,
+      "write_amplification": 193.40575086805555,
+      "incremental_amplification": 7.708159722222222,
+      "compaction_amplification": 7.9850851424390825,
+      "merge_backlog": 20720,
+      "maintenance_failures": 0,
+      "segments_pending": 0,
+      "error_rate": 0.0,
+      "verdict": "pass",
+      "check_exit": 0,
+      "snapshots": 180,
+      "acknowledged": 180,
+      "label": "conc-w2-rw80-r2"
+    },
+    {
+      "recall": 0.998611111111111,
+      "query_succeeded": 720,
+      "query_scheduled": 720,
+      "query_rejected": 0,
+      "writes_ok": 180,
+      "writes_scheduled": 180,
+      "query_qps": 119.99006682230156,
+      "write_qps": 29.99751670557539,
+      "p50_ms": 4.194303,
+      "p95_ms": 536.870911,
+      "p99_ms": 1073.741823,
+      "p99_low_ms": 536.870912,
+      "write_p99_ms": 67.108863,
+      "total_qps": 149.98758352787695,
+      "peak_commit": 66265088,
+      "read_bytes": 17686528,
+      "wal_bytes": 105120,
+      "checkpoint_bytes": 609360,
+      "merge_bytes": 17113890,
+      "write_amplification": 193.4501953125,
+      "incremental_amplification": 7.752604166666667,
+      "compaction_amplification": 7.9850851424390825,
+      "merge_backlog": 20160,
+      "maintenance_failures": 0,
+      "segments_pending": 0,
+      "error_rate": 0.0,
+      "verdict": "pass",
+      "check_exit": 0,
+      "snapshots": 180,
+      "acknowledged": 180,
+      "label": "conc-w2-rw80-r3"
+    },
+    {
+      "recall": 0.998611111111111,
+      "query_succeeded": 720,
+      "query_scheduled": 720,
+      "query_rejected": 0,
+      "writes_ok": 180,
+      "writes_scheduled": 180,
+      "query_qps": 119.95602012448836,
+      "write_qps": 29.98900503112209,
+      "p50_ms": 4.194303,
+      "p95_ms": 536.870911,
+      "p99_ms": 1073.741823,
+      "p99_low_ms": 536.870912,
+      "write_p99_ms": 268.435455,
+      "total_qps": 149.94502515561044,
+      "peak_commit": 67678208,
+      "read_bytes": 17711104,
+      "wal_bytes": 105120,
+      "checkpoint_bytes": 633939,
+      "merge_bytes": 17117986,
+      "write_amplification": 193.76133897569446,
+      "incremental_amplification": 8.019303385416666,
+      "compaction_amplification": 7.986996274784998,
+      "merge_backlog": 16800,
+      "maintenance_failures": 0,
+      "segments_pending": 0,
+      "error_rate": 0.0,
+      "verdict": "pass",
+      "check_exit": 0,
+      "snapshots": 178,
+      "acknowledged": 180,
+      "label": "conc-w8-rw80-r1"
+    },
+    {
+      "recall": 0.998611111111111,
+      "query_succeeded": 720,
+      "query_scheduled": 720,
+      "query_rejected": 0,
+      "writes_ok": 180,
+      "writes_scheduled": 180,
+      "query_qps": 119.97381971297497,
+      "write_qps": 29.993454928243743,
+      "p50_ms": 4.194303,
+      "p95_ms": 536.870911,
+      "p99_ms": 536.870911,
+      "p99_low_ms": 268.435456,
+      "write_p99_ms": 268.435455,
+      "total_qps": 149.96727464121872,
+      "peak_commit": 67108864,
+      "read_bytes": 17698816,
+      "wal_bytes": 105120,
+      "checkpoint_bytes": 621650,
+      "merge_bytes": 17117986,
+      "write_amplification": 193.62799479166668,
+      "incremental_amplification": 7.885959201388889,
+      "compaction_amplification": 7.986996274784998,
+      "merge_backlog": 18480,
+      "maintenance_failures": 0,
+      "segments_pending": 0,
+      "error_rate": 0.0,
+      "verdict": "pass",
+      "check_exit": 0,
+      "snapshots": 177,
+      "acknowledged": 180,
+      "label": "conc-w8-rw80-r2"
+    },
+    {
+      "recall": 0.998611111111111,
+      "query_succeeded": 720,
+      "query_scheduled": 720,
+      "query_rejected": 0,
+      "writes_ok": 180,
+      "writes_scheduled": 180,
+      "query_qps": 119.97248231164045,
+      "write_qps": 29.993120577910112,
+      "p50_ms": 4.194303,
+      "p95_ms": 536.870911,
+      "p99_ms": 1073.741823,
+      "p99_low_ms": 536.870912,
+      "write_p99_ms": 268.435455,
+      "total_qps": 149.96560288955055,
+      "peak_commit": 66760704,
+      "read_bytes": 17707008,
+      "wal_bytes": 105120,
+      "checkpoint_bytes": 621650,
+      "merge_bytes": 17117986,
+      "write_amplification": 193.62799479166668,
+      "incremental_amplification": 7.885959201388889,
+      "compaction_amplification": 7.986996274784998,
+      "merge_backlog": 18480,
+      "maintenance_failures": 0,
+      "segments_pending": 0,
+      "error_rate": 0.0,
+      "verdict": "pass",
+      "check_exit": 0,
+      "snapshots": 178,
+      "acknowledged": 180,
+      "label": "conc-w8-rw80-r3"
+    },
+    {
+      "recall": 0.9988888888888887,
+      "query_succeeded": 900,
+      "query_scheduled": 900,
+      "query_rejected": 0,
+      "writes_ok": 0,
+      "writes_scheduled": 0,
+      "query_qps": 149.97435688454536,
+      "write_qps": null,
+      "p50_ms": 4.194303,
+      "p95_ms": 4.194303,
+      "p99_ms": 4.194303,
+      "p99_low_ms": 2.097152,
+      "write_p99_ms": 4.194303,
+      "total_qps": 149.97435688454536,
+      "peak_commit": 57212928,
+      "read_bytes": 0,
+      "wal_bytes": 0,
+      "checkpoint_bytes": 0,
+      "merge_bytes": 0,
+      "write_amplification": null,
+      "incremental_amplification": null,
+      "compaction_amplification": 0.0,
+      "merge_backlog": 0,
+      "maintenance_failures": 0,
+      "segments_pending": 0,
+      "error_rate": 0.0,
+      "verdict": "pass",
+      "check_exit": 0,
+      "snapshots": 1,
+      "acknowledged": 0,
+      "label": "main-mem128-rw100-r1"
+    },
+    {
+      "recall": 0.9988888888888887,
+      "query_succeeded": 900,
+      "query_scheduled": 900,
+      "query_rejected": 0,
+      "writes_ok": 0,
+      "writes_scheduled": 0,
+      "query_qps": 149.96838416514493,
+      "write_qps": null,
+      "p50_ms": 4.194303,
+      "p95_ms": 4.194303,
+      "p99_ms": 4.194303,
+      "p99_low_ms": 2.097152,
+      "write_p99_ms": 4.194303,
+      "total_qps": 149.96838416514493,
+      "peak_commit": 57028608,
+      "read_bytes": 0,
+      "wal_bytes": 0,
+      "checkpoint_bytes": 0,
+      "merge_bytes": 0,
+      "write_amplification": null,
+      "incremental_amplification": null,
+      "compaction_amplification": 0.0,
+      "merge_backlog": 0,
+      "maintenance_failures": 0,
+      "segments_pending": 0,
+      "error_rate": 0.0,
+      "verdict": "pass",
+      "check_exit": 0,
+      "snapshots": 1,
+      "acknowledged": 0,
+      "label": "main-mem128-rw100-r2"
+    },
+    {
+      "recall": 0.9988888888888887,
+      "query_succeeded": 900,
+      "query_scheduled": 900,
+      "query_rejected": 0,
+      "writes_ok": 0,
+      "writes_scheduled": 0,
+      "query_qps": 149.9509835226695,
+      "write_qps": null,
+      "p50_ms": 4.194303,
+      "p95_ms": 4.194303,
+      "p99_ms": 4.194303,
+      "p99_low_ms": 2.097152,
+      "write_p99_ms": 2.097151,
+      "total_qps": 149.9509835226695,
+      "peak_commit": 57266176,
+      "read_bytes": 0,
+      "wal_bytes": 0,
+      "checkpoint_bytes": 0,
+      "merge_bytes": 0,
+      "write_amplification": null,
+      "incremental_amplification": null,
+      "compaction_amplification": 0.0,
+      "merge_backlog": 0,
+      "maintenance_failures": 0,
+      "segments_pending": 0,
+      "error_rate": 0.0,
+      "verdict": "pass",
+      "check_exit": 0,
+      "snapshots": 1,
+      "acknowledged": 0,
+      "label": "main-mem128-rw100-r3"
+    },
+    {
+      "recall": 0.998611111111111,
+      "query_succeeded": 720,
+      "query_scheduled": 720,
+      "query_rejected": 0,
+      "writes_ok": 180,
+      "writes_scheduled": 180,
+      "query_qps": 119.97134284523904,
+      "write_qps": 29.99283571130976,
+      "p50_ms": 4.194303,
+      "p95_ms": 536.870911,
+      "p99_ms": 1073.741823,
+      "p99_low_ms": 536.870912,
+      "write_p99_ms": 134.217727,
+      "total_qps": 149.9641785565488,
+      "peak_commit": 67080192,
+      "read_bytes": 17690624,
+      "wal_bytes": 105120,
+      "checkpoint_bytes": 613456,
+      "merge_bytes": 17113890,
+      "write_amplification": 193.49463975694445,
+      "incremental_amplification": 7.797048611111111,
+      "compaction_amplification": 7.9850851424390825,
+      "merge_backlog": 19600,
+      "maintenance_failures": 0,
+      "segments_pending": 0,
+      "error_rate": 0.0,
+      "verdict": "pass",
+      "check_exit": 0,
+      "snapshots": 180,
+      "acknowledged": 180,
+      "label": "main-mem128-rw80-r1"
+    },
+    {
+      "recall": 0.998611111111111,
+      "query_succeeded": 720,
+      "query_scheduled": 720,
+      "query_rejected": 0,
+      "writes_ok": 180,
+      "writes_scheduled": 180,
+      "query_qps": 119.9706072012357,
+      "write_qps": 29.992651800308924,
+      "p50_ms": 4.194303,
+      "p95_ms": 268.435455,
+      "p99_ms": 536.870911,
+      "p99_low_ms": 268.435456,
+      "write_p99_ms": 134.217727,
+      "total_qps": 149.96325900154463,
+      "peak_commit": 66863104,
+      "read_bytes": 17698816,
+      "wal_bytes": 105120,
+      "checkpoint_bytes": 625744,
+      "merge_bytes": 17117986,
+      "write_amplification": 193.67241753472223,
+      "incremental_amplification": 7.930381944444444,
+      "compaction_amplification": 7.986996274784998,
+      "merge_backlog": 17920,
+      "maintenance_failures": 0,
+      "segments_pending": 0,
+      "error_rate": 0.0,
+      "verdict": "pass",
+      "check_exit": 0,
+      "snapshots": 180,
+      "acknowledged": 180,
+      "label": "main-mem128-rw80-r2"
+    },
+    {
+      "recall": 0.998611111111111,
+      "query_succeeded": 720,
+      "query_scheduled": 720,
+      "query_rejected": 0,
+      "writes_ok": 180,
+      "writes_scheduled": 180,
+      "query_qps": 119.97364179089854,
+      "write_qps": 29.993410447724635,
+      "p50_ms": 4.194303,
+      "p95_ms": 536.870911,
+      "p99_ms": 536.870911,
+      "p99_low_ms": 268.435456,
+      "write_p99_ms": 134.217727,
+      "total_qps": 149.96705223862318,
+      "peak_commit": 66781184,
+      "read_bytes": 17686528,
+      "wal_bytes": 105120,
+      "checkpoint_bytes": 609360,
+      "merge_bytes": 17113890,
+      "write_amplification": 193.4501953125,
+      "incremental_amplification": 7.752604166666667,
+      "compaction_amplification": 7.9850851424390825,
+      "merge_backlog": 20160,
+      "maintenance_failures": 0,
+      "segments_pending": 0,
+      "error_rate": 0.0,
+      "verdict": "pass",
+      "check_exit": 0,
+      "snapshots": 180,
+      "acknowledged": 180,
+      "label": "main-mem128-rw80-r3"
+    },
+    {
+      "recall": 0.99859649122807,
+      "query_succeeded": 855,
+      "query_scheduled": 855,
+      "query_rejected": 0,
+      "writes_ok": 45,
+      "writes_scheduled": 45,
+      "query_qps": 142.4575334092907,
+      "write_qps": 7.497764916278458,
+      "p50_ms": 4.194303,
+      "p95_ms": 536.870911,
+      "p99_ms": 536.870911,
+      "p99_low_ms": 268.435456,
+      "write_p99_ms": 134.217727,
+      "total_qps": 149.95529832556917,
+      "peak_commit": 68448256,
+      "read_bytes": 34078720,
+      "wal_bytes": 26280,
+      "checkpoint_bytes": 198784,
+      "merge_bytes": 33879620,
+      "write_amplification": 1480.2380208333334,
+      "incremental_amplification": 9.768402777777778,
+      "compaction_amplification": 16.064853802500608,
+      "merge_backlog": 3360,
+      "maintenance_failures": 0,
+      "segments_pending": 0,
+      "error_rate": 0.0,
+      "verdict": "pass",
+      "check_exit": 0,
+      "snapshots": 45,
+      "acknowledged": 45,
+      "label": "main-mem128-rw95-r1"
+    },
+    {
+      "recall": 0.99859649122807,
+      "query_succeeded": 855,
+      "query_scheduled": 855,
+      "query_rejected": 0,
+      "writes_ok": 45,
+      "writes_scheduled": 45,
+      "query_qps": 142.47013113700712,
+      "write_qps": 7.498427954579322,
+      "p50_ms": 4.194303,
+      "p95_ms": 536.870911,
+      "p99_ms": 1073.741823,
+      "p99_low_ms": 536.870912,
+      "write_p99_ms": 268.435455,
+      "total_qps": 149.96855909158643,
+      "peak_commit": 68050944,
+      "read_bytes": 34095104,
+      "wal_bytes": 26280,
+      "checkpoint_bytes": 211854,
+      "merge_bytes": 33883716,
+      "write_amplification": 1480.9830729166667,
+      "incremental_amplification": 10.335677083333334,
+      "compaction_amplification": 16.066796021485796,
+      "merge_backlog": 2240,
+      "maintenance_failures": 0,
+      "segments_pending": 0,
+      "error_rate": 0.0,
+      "verdict": "pass",
+      "check_exit": 0,
+      "snapshots": 45,
+      "acknowledged": 45,
+      "label": "main-mem128-rw95-r2"
+    },
+    {
+      "recall": 0.99859649122807,
+      "query_succeeded": 855,
+      "query_scheduled": 855,
+      "query_rejected": 0,
+      "writes_ok": 45,
+      "writes_scheduled": 45,
+      "query_qps": 142.48903784335525,
+      "write_qps": 7.499423044387118,
+      "p50_ms": 4.194303,
+      "p95_ms": 536.870911,
+      "p99_ms": 1073.741823,
+      "p99_low_ms": 536.870912,
+      "write_p99_ms": 268.435455,
+      "total_qps": 149.98846088774238,
+      "peak_commit": 68222976,
+      "read_bytes": 34095104,
+      "wal_bytes": 26280,
+      "checkpoint_bytes": 211854,
+      "merge_bytes": 33883716,
+      "write_amplification": 1480.9830729166667,
+      "incremental_amplification": 10.335677083333334,
+      "compaction_amplification": 16.066796021485796,
+      "merge_backlog": 2240,
+      "maintenance_failures": 0,
+      "segments_pending": 0,
+      "error_rate": 0.0,
+      "verdict": "pass",
+      "check_exit": 0,
+      "snapshots": 45,
+      "acknowledged": 45,
+      "label": "main-mem128-rw95-r3"
+    },
+    {
+      "recall": 0.9988888888888887,
+      "query_succeeded": 900,
+      "query_scheduled": 900,
+      "query_rejected": 0,
+      "writes_ok": 0,
+      "writes_scheduled": 0,
+      "query_qps": 149.97994518166345,
+      "write_qps": null,
+      "p50_ms": 4.194303,
+      "p95_ms": 4.194303,
+      "p99_ms": 4.194303,
+      "p99_low_ms": 2.097152,
+      "write_p99_ms": 2.097151,
+      "total_qps": 149.97994518166345,
+      "peak_commit": 57094144,
+      "read_bytes": 0,
+      "wal_bytes": 0,
+      "checkpoint_bytes": 0,
+      "merge_bytes": 0,
+      "write_amplification": null,
+      "incremental_amplification": null,
+      "compaction_amplification": 0.0,
+      "merge_backlog": 0,
+      "maintenance_failures": 0,
+      "segments_pending": 0,
+      "error_rate": 0.0,
+      "verdict": "pass",
+      "check_exit": 0,
+      "snapshots": 1,
+      "acknowledged": 0,
+      "label": "main-mem256-rw100-r1"
+    },
+    {
+      "recall": 0.9988888888888887,
+      "query_succeeded": 900,
+      "query_scheduled": 900,
+      "query_rejected": 0,
+      "writes_ok": 0,
+      "writes_scheduled": 0,
+      "query_qps": 149.96343391603014,
+      "write_qps": null,
+      "p50_ms": 4.194303,
+      "p95_ms": 4.194303,
+      "p99_ms": 4.194303,
+      "p99_low_ms": 2.097152,
+      "write_p99_ms": 4.194303,
+      "total_qps": 149.96343391603014,
+      "peak_commit": 57163776,
+      "read_bytes": 0,
+      "wal_bytes": 0,
+      "checkpoint_bytes": 0,
+      "merge_bytes": 0,
+      "write_amplification": null,
+      "incremental_amplification": null,
+      "compaction_amplification": 0.0,
+      "merge_backlog": 0,
+      "maintenance_failures": 0,
+      "segments_pending": 0,
+      "error_rate": 0.0,
+      "verdict": "pass",
+      "check_exit": 0,
+      "snapshots": 1,
+      "acknowledged": 0,
+      "label": "main-mem256-rw100-r2"
+    },
+    {
+      "recall": 0.9988888888888887,
+      "query_succeeded": 900,
+      "query_scheduled": 900,
+      "query_rejected": 0,
+      "writes_ok": 0,
+      "writes_scheduled": 0,
+      "query_qps": 149.96771195161682,
+      "write_qps": null,
+      "p50_ms": 4.194303,
+      "p95_ms": 4.194303,
+      "p99_ms": 4.194303,
+      "p99_low_ms": 2.097152,
+      "write_p99_ms": 2.097151,
+      "total_qps": 149.96771195161682,
+      "peak_commit": 57061376,
+      "read_bytes": 0,
+      "wal_bytes": 0,
+      "checkpoint_bytes": 0,
+      "merge_bytes": 0,
+      "write_amplification": null,
+      "incremental_amplification": null,
+      "compaction_amplification": 0.0,
+      "merge_backlog": 0,
+      "maintenance_failures": 0,
+      "segments_pending": 0,
+      "error_rate": 0.0,
+      "verdict": "pass",
+      "check_exit": 0,
+      "snapshots": 1,
+      "acknowledged": 0,
+      "label": "main-mem256-rw100-r3"
+    },
+    {
+      "recall": 0.998611111111111,
+      "query_succeeded": 720,
+      "query_scheduled": 720,
+      "query_rejected": 0,
+      "writes_ok": 180,
+      "writes_scheduled": 180,
+      "query_qps": 119.96302739495687,
+      "write_qps": 29.990756848739217,
+      "p50_ms": 4.194303,
+      "p95_ms": 536.870911,
+      "p99_ms": 1073.741823,
+      "p99_low_ms": 536.870912,
+      "write_p99_ms": 134.217727,
+      "total_qps": 149.95378424369608,
+      "peak_commit": 66961408,
+      "read_bytes": 17694720,
+      "wal_bytes": 105120,
+      "checkpoint_bytes": 621650,
+      "merge_bytes": 17117986,
+      "write_amplification": 193.62799479166668,
+      "incremental_amplification": 7.885959201388889,
+      "compaction_amplification": 7.986996274784998,
+      "merge_backlog": 18480,
+      "maintenance_failures": 0,
+      "segments_pending": 0,
+      "error_rate": 0.0,
+      "verdict": "pass",
+      "check_exit": 0,
+      "snapshots": 180,
+      "acknowledged": 180,
+      "label": "main-mem256-rw80-r1"
+    },
+    {
+      "recall": 0.998611111111111,
+      "query_succeeded": 720,
+      "query_scheduled": 720,
+      "query_rejected": 0,
+      "writes_ok": 180,
+      "writes_scheduled": 180,
+      "query_qps": 119.9881391724428,
+      "write_qps": 29.9970347931107,
+      "p50_ms": 4.194303,
+      "p95_ms": 536.870911,
+      "p99_ms": 1073.741823,
+      "p99_low_ms": 536.870912,
+      "write_p99_ms": 134.217727,
+      "total_qps": 149.98517396555349,
+      "peak_commit": 66772992,
+      "read_bytes": 17694720,
+      "wal_bytes": 105120,
+      "checkpoint_bytes": 621648,
+      "merge_bytes": 17117986,
+      "write_amplification": 193.62797309027778,
+      "incremental_amplification": 7.8859375,
+      "compaction_amplification": 7.986996274784998,
+      "merge_backlog": 18480,
+      "maintenance_failures": 0,
+      "segments_pending": 0,
+      "error_rate": 0.0,
+      "verdict": "pass",
+      "check_exit": 0,
+      "snapshots": 179,
+      "acknowledged": 180,
+      "label": "main-mem256-rw80-r2"
+    },
+    {
+      "recall": 0.998611111111111,
+      "query_succeeded": 720,
+      "query_scheduled": 720,
+      "query_rejected": 0,
+      "writes_ok": 180,
+      "writes_scheduled": 180,
+      "query_qps": 119.98615159833636,
+      "write_qps": 29.99653789958409,
+      "p50_ms": 4.194303,
+      "p95_ms": 1073.741823,
+      "p99_ms": 1073.741823,
+      "p99_low_ms": 536.870912,
+      "write_p99_ms": 134.217727,
+      "total_qps": 149.98268949792046,
+      "peak_commit": 66490368,
+      "read_bytes": 17682432,
+      "wal_bytes": 105120,
+      "checkpoint_bytes": 613456,
+      "merge_bytes": 17113890,
+      "write_amplification": 193.49463975694445,
+      "incremental_amplification": 7.797048611111111,
+      "compaction_amplification": 7.9850851424390825,
+      "merge_backlog": 19600,
+      "maintenance_failures": 0,
+      "segments_pending": 0,
+      "error_rate": 0.0,
+      "verdict": "pass",
+      "check_exit": 0,
+      "snapshots": 180,
+      "acknowledged": 180,
+      "label": "main-mem256-rw80-r3"
+    },
+    {
+      "recall": 0.99859649122807,
+      "query_succeeded": 855,
+      "query_scheduled": 855,
+      "query_rejected": 0,
+      "writes_ok": 45,
+      "writes_scheduled": 45,
+      "query_qps": 142.45113925923408,
+      "write_qps": 7.497428382064951,
+      "p50_ms": 4.194303,
+      "p95_ms": 536.870911,
+      "p99_ms": 536.870911,
+      "p99_low_ms": 268.435456,
+      "write_p99_ms": 134.217727,
+      "total_qps": 149.94856764129904,
+      "peak_commit": 68317184,
+      "read_bytes": 34078720,
+      "wal_bytes": 26280,
+      "checkpoint_bytes": 198784,
+      "merge_bytes": 33879620,
+      "write_amplification": 1480.2380208333334,
+      "incremental_amplification": 9.768402777777778,
+      "compaction_amplification": 16.064853802500608,
+      "merge_backlog": 3360,
+      "maintenance_failures": 0,
+      "segments_pending": 0,
+      "error_rate": 0.0,
+      "verdict": "pass",
+      "check_exit": 0,
+      "snapshots": 45,
+      "acknowledged": 45,
+      "label": "main-mem256-rw95-r1"
+    },
+    {
+      "recall": 0.99859649122807,
+      "query_succeeded": 855,
+      "query_scheduled": 855,
+      "query_rejected": 0,
+      "writes_ok": 45,
+      "writes_scheduled": 45,
+      "query_qps": 142.48771755874643,
+      "write_qps": 7.499353555723497,
+      "p50_ms": 4.194303,
+      "p95_ms": 536.870911,
+      "p99_ms": 1073.741823,
+      "p99_low_ms": 536.870912,
+      "write_p99_ms": 268.435455,
+      "total_qps": 149.98707111446993,
+      "peak_commit": 68235264,
+      "read_bytes": 34086912,
+      "wal_bytes": 26280,
+      "checkpoint_bytes": 207758,
+      "merge_bytes": 33879620,
+      "write_amplification": 1480.6275173611111,
+      "incremental_amplification": 10.157899305555556,
+      "compaction_amplification": 16.064853802500608,
+      "merge_backlog": 2800,
+      "maintenance_failures": 0,
+      "segments_pending": 0,
+      "error_rate": 0.0,
+      "verdict": "pass",
+      "check_exit": 0,
+      "snapshots": 45,
+      "acknowledged": 45,
+      "label": "main-mem256-rw95-r2"
+    },
+    {
+      "recall": 0.99859649122807,
+      "query_succeeded": 855,
+      "query_scheduled": 855,
+      "query_rejected": 0,
+      "writes_ok": 45,
+      "writes_scheduled": 45,
+      "query_qps": 142.4701287630027,
+      "write_qps": 7.49842782963172,
+      "p50_ms": 4.194303,
+      "p95_ms": 536.870911,
+      "p99_ms": 536.870911,
+      "p99_low_ms": 268.435456,
+      "write_p99_ms": 134.217727,
+      "total_qps": 149.9685565926344,
+      "peak_commit": 69275648,
+      "read_bytes": 34082816,
+      "wal_bytes": 26280,
+      "checkpoint_bytes": 207758,
+      "merge_bytes": 33879620,
+      "write_amplification": 1480.6275173611111,
+      "incremental_amplification": 10.157899305555556,
+      "compaction_amplification": 16.064853802500608,
+      "merge_backlog": 2800,
+      "maintenance_failures": 0,
+      "segments_pending": 0,
+      "error_rate": 0.0,
+      "verdict": "pass",
+      "check_exit": 0,
+      "snapshots": 45,
+      "acknowledged": 45,
+      "label": "main-mem256-rw95-r3"
+    },
+    {
+      "recall": 0.9988888888888887,
+      "query_succeeded": 900,
+      "query_scheduled": 900,
+      "query_rejected": 0,
+      "writes_ok": 0,
+      "writes_scheduled": 0,
+      "query_qps": 149.98762352126576,
+      "write_qps": null,
+      "p50_ms": 4.194303,
+      "p95_ms": 4.194303,
+      "p99_ms": 4.194303,
+      "p99_low_ms": 2.097152,
+      "write_p99_ms": 4.194303,
+      "total_qps": 149.98762352126576,
+      "peak_commit": 57200640,
+      "read_bytes": 0,
+      "wal_bytes": 0,
+      "checkpoint_bytes": 0,
+      "merge_bytes": 0,
+      "write_amplification": null,
+      "incremental_amplification": null,
+      "compaction_amplification": 0.0,
+      "merge_backlog": 0,
+      "maintenance_failures": 0,
+      "segments_pending": 0,
+      "error_rate": 0.0,
+      "verdict": "pass",
+      "check_exit": 0,
+      "snapshots": 1,
+      "acknowledged": 0,
+      "label": "main-mem512-rw100-r1"
+    },
+    {
+      "recall": 0.9988888888888887,
+      "query_succeeded": 900,
+      "query_scheduled": 900,
+      "query_rejected": 0,
+      "writes_ok": 0,
+      "writes_scheduled": 0,
+      "query_qps": 149.97808070350519,
+      "write_qps": null,
+      "p50_ms": 4.194303,
+      "p95_ms": 4.194303,
+      "p99_ms": 4.194303,
+      "p99_low_ms": 2.097152,
+      "write_p99_ms": 4.194303,
+      "total_qps": 149.97808070350519,
+      "peak_commit": 57176064,
+      "read_bytes": 0,
+      "wal_bytes": 0,
+      "checkpoint_bytes": 0,
+      "merge_bytes": 0,
+      "write_amplification": null,
+      "incremental_amplification": null,
+      "compaction_amplification": 0.0,
+      "merge_backlog": 0,
+      "maintenance_failures": 0,
+      "segments_pending": 0,
+      "error_rate": 0.0,
+      "verdict": "pass",
+      "check_exit": 0,
+      "snapshots": 1,
+      "acknowledged": 0,
+      "label": "main-mem512-rw100-r2"
+    },
+    {
+      "recall": 0.9988888888888887,
+      "query_succeeded": 900,
+      "query_scheduled": 900,
+      "query_rejected": 0,
+      "writes_ok": 0,
+      "writes_scheduled": 0,
+      "query_qps": 149.97171533448793,
+      "write_qps": null,
+      "p50_ms": 4.194303,
+      "p95_ms": 4.194303,
+      "p99_ms": 4.194303,
+      "p99_low_ms": 2.097152,
+      "write_p99_ms": 2.097151,
+      "total_qps": 149.97171533448793,
+      "peak_commit": 56844288,
+      "read_bytes": 0,
+      "wal_bytes": 0,
+      "checkpoint_bytes": 0,
+      "merge_bytes": 0,
+      "write_amplification": null,
+      "incremental_amplification": null,
+      "compaction_amplification": 0.0,
+      "merge_backlog": 0,
+      "maintenance_failures": 0,
+      "segments_pending": 0,
+      "error_rate": 0.0,
+      "verdict": "pass",
+      "check_exit": 0,
+      "snapshots": 1,
+      "acknowledged": 0,
+      "label": "main-mem512-rw100-r3"
+    },
+    {
+      "recall": 0.998611111111111,
+      "query_succeeded": 720,
+      "query_scheduled": 720,
+      "query_rejected": 0,
+      "writes_ok": 180,
+      "writes_scheduled": 180,
+      "query_qps": 119.97058321299617,
+      "write_qps": 29.992645803249044,
+      "p50_ms": 4.194303,
+      "p95_ms": 1073.741823,
+      "p99_ms": 1073.741823,
+      "p99_low_ms": 536.870912,
+      "write_p99_ms": 268.435455,
+      "total_qps": 149.9632290162452,
+      "peak_commit": 66404352,
+      "read_bytes": 17694720,
+      "wal_bytes": 105120,
+      "checkpoint_bytes": 617552,
+      "merge_bytes": 17117986,
+      "write_amplification": 193.58352864583333,
+      "incremental_amplification": 7.8414930555555555,
+      "compaction_amplification": 7.986996274784998,
+      "merge_backlog": 19040,
+      "maintenance_failures": 0,
+      "segments_pending": 0,
+      "error_rate": 0.0,
+      "verdict": "pass",
+      "check_exit": 0,
+      "snapshots": 180,
+      "acknowledged": 180,
+      "label": "main-mem512-rw80-r1"
+    },
+    {
+      "recall": 0.998611111111111,
+      "query_succeeded": 720,
+      "query_scheduled": 720,
+      "query_rejected": 0,
+      "writes_ok": 180,
+      "writes_scheduled": 180,
+      "query_qps": 119.98880504448935,
+      "write_qps": 29.99720126112234,
+      "p50_ms": 4.194303,
+      "p95_ms": 536.870911,
+      "p99_ms": 1073.741823,
+      "p99_low_ms": 536.870912,
+      "write_p99_ms": 134.217727,
+      "total_qps": 149.98600630561168,
+      "peak_commit": 66846720,
+      "read_bytes": 17690624,
+      "wal_bytes": 105120,
+      "checkpoint_bytes": 613456,
+      "merge_bytes": 17113890,
+      "write_amplification": 193.49463975694445,
+      "incremental_amplification": 7.797048611111111,
+      "compaction_amplification": 7.9850851424390825,
+      "merge_backlog": 19600,
+      "maintenance_failures": 0,
+      "segments_pending": 0,
+      "error_rate": 0.0,
+      "verdict": "pass",
+      "check_exit": 0,
+      "snapshots": 178,
+      "acknowledged": 180,
+      "label": "main-mem512-rw80-r2"
+    },
+    {
+      "recall": 0.998611111111111,
+      "query_succeeded": 720,
+      "query_scheduled": 720,
+      "query_rejected": 0,
+      "writes_ok": 180,
+      "writes_scheduled": 180,
+      "query_qps": 119.98038920538438,
+      "write_qps": 29.995097301346096,
+      "p50_ms": 4.194303,
+      "p95_ms": 536.870911,
+      "p99_ms": 536.870911,
+      "p99_low_ms": 268.435456,
+      "write_p99_ms": 134.217727,
+      "total_qps": 149.97548650673048,
+      "peak_commit": 66977792,
+      "read_bytes": 17698816,
+      "wal_bytes": 105120,
+      "checkpoint_bytes": 613456,
+      "merge_bytes": 17117986,
+      "write_amplification": 193.5390842013889,
+      "incremental_amplification": 7.797048611111111,
+      "compaction_amplification": 7.986996274784998,
+      "merge_backlog": 19600,
+      "maintenance_failures": 0,
+      "segments_pending": 0,
+      "error_rate": 0.0,
+      "verdict": "pass",
+      "check_exit": 0,
+      "snapshots": 180,
+      "acknowledged": 180,
+      "label": "main-mem512-rw80-r3"
+    },
+    {
+      "recall": 0.99859649122807,
+      "query_succeeded": 855,
+      "query_scheduled": 855,
+      "query_rejected": 0,
+      "writes_ok": 45,
+      "writes_scheduled": 45,
+      "query_qps": 142.45919019065005,
+      "write_qps": 7.497852115297372,
+      "p50_ms": 4.194303,
+      "p95_ms": 536.870911,
+      "p99_ms": 536.870911,
+      "p99_low_ms": 268.435456,
+      "write_p99_ms": 268.435455,
+      "total_qps": 149.95704230594743,
+      "peak_commit": 67629056,
+      "read_bytes": 34078720,
+      "wal_bytes": 26280,
+      "checkpoint_bytes": 194688,
+      "merge_bytes": 33879620,
+      "write_amplification": 1480.0602430555555,
+      "incremental_amplification": 9.590625,
+      "compaction_amplification": 16.064853802500608,
+      "merge_backlog": 3920,
+      "maintenance_failures": 0,
+      "segments_pending": 0,
+      "error_rate": 0.0,
+      "verdict": "pass",
+      "check_exit": 0,
+      "snapshots": 45,
+      "acknowledged": 45,
+      "label": "main-mem512-rw95-r1"
+    },
+    {
+      "recall": 0.9987134502923976,
+      "query_succeeded": 855,
+      "query_scheduled": 855,
+      "query_rejected": 0,
+      "writes_ok": 45,
+      "writes_scheduled": 45,
+      "query_qps": 142.45550877035254,
+      "write_qps": 7.497658356334345,
+      "p50_ms": 4.194303,
+      "p95_ms": 536.870911,
+      "p99_ms": 536.870911,
+      "p99_low_ms": 268.435456,
+      "write_p99_ms": 134.217727,
+      "total_qps": 149.95316712668688,
+      "peak_commit": 68964352,
+      "read_bytes": 34066432,
+      "wal_bytes": 26280,
+      "checkpoint_bytes": 185711,
+      "merge_bytes": 33875524,
+      "write_amplification": 1479.4928385416667,
+      "incremental_amplification": 9.20099826388889,
+      "compaction_amplification": 16.062911583515415,
+      "merge_backlog": 4480,
+      "maintenance_failures": 0,
+      "segments_pending": 0,
+      "error_rate": 0.0,
+      "verdict": "pass",
+      "check_exit": 0,
+      "snapshots": 45,
+      "acknowledged": 45,
+      "label": "main-mem512-rw95-r2"
+    },
+    {
+      "recall": 0.99859649122807,
+      "query_succeeded": 855,
+      "query_scheduled": 855,
+      "query_rejected": 0,
+      "writes_ok": 45,
+      "writes_scheduled": 45,
+      "query_qps": 142.4642652134756,
+      "write_qps": 7.498119221761875,
+      "p50_ms": 4.194303,
+      "p95_ms": 536.870911,
+      "p99_ms": 536.870911,
+      "p99_low_ms": 268.435456,
+      "write_p99_ms": 134.217727,
+      "total_qps": 149.96238443523748,
+      "peak_commit": 67895296,
+      "read_bytes": 34082816,
+      "wal_bytes": 26280,
+      "checkpoint_bytes": 207758,
+      "merge_bytes": 33879620,
+      "write_amplification": 1480.6275173611111,
+      "incremental_amplification": 10.157899305555556,
+      "compaction_amplification": 16.064853802500608,
+      "merge_backlog": 2800,
+      "maintenance_failures": 0,
+      "segments_pending": 0,
+      "error_rate": 0.0,
+      "verdict": "pass",
+      "check_exit": 0,
+      "snapshots": 45,
+      "acknowledged": 45,
+      "label": "main-mem512-rw95-r3"
+    },
+    {
+      "recall": 0.9987499999999999,
+      "query_succeeded": 720,
+      "query_scheduled": 720,
+      "query_rejected": 0,
+      "writes_ok": 180,
+      "writes_scheduled": 180,
+      "query_qps": 119.98645552894504,
+      "write_qps": 29.99661388223626,
+      "p50_ms": 4.194303,
+      "p95_ms": 536.870911,
+      "p99_ms": 536.870911,
+      "p99_low_ms": 268.435456,
+      "write_p99_ms": 67.108863,
+      "total_qps": 149.9830694111813,
+      "peak_commit": 67334144,
+      "read_bytes": 17780736,
+      "wal_bytes": 105120,
+      "checkpoint_bytes": 741222,
+      "merge_bytes": 17036066,
+      "write_amplification": 194.0365451388889,
+      "incremental_amplification": 9.1833984375,
+      "compaction_amplification": 7.948773627866698,
+      "merge_backlog": 2800,
+      "maintenance_failures": 0,
+      "segments_pending": 0,
+      "error_rate": 0.0,
+      "verdict": "pass",
+      "check_exit": 0,
+      "snapshots": 139,
+      "acknowledged": 180,
+      "label": "shape-burst-rw80-r1"
+    },
+    {
+      "recall": 0.9987499999999999,
+      "query_succeeded": 720,
+      "query_scheduled": 720,
+      "query_rejected": 0,
+      "writes_ok": 180,
+      "writes_scheduled": 180,
+      "query_qps": 119.96991154618422,
+      "write_qps": 29.992477886546055,
+      "p50_ms": 4.194303,
+      "p95_ms": 67.108863,
+      "p99_ms": 268.435455,
+      "p99_low_ms": 134.217728,
+      "write_p99_ms": 67.108863,
+      "total_qps": 149.96238943273028,
+      "peak_commit": 67874816,
+      "read_bytes": 17784832,
+      "wal_bytes": 105120,
+      "checkpoint_bytes": 745316,
+      "merge_bytes": 17036066,
+      "write_amplification": 194.08096788194445,
+      "incremental_amplification": 9.227821180555555,
+      "compaction_amplification": 7.948773627866698,
+      "merge_backlog": 2240,
+      "maintenance_failures": 0,
+      "segments_pending": 0,
+      "error_rate": 0.0,
+      "verdict": "pass",
+      "check_exit": 0,
+      "snapshots": 139,
+      "acknowledged": 180,
+      "label": "shape-burst-rw80-r2"
+    },
+    {
+      "recall": 0.9987499999999999,
+      "query_succeeded": 720,
+      "query_scheduled": 720,
+      "query_rejected": 0,
+      "writes_ok": 180,
+      "writes_scheduled": 180,
+      "query_qps": 119.9707091513607,
+      "write_qps": 29.992677287840174,
+      "p50_ms": 4.194303,
+      "p95_ms": 134.217727,
+      "p99_ms": 536.870911,
+      "p99_low_ms": 268.435456,
+      "write_p99_ms": 67.108863,
+      "total_qps": 149.96338643920086,
+      "peak_commit": 67153920,
+      "read_bytes": 17780736,
+      "wal_bytes": 105120,
+      "checkpoint_bytes": 741222,
+      "merge_bytes": 17036066,
+      "write_amplification": 194.0365451388889,
+      "incremental_amplification": 9.1833984375,
+      "compaction_amplification": 7.948773627866698,
+      "merge_backlog": 2800,
+      "maintenance_failures": 0,
+      "segments_pending": 0,
+      "error_rate": 0.0,
+      "verdict": "pass",
+      "check_exit": 0,
+      "snapshots": 139,
+      "acknowledged": 180,
+      "label": "shape-burst-rw80-r3"
+    },
+    {
+      "recall": 0.9988304093567251,
+      "query_succeeded": 855,
+      "query_scheduled": 855,
+      "query_rejected": 0,
+      "writes_ok": 45,
+      "writes_scheduled": 45,
+      "query_qps": 142.4825791299917,
+      "write_qps": 7.499083112104827,
+      "p50_ms": 4.194303,
+      "p95_ms": 536.870911,
+      "p99_ms": 1073.741823,
+      "p99_low_ms": 536.870912,
+      "write_p99_ms": 134.217727,
+      "total_qps": 149.98166224209655,
+      "peak_commit": 66568192,
+      "read_bytes": 17182720,
+      "wal_bytes": 26280,
+      "checkpoint_bytes": 208728,
+      "merge_bytes": 16974626,
+      "write_amplification": 746.9459201388889,
+      "incremental_amplification": 10.2,
+      "compaction_amplification": 8.048935762624424,
+      "merge_backlog": 0,
+      "maintenance_failures": 0,
+      "segments_pending": 0,
+      "error_rate": 0.0,
+      "verdict": "pass",
+      "check_exit": 0,
+      "snapshots": 46,
+      "acknowledged": 45,
+      "label": "shape-burst-rw95-r1"
+    },
+    {
+      "recall": 0.9987134502923976,
+      "query_succeeded": 855,
+      "query_scheduled": 855,
+      "query_rejected": 0,
+      "writes_ok": 45,
+      "writes_scheduled": 45,
+      "query_qps": 142.48032584167336,
+      "write_qps": 7.498964517982809,
+      "p50_ms": 4.194303,
+      "p95_ms": 536.870911,
+      "p99_ms": 536.870911,
+      "p99_low_ms": 268.435456,
+      "write_p99_ms": 134.217727,
+      "total_qps": 149.97929035965618,
+      "peak_commit": 67305472,
+      "read_bytes": 17178624,
+      "wal_bytes": 26280,
+      "checkpoint_bytes": 208726,
+      "merge_bytes": 16962338,
+      "write_amplification": 746.4125,
+      "incremental_amplification": 10.199913194444445,
+      "compaction_amplification": 8.04310910566885,
+      "merge_backlog": 0,
+      "maintenance_failures": 0,
+      "segments_pending": 0,
+      "error_rate": 0.0,
+      "verdict": "pass",
+      "check_exit": 0,
+      "snapshots": 46,
+      "acknowledged": 45,
+      "label": "shape-burst-rw95-r2"
+    },
+    {
+      "recall": 0.9988304093567251,
+      "query_succeeded": 855,
+      "query_scheduled": 855,
+      "query_rejected": 0,
+      "writes_ok": 45,
+      "writes_scheduled": 45,
+      "query_qps": 142.48102627666748,
+      "write_qps": 7.4990013829825,
+      "p50_ms": 4.194303,
+      "p95_ms": 536.870911,
+      "p99_ms": 1073.741823,
+      "p99_low_ms": 536.870912,
+      "write_p99_ms": 134.217727,
+      "total_qps": 149.98002765964998,
+      "peak_commit": 66150400,
+      "read_bytes": 17178624,
+      "wal_bytes": 26280,
+      "checkpoint_bytes": 203850,
+      "merge_bytes": 16974626,
+      "write_amplification": 746.7342013888889,
+      "incremental_amplification": 9.98828125,
+      "compaction_amplification": 8.048935762624424,
+      "merge_backlog": 0,
+      "maintenance_failures": 0,
+      "segments_pending": 0,
+      "error_rate": 0.0,
+      "verdict": "pass",
+      "check_exit": 0,
+      "snapshots": 46,
+      "acknowledged": 45,
+      "label": "shape-burst-rw95-r3"
+    },
+    {
+      "recall": 0.9987499999999999,
+      "query_succeeded": 720,
+      "query_scheduled": 720,
+      "query_rejected": 0,
+      "writes_ok": 180,
+      "writes_scheduled": 180,
+      "query_qps": 119.98592964998305,
+      "write_qps": 29.996482412495762,
+      "p50_ms": 4.194303,
+      "p95_ms": 1073.741823,
+      "p99_ms": 1073.741823,
+      "p99_low_ms": 536.870912,
+      "write_p99_ms": 134.217727,
+      "total_qps": 149.9824120624788,
+      "peak_commit": 66469888,
+      "read_bytes": 17682432,
+      "wal_bytes": 105120,
+      "checkpoint_bytes": 609360,
+      "merge_bytes": 17117986,
+      "write_amplification": 193.49463975694445,
+      "incremental_amplification": 7.752604166666667,
+      "compaction_amplification": 7.986996274784998,
+      "merge_backlog": 20160,
+      "maintenance_failures": 0,
+      "segments_pending": 0,
+      "error_rate": 0.0,
+      "verdict": "pass",
+      "check_exit": 0,
+      "snapshots": 180,
+      "acknowledged": 180,
+      "label": "shape-hotspot-rw80-r1"
+    },
+    {
+      "recall": 0.9987499999999999,
+      "query_succeeded": 720,
+      "query_scheduled": 720,
+      "query_rejected": 0,
+      "writes_ok": 180,
+      "writes_scheduled": 180,
+      "query_qps": 119.96934783162902,
+      "write_qps": 29.992336957907256,
+      "p50_ms": 4.194303,
+      "p95_ms": 268.435455,
+      "p99_ms": 536.870911,
+      "p99_low_ms": 268.435456,
+      "write_p99_ms": 67.108863,
+      "total_qps": 149.96168478953626,
+      "peak_commit": 66867200,
+      "read_bytes": 17715200,
+      "wal_bytes": 105120,
+      "checkpoint_bytes": 642128,
+      "merge_bytes": 17117986,
+      "write_amplification": 193.8501953125,
+      "incremental_amplification": 8.108159722222222,
+      "compaction_amplification": 7.986996274784998,
+      "merge_backlog": 15680,
+      "maintenance_failures": 0,
+      "segments_pending": 0,
+      "error_rate": 0.0,
+      "verdict": "pass",
+      "check_exit": 0,
+      "snapshots": 179,
+      "acknowledged": 180,
+      "label": "shape-hotspot-rw80-r2"
+    },
+    {
+      "recall": 0.9987499999999999,
+      "query_succeeded": 720,
+      "query_scheduled": 720,
+      "query_rejected": 0,
+      "writes_ok": 180,
+      "writes_scheduled": 180,
+      "query_qps": 119.98947892252315,
+      "write_qps": 29.997369730630787,
+      "p50_ms": 4.194303,
+      "p95_ms": 536.870911,
+      "p99_ms": 536.870911,
+      "p99_low_ms": 268.435456,
+      "write_p99_ms": 134.217727,
+      "total_qps": 149.98684865315394,
+      "peak_commit": 66686976,
+      "read_bytes": 17686528,
+      "wal_bytes": 105120,
+      "checkpoint_bytes": 613456,
+      "merge_bytes": 17117986,
+      "write_amplification": 193.5390842013889,
+      "incremental_amplification": 7.797048611111111,
+      "compaction_amplification": 7.986996274784998,
+      "merge_backlog": 19600,
+      "maintenance_failures": 0,
+      "segments_pending": 0,
+      "error_rate": 0.0,
+      "verdict": "pass",
+      "check_exit": 0,
+      "snapshots": 180,
+      "acknowledged": 180,
+      "label": "shape-hotspot-rw80-r3"
+    },
+    {
+      "recall": 0.9987134502923976,
+      "query_succeeded": 855,
+      "query_scheduled": 855,
+      "query_rejected": 0,
+      "writes_ok": 45,
+      "writes_scheduled": 45,
+      "query_qps": 142.46483018225567,
+      "write_qps": 7.498148956960826,
+      "p50_ms": 4.194303,
+      "p95_ms": 536.870911,
+      "p99_ms": 536.870911,
+      "p99_low_ms": 268.435456,
+      "write_p99_ms": 134.217727,
+      "total_qps": 149.9629791392165,
+      "peak_commit": 69124096,
+      "read_bytes": 34082816,
+      "wal_bytes": 26280,
+      "checkpoint_bytes": 207758,
+      "merge_bytes": 33879620,
+      "write_amplification": 1480.6275173611111,
+      "incremental_amplification": 10.157899305555556,
+      "compaction_amplification": 16.064853802500608,
+      "merge_backlog": 2800,
+      "maintenance_failures": 0,
+      "segments_pending": 0,
+      "error_rate": 0.0,
+      "verdict": "pass",
+      "check_exit": 0,
+      "snapshots": 45,
+      "acknowledged": 45,
+      "label": "shape-hotspot-rw95-r1"
+    },
+    {
+      "recall": 0.9987134502923976,
+      "query_succeeded": 855,
+      "query_scheduled": 855,
+      "query_rejected": 0,
+      "writes_ok": 45,
+      "writes_scheduled": 45,
+      "query_qps": 142.45675013066034,
+      "write_qps": 7.497723691087385,
+      "p50_ms": 4.194303,
+      "p95_ms": 536.870911,
+      "p99_ms": 536.870911,
+      "p99_low_ms": 268.435456,
+      "write_p99_ms": 134.217727,
+      "total_qps": 149.9544738217477,
+      "peak_commit": 68780032,
+      "read_bytes": 34082816,
+      "wal_bytes": 26280,
+      "checkpoint_bytes": 207758,
+      "merge_bytes": 33879620,
+      "write_amplification": 1480.6275173611111,
+      "incremental_amplification": 10.157899305555556,
+      "compaction_amplification": 16.064853802500608,
+      "merge_backlog": 2800,
+      "maintenance_failures": 0,
+      "segments_pending": 0,
+      "error_rate": 0.0,
+      "verdict": "pass",
+      "check_exit": 0,
+      "snapshots": 45,
+      "acknowledged": 45,
+      "label": "shape-hotspot-rw95-r2"
+    },
+    {
+      "recall": 0.9987134502923976,
+      "query_succeeded": 855,
+      "query_scheduled": 855,
+      "query_rejected": 0,
+      "writes_ok": 45,
+      "writes_scheduled": 45,
+      "query_qps": 142.4908972065168,
+      "write_qps": 7.499520905606147,
+      "p50_ms": 4.194303,
+      "p95_ms": 1073.741823,
+      "p99_ms": 1073.741823,
+      "p99_low_ms": 536.870912,
+      "write_p99_ms": 134.217727,
+      "total_qps": 149.99041811212294,
+      "peak_commit": 69214208,
+      "read_bytes": 34086912,
+      "wal_bytes": 26280,
+      "checkpoint_bytes": 211854,
+      "merge_bytes": 33879620,
+      "write_amplification": 1480.8052951388888,
+      "incremental_amplification": 10.335677083333334,
+      "compaction_amplification": 16.064853802500608,
+      "merge_backlog": 2240,
+      "maintenance_failures": 0,
+      "segments_pending": 0,
+      "error_rate": 0.0,
+      "verdict": "pass",
+      "check_exit": 0,
+      "snapshots": 45,
+      "acknowledged": 45,
+      "label": "shape-hotspot-rw95-r3"
+    }
+  ]
+}

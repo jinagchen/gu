@@ -20,7 +20,7 @@ def launch(run, label, command, timeout=150):
 
 
 def prepare(run, ratio, args):
-    fixture.main(["--output", str(run), "--run-id", run.name, "--vectors", "128",
+    fixture.main(["--output", str(run), "--run-id", run.name, "--vectors", str(args.vectors),
                   "--dimension", "16", "--duration-ms", str(args.duration_ms),
                   "--ops-per-second", str(args.ops_per_second),
                   "--sample-interval-ms", str(args.sample_interval_ms)])
@@ -136,6 +136,7 @@ def main():
                         default="synchronous")
     parser.add_argument("--cache-policy", choices=("disabled", "clock"), default="disabled")
     parser.add_argument("--prefetch-blocks", type=int, default=0)
+    parser.add_argument("--vectors", type=int, default=128)
     parser.add_argument("--duration-ms", type=int, default=4000)
     parser.add_argument("--ops-per-second", type=int, default=100)
     parser.add_argument("--workers", type=int, default=6)

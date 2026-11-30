@@ -62,6 +62,9 @@ target_link_libraries(dynamic_engine_test PRIVATE agent_io_engine)
 add_executable(write_probe tools/dynamic/write-probe.cpp)
 target_link_libraries(write_probe PRIVATE agent_io_engine)
 
+add_executable(query_probe tools/dynamic/query-probe.cpp)
+target_link_libraries(query_probe PRIVATE agent_io_engine)
+
 add_executable(synchronous_storage_test tests/storage/synchronous-storage-test.cpp)
 target_link_libraries(synchronous_storage_test PRIVATE agent_io_storage)
 target_compile_definitions(synchronous_storage_test PRIVATE
@@ -89,7 +92,7 @@ if(MSVC)
                    agent_io_storage agent_io_index agent_io_engine
                    agent_io_benchmark benchmark_runner_test index_engine_test
                    dynamic_engine_test maintenance_test
-                   synchronous_storage_test wal_test vector_build write_probe
+                   synchronous_storage_test wal_test vector_build write_probe query_probe
                    windows_environment_probe job_runner)
         target_compile_options(${target} PRIVATE /W4 /WX /permissive- /EHsc)
     endforeach()
@@ -183,7 +186,8 @@ if(TARGET vector_bench AND EXISTS "${AGENT_IO_TEST_PYTHON}")
         "${CMAKE_CURRENT_SOURCE_DIR}/tools/benchmark/check-mixed.py"
         --binary $<TARGET_FILE:vector_bench> --build $<TARGET_FILE:vector_build>
         --job-runner $<TARGET_FILE:job_runner>
-        --cache-policy disabled --duration-ms 8000 --ops-per-second 50
+        --cache-policy disabled --vectors 256 --duration-ms 8000 --ops-per-second 65
+        --workers 8
         --output-parent "${CMAKE_CURRENT_BINARY_DIR}/benchmark-mixed-$<CONFIG>")
     set_tests_properties(benchmark_mixed PROPERTIES TIMEOUT 120)
 endif()
