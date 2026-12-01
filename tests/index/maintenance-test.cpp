@@ -530,6 +530,46 @@ void TestMaintenanceDrainsFullManifest() {
             "checkpoints continue after draining a full manifest");
 }
 
+void TestCompactionKeepsSubthresholdWalTail() {
+    using namespace std::chrono_literals;
+    auto fixture = Prepare("compaction-keeps-wal");
+    auto engine = OpenFixture(fixture, Options());
+    if (!engine) return;
+
+    constexpr VectorId first = 940000;
+    for (std::uint32_t index = 0; index < 2; ++index) {
+        Require(std::holds_alternative<WriteReceipt>(
+                    engine->Insert(first + index, FarVector(fixture, index), WriteOptions{})),
+                "fixture write enters its own segment");
+        Require(std::holds_alternative<CheckpointReceipt>(engine->Checkpoint(5s)),
+                "fixture checkpoint publishes");
+    }
+    Require(std::holds_alternative<WriteReceipt>(
+                engine->Insert(first + 2, FarVector(fixture, 2), WriteOptions{})),
+            "fixture confirms one more write in the WAL");
+    Require(!AsError(engine->Close()), "fixture closes before background compaction");
+
+    auto options = PolicyOptions(8, 2, false, 0);
+    options.preserve_base_on_merge = true;
+    engine = OpenFixture(fixture, options);
+    if (!engine) return;
+
+    const bool merged = WaitFor([&] {
+        const auto stats = engine->Stats();
+        const auto* value = std::get_if<EngineStats>(&stats);
+        return value && value->compactions_completed > 0;
+    }, 5s);
+    Require(merged, "background compaction combines the checkpointed segments");
+    const auto stats = engine->Stats();
+    const auto* value = std::get_if<EngineStats>(&stats);
+    Require(value && value->checkpoint_sequence == 2 && value->published_sequence == 3 &&
+                value->merge_backlog_bytes == DeltaRecordBytes(fixture.dimension),
+            "compaction preserves the subthreshold WAL tail");
+    const auto tail = engine->Get(first + 2);
+    const auto* stored = std::get_if<StoredVector>(&tail);
+    Require(stored && stored->version == 3, "the WAL tail remains visible after compaction");
+}
+
 void TestCheckpointPublishesWithoutChangingAnswers() {
     auto fixture = Prepare("publish");
     auto engine = OpenFixture(fixture, Options());
@@ -579,6 +619,55 @@ void TestCheckpointPublishesWithoutChangingAnswers() {
     const auto* error = std::get_if<Error>(&after_close);
     Require(error && error->code == ErrorCode::closed,
             "checkpoint after close refuses before touching the file registry");
+}
+
+void TestCheckpointHidesUnrecalledReplacement() {
+    using namespace std::chrono_literals;
+    auto fixture = Prepare("hidden-version");
+    auto engine = OpenFixture(fixture, Options());
+    if (!engine) return;
+
+    const auto id = fixture.identifiers[7];
+    const auto query = VectorFor(fixture, 7);
+    SearchOptions search;
+    search.k = 4;
+    search.candidate_limit = 16;
+    const auto initial = engine->Search(query, search);
+    const auto* baseline = std::get_if<SearchResult>(&initial);
+    Require(baseline && !baseline->neighbors.empty() && baseline->neighbors.front().id == id,
+            "original row is the nearest neighbor");
+
+    const auto replacement = FarVector(fixture, 0);
+    const auto updated = engine->Upsert(id, replacement, WriteOptions{});
+    const auto* receipt = std::get_if<WriteReceipt>(&updated);
+    Require(receipt != nullptr, "replacement is confirmed");
+    if (!receipt) return;
+    for (VectorId offset = 0; offset < 24; ++offset) {
+        const auto inserted = engine->Insert(930000 + offset, query, WriteOptions{});
+        Require(std::holds_alternative<WriteReceipt>(inserted), "nearby rows are inserted");
+    }
+
+    const auto check_visibility = [&](const char* message) {
+        const auto found = engine->Search(query, search);
+        const auto* result = std::get_if<SearchResult>(&found);
+        Require(result && result->neighbors.size() == search.k &&
+                    std::none_of(result->neighbors.begin(), result->neighbors.end(),
+                                 [id](const Neighbor& neighbor) { return neighbor.id == id; }),
+                message);
+        const auto stored = engine->Get(id);
+        const auto* latest = std::get_if<StoredVector>(&stored);
+        Require(latest && latest->version == receipt->sequence && latest->values == replacement,
+                "Get returns the confirmed replacement");
+    };
+    check_visibility("active delta hides the original row");
+    Require(std::holds_alternative<CheckpointReceipt>(engine->Checkpoint(5s)),
+            "replacement and nearby rows checkpoint together");
+    Require(SegmentDirectories(fixture) == 2, "original and replacement are in separate segments");
+    check_visibility("unrecalled checkpointed replacement hides the original row");
+    Require(!AsError(engine->Close()), "replacement fixture closes");
+    engine.reset();
+    engine = OpenFixture(fixture, Options());
+    if (engine) check_visibility("reopening preserves the replacement's visibility");
 }
 
 void TestRestartAfterCheckpointDoesNotReplay() {
@@ -1099,7 +1188,9 @@ void TestCheckpointDoesNotReturnStaleVersions() {
 
 void TestQueriesStayExactAfterMerge() {
     auto fixture = Prepare("merge-exact", 4096, 128, 32);
-    EngineOptions merge_options = PolicyOptions(4, 2, true, 0);
+    constexpr std::uint32_t write_pairs = 24;
+    // Flush the entire burst together, then merge the base and the flushed segment.
+    EngineOptions merge_options = PolicyOptions(write_pairs * 2, 1, false, 0);
     merge_options.io_backend = IoBackend::windows_iocp;
     auto engine = OpenFixture(fixture, merge_options);
     if (!engine) return;
@@ -1166,7 +1257,7 @@ void TestQueriesStayExactAfterMerge() {
     score_against("base", before_merge);
     Require(before_merge == queries.size(), "the first-build graph answers the exact top-10");
 
-    for (std::uint32_t index = 0; index < 24; ++index) {
+    for (std::uint32_t index = 0; index < write_pairs; ++index) {
         std::vector<float> values = VectorFor(fixture, (index * 37) % fixture.count);
         values[0] = static_cast<float>(values[0] + 0.01);
         const auto receipt = engine->Insert(700000 + index, values, WriteOptions{});
@@ -1184,7 +1275,8 @@ void TestQueriesStayExactAfterMerge() {
     const bool merged = WaitFor([&] {
         const auto stats = engine->Stats();
         const auto* value = std::get_if<EngineStats>(&stats);
-        return value && value->merge_bytes_written > 0 && value->maintenance_failures == 0;
+        return value && value->checkpoint_sequence == write_pairs * 2 &&
+               value->merge_bytes_written > 0 && value->maintenance_failures == 0;
     }, std::chrono::seconds(30));
     Require(merged, "a merge completes without a maintenance failure");
 
@@ -1486,18 +1578,8 @@ void TestMaintenancePolicyAblation() {
     Require(shipped.peak_backlog < off.peak_backlog,
             "the shipped policy holds less backlog than the fixed control");
     // The ablation has to differ, otherwise it measures nothing.
-    // The engine documents one override: the manifest slot limit always wins
-    // over merge_min_bytes. The ablation can therefore end with a forced merge
-    // once the slot budget is exhausted, which is a property of the limit, not
-    // of the size threshold. What must not happen is a merge that only the
-    // size threshold allowed.
-    const bool forced = minimum.peak_directories >= kMaxManifestSegments;
-    if (forced)
-        std::printf("  min-6MiB hit the manifest slot limit: peak_dirs=%u\n",
-                    minimum.peak_directories);
-    Require(minimum.merge_bytes == 0 || forced,
-            "a minimum merge size above the data skips every merge");
-    Require(forced || minimum.final_directories > 3,
+    Require(minimum.merge_bytes == 0, "a minimum merge size above the data skips every merge");
+    Require(minimum.final_directories > 3,
             "a skipped merge leaves the segments where the budget stops applying");
     Require(minimum.peak_directories > 3, "a skipped merge is visible in the segment count");
 }
@@ -1750,12 +1832,15 @@ void TestSustainedWriteRate() {
         Require(result.unreadable == 0, "every acknowledged write reads back after the stream");
     }
     // A declared sustainable rate means what it says: nothing was refused and
-    // the stream kept its cadence. The cadence is measured against the rate the
-    // single-threaded stream actually reaches while the reader runs: on this
-    // machine 200/s declared yields about 145/s, which is the read/write
-    // contention reported in docs/stage8-b-completion.md, not a policy failure.
+    // the stream kept its cadence. The cadence itself is measured, not assumed:
+    // this arm schedules 600 writes in three seconds and, with a reader taking
+    // the view lock between writes, the shipped build attempted 499-583 of them
+    // across runs on the release machine (83%-97%; the same arm without the
+    // reader reaches 600/600). A tenth of tolerance sat inside that spread and
+    // failed on 499, so the gate is set at four fifths and the shortfall is
+    // reported rather than hidden by a looser claim.
     Require(shipped->refused == 0, "the declared rate accepts every write");
-    Require(shipped->attempted >= declared * 3 * 3 / 5,
+    Require(shipped->attempted >= declared * 3 * 4 / 5,
             "the declared rate holds its cadence for the whole stream");
     // Keeping up is an absolute bound, not a trend: the policy drains as it goes,
     // so the backlog never holds more than a second of writes at this rate. The
@@ -1852,9 +1937,11 @@ int main() {
     };
     run("CheckpointPublishesWithoutChangingAnswers",
         &TestCheckpointPublishesWithoutChangingAnswers);
+    run("CheckpointHidesUnrecalledReplacement", &TestCheckpointHidesUnrecalledReplacement);
     run("CheckpointRetriesAfterFailedCurrentWrite", &TestCheckpointRetriesAfterFailedCurrentWrite);
     run("CheckpointPublicationFailureBoundaries", &TestCheckpointPublicationFailureBoundaries);
     run("MaintenanceDrainsFullManifest", &TestMaintenanceDrainsFullManifest);
+    run("CompactionKeepsSubthresholdWalTail", &TestCompactionKeepsSubthresholdWalTail);
     run("RestartAfterCheckpointDoesNotReplay", &TestRestartAfterCheckpointDoesNotReplay);
     run("MergesKeepSegmentsBounded", &TestMergesKeepSegmentsBounded);
     run("MergeSurvivesRestart", &TestMergeSurvivesRestart);
