@@ -328,8 +328,7 @@ struct Engine::Impl {
     // Flushes the published delta prefix into a new segment and switches the
     // generation. Safe to call concurrently with readers; writers wait.
     Result<CheckpointReceipt> RunCheckpoint(std::chrono::milliseconds timeout);
-    // Rewrites every segment into one. Only runs when the segment count is over
-    // the declared budget, and only through the same publish path.
+    // Rewrites an eligible set of immutable segments through the publish path.
     Result<Success> RunCompaction(std::chrono::milliseconds timeout);
     Result<CheckpointReceipt> RunCheckpointLocked();
     Result<Success> RotateWalAfter(Sequence sequence);
@@ -470,8 +469,10 @@ Result<Success> Engine::Impl::PublishAndAdopt(const Manifest& next,
         QueueRecycle(staged_segment);
         return *error;
     }
+    const PriorGeneration previous{manifest, *adapter};
     auto opened = OpenIndexDirectory(directory, reader, registry, options.block_bytes,
-                                     options.max_inflight_reads);
+                                     options.max_inflight_reads,
+                                     options.preserve_base_on_merge ? &previous : nullptr);
     if (const auto* error = std::get_if<Error>(&opened)) return stop_for_recovery(*error);
     const auto adopted = AdoptPublished(std::get<OpenedIndex>(std::move(opened)));
     if (const auto* error = std::get_if<Error>(&adopted)) return stop_for_recovery(*error);
@@ -808,19 +809,6 @@ Result<Success> Engine::Impl::RunCompaction(std::chrono::milliseconds timeout) {
 
     std::lock_guard<std::mutex> maintenance_guard(maintenance_mutex);
     RecycleDue(4);
-    bool pending = false;
-    bool full = false;
-    {
-        std::shared_lock guard(mutex);
-        if (closed) return Failure(ErrorCode::closed, "Engine is closed");
-        if (recovery_required) return Error{ErrorCode::recovery_required, recovery_message};
-        pending = delta && delta->CommittedCount() > 0;
-        full = CheckpointNeedsMerge(manifest.segment_count);
-    }
-    if (pending && !full) {
-        const auto flushed = RunCheckpointLocked();
-        if (const auto* error = std::get_if<Error>(&flushed)) return *error;
-    }
 
     Sequence materialized = 0;
     std::uint32_t dimension = 0;
@@ -834,6 +822,7 @@ Result<Success> Engine::Impl::RunCompaction(std::chrono::milliseconds timeout) {
     std::shared_ptr<const BudgetReservation> workspace;
     std::vector<std::filesystem::path> superseded;
     std::vector<FileId> superseded_files;
+    std::unordered_set<SegmentId> compacted;
     {
         std::shared_lock guard(mutex);
         if (closed) return Failure(ErrorCode::closed, "Engine is closed");
@@ -858,12 +847,46 @@ Result<Success> Engine::Impl::RunCompaction(std::chrono::milliseconds timeout) {
                 return Success{};
             }
         }
-        std::uint64_t scanned_rows = 0;
-        for (std::uint32_t index = 0; index < manifest.segment_count; ++index)
-            scanned_rows += manifest.segments[index].node_count;
-        auto reserved = ReserveMaintenance(scanned_rows);
+        std::vector<std::uint32_t> eligible;
+        for (std::uint32_t index = 0; index < manifest.segment_count; ++index) {
+            if (!options.preserve_base_on_merge || manifest.segments[index].kind != SegmentKind::base)
+                eligible.push_back(index);
+        }
+        if (eligible.size() < 2) {
+            if (CheckpointNeedsMerge(manifest.segment_count))
+                return Failure(ErrorCode::resource_exhausted,
+                               "No eligible segment pair fits the manifest slot limit");
+            return Success{};
+        }
+        std::size_t first = 0;
+        std::size_t last = eligible.size();
+        using Reservation = std::shared_ptr<const BudgetReservation>;
+        const auto reserve_group = [&]() -> Result<Reservation> {
+            std::uint64_t rows = 0;
+            for (auto index = first; index < last; ++index)
+                rows += manifest.segments[eligible[index]].node_count;
+            if (options.preserve_base_on_merge &&
+                rows > kMaxAdjacencyWork / manifest.dimension / rows)
+                return Failure(ErrorCode::resource_exhausted, "Compaction group exceeds the graph work bound");
+            return ReserveMaintenance(rows);
+        };
+        auto reserved = reserve_group();
+        if (options.preserve_base_on_merge) {
+            // Try smaller adjacent groups, newest first, if this group cannot fit.
+            while (const auto* error = std::get_if<Error>(&reserved)) {
+                if (error->code != ErrorCode::resource_exhausted) break;
+                if (last - first > 2) {
+                    ++first;
+                } else if (first > 0 && last - first == 2) {
+                    --last;
+                    if (last < 2) break;
+                    first = 0;
+                } else break;
+                reserved = reserve_group();
+            }
+        }
         if (const auto* error = std::get_if<Error>(&reserved)) return *error;
-        workspace = std::get<std::shared_ptr<const BudgetReservation>>(std::move(reserved));
+        workspace = std::get<Reservation>(std::move(reserved));
         materialized = manifest.checkpoint_sequence;
         dimension = manifest.dimension;
         block_bytes = manifest.block_bytes;
@@ -872,14 +895,18 @@ Result<Success> Engine::Impl::RunCompaction(std::chrono::milliseconds timeout) {
         builder_parameters = std::string(ManifestTextView(manifest.adapter.parameters));
         budget = options.rebuild_memory->workspace_bytes;
         source_view = view;
+        source_view.segment_count = 0;
         source = access;
-        for (std::uint32_t index = 0; index < manifest.segment_count; ++index)
-            superseded.push_back(directory / "segments" /
-                                 FormatUuid(manifest.segments[index].uuid));
-        // The registry pins one native handle per file, so the directories
-        // above stay undeletable until these are retired. Captured here because
-        // adopting the merged generation drops the adapter that owns them.
-        if (access) superseded_files = access->SegmentFiles();
+        for (auto index = first; index < last; ++index) {
+            const auto& segment = manifest.segments[eligible[index]];
+            compacted.insert(segment.id);
+            superseded.push_back(directory / "segments" / FormatUuid(segment.uuid));
+            const auto files = source->SegmentFiles(segment.id);
+            superseded_files.insert(superseded_files.end(), files.begin(), files.end());
+        }
+        for (std::uint32_t index = 0; index < view.segment_count; ++index)
+            if (compacted.contains(view.segments[index].id))
+                source_view.segments[source_view.segment_count++] = view.segments[index];
     }
     // The maintenance lock prevents another publication from dropping the
     // source adapter and its file leases while this scan runs.
@@ -941,13 +968,16 @@ Result<Success> Engine::Impl::RunCompaction(std::chrono::milliseconds timeout) {
     // belong to the next checkpoint, including any writes made while staging.
     // A merged segment starts from exactly the rows it holds; the delta keeps
     // whatever arrived afterwards.
-    next.live_count = artifact.node_count;
+    const bool full_merge = compacted.size() == next.segment_count;
+    if (full_merge) next.live_count = artifact.node_count;
     SegmentId highest = 0;
-    for (std::uint32_t index = 0; index < next.segment_count; ++index)
+    std::uint32_t remaining = 0;
+    for (std::uint32_t index = 0; index < next.segment_count; ++index) {
         highest = (std::max)(highest, next.segments[index].id);
-    // One merged segment replaces the whole set, so its slot is reused and the
-    // superseded entries leave the manifest in the same publish.
-    auto& entry = next.segments[0];
+        if (!compacted.contains(next.segments[index].id))
+            next.segments[remaining++] = next.segments[index];
+    }
+    auto& entry = next.segments[remaining];
     entry = ManifestEntry{};
     entry.id = highest + 1;
     entry.uuid = artifact.uuid;
@@ -966,7 +996,7 @@ Result<Success> Engine::Impl::RunCompaction(std::chrono::milliseconds timeout) {
     entry.metadata.logical_bytes = artifact.metadata_bytes;
     entry.metadata.physical_bytes = artifact.metadata_bytes;
     entry.metadata.sha256 = artifact.metadata_sha256;
-    next.segment_count = 1;
+    next.segment_count = remaining + 1;
 
     const auto adopted = PublishAndAdopt(next, segment_directory);
     if (const auto* error = std::get_if<Error>(&adopted)) return *error;
@@ -1011,8 +1041,11 @@ void Engine::Impl::MaintenanceLoop() {
         const bool settled =
             options.maintenance_settle_flush && committed > 0 && committed == previous_committed;
         previous_committed = committed;
-        const bool needs_slot = committed > 0 && CheckpointNeedsMerge(segments);
-        if (!needs_slot && (committed >= trigger || settled)) {
+        // Only the checkpoint policy can flush the WAL tail. Flushing it on
+        // every merge could recreate the slot each merge had just freed.
+        const bool checkpoint_due = committed >= trigger || settled;
+        const bool needs_slot = checkpoint_due && CheckpointNeedsMerge(segments);
+        if (checkpoint_due && !needs_slot) {
             static_cast<void>(RunCheckpoint(std::chrono::seconds(60)));
             previous_committed = 0;
             std::shared_lock guard(mutex);
@@ -1025,8 +1058,8 @@ void Engine::Impl::MaintenanceLoop() {
                 RecordMaintenanceFailure(*error);
             } else if (needs_slot) {
                 static_cast<void>(RunCheckpoint(std::chrono::seconds(60)));
+                previous_committed = 0;
             }
-            previous_committed = 0;
         }
         std::lock_guard<std::mutex> maintenance_guard(maintenance_mutex);
         RecycleDue(4);
@@ -1204,14 +1237,21 @@ Result<std::unique_ptr<Engine>> Engine::Open(const std::filesystem::path& direct
         std::unordered_set<VectorId> counted;
         std::uint64_t new_ids = 0;
         for (const auto& record : report.records) {
+            const bool first_in_wal = counted.insert(record.id).second;
+            bool already_exists = !first_in_wal;
+            if (first_in_wal) {
+                const auto in_base = impl->ExistsInBase(record.id);
+                if (const auto* error = std::get_if<Error>(&in_base)) return *error;
+                already_exists = std::get<bool>(in_base);
+            }
+            if (record.operation == WalOperation::insert && already_exists)
+                return Failure(ErrorCode::corruption, "WAL insert reuses an existing vector ID");
+            if (!already_exists) ++new_ids;
+
             const auto restored = impl->delta->RestoreRecord(record.id, record.sequence,
                                                              record.values);
             if (const auto* error = std::get_if<Error>(&restored)) return *error;
             impl->logical_update_bytes += record.values.size() * sizeof(float);
-            if (!counted.insert(record.id).second) continue;
-            auto in_base = impl->ExistsInBase(record.id);
-            if (const auto* error = std::get_if<Error>(&in_base)) return *error;
-            if (!std::get<bool>(in_base)) ++new_ids;
         }
         impl->live_count = impl->manifest.live_count + new_ids;
         // Replayed IDs are visible but not stored in any segment yet, exactly
@@ -1514,19 +1554,23 @@ Result<SearchResult> Engine::Search(std::span<const float> query,
     if (const auto* error = std::get_if<Error>(&refined)) return *error;
     const auto& candidates = std::get<std::vector<Candidate>>(refined);
 
-    // The graph cannot contain an ID written after the last checkpoint, so the
-    // delta is re-ranked on its own and the two sets are merged by version.
-    // A newer delta record replaces the graph's older one; the graph's copy is
-    // never allowed to win on distance alone.
-    std::unordered_map<VectorId, std::pair<Sequence, double>> ranked;
-    const auto consider = [&ranked](VectorId candidate_id, Sequence version, double distance) {
+    // Scan the entire active delta so its newest record for an ID wins even
+    // when the vector moved farther away from the query.
+    struct ScoredVersion {
+        Sequence version;
+        double distance;
+        SegmentId segment;
+    };
+    std::unordered_map<VectorId, ScoredVersion> ranked;
+    const auto consider = [&ranked](VectorId candidate_id, Sequence version, double distance,
+                                    SegmentId segment) {
         const auto existing = ranked.find(candidate_id);
-        if (existing == ranked.end() || existing->second.first < version)
-            ranked[candidate_id] = {version, distance};
+        if (existing == ranked.end() || existing->second.version < version)
+            ranked[candidate_id] = {version, distance, segment};
     };
     for (const auto& candidate : candidates) {
         if (!candidate.exact_distance.has_value()) continue;
-        consider(candidate.id, candidate.version, *candidate.exact_distance);
+        consider(candidate.id, candidate.version, *candidate.exact_distance, candidate.segment);
     }
     std::uint64_t delta_scanned = 0;
     if (impl.delta) {
@@ -1541,7 +1585,7 @@ Result<SearchResult> Engine::Search(std::span<const float> query,
                 ++delta_scanned;
                 const auto values = impl.delta->ValuesAt(index);
                 consider(impl.delta->IdAt(index), version,
-                         SquaredL2(query.data(), values.data(), impl.manifest.dimension));
+                         SquaredL2(query.data(), values.data(), impl.manifest.dimension), pin.segment);
             }
         }
     }
@@ -1551,8 +1595,8 @@ Result<SearchResult> Engine::Search(std::span<const float> query,
     for (const auto& item : ranked) {
         Neighbor neighbour;
         neighbour.id = item.first;
-        neighbour.version = item.second.first;
-        neighbour.squared_distance = item.second.second;
+        neighbour.version = item.second.version;
+        neighbour.squared_distance = item.second.distance;
         ordered.push_back(neighbour);
     }
     std::sort(ordered.begin(), ordered.end(), [](const Neighbor& left, const Neighbor& right) {
@@ -1561,10 +1605,34 @@ Result<SearchResult> Engine::Search(std::span<const float> query,
         return left.id < right.id;
     });
     const auto required = (std::min)(std::uint64_t{options.k}, lease.view.live_count);
-    if (ordered.size() < required)
+    std::size_t visible = 0;
+    for (const auto& neighbor : ordered) {
+        if (visible == required) break;
+        if (std::chrono::steady_clock::now() >= deadline)
+            return Failure(ErrorCode::deadline_exceeded, "Search timed out validating versions");
+        // The graph search can miss an updated row. Check any segment that
+        // could contain a newer version before returning the older candidate.
+        const auto origin = ranked.at(neighbor.id).segment;
+        bool superseded = false;
+        for (std::uint32_t index = 0; index < lease.view.segment_count; ++index) {
+            const auto& segment = lease.view.segments[index];
+            // Each segment already retains only its newest row for an ID.
+            if (segment.id == origin || segment.covered_sequence <= neighbor.version) continue;
+            const auto found = impl.access->FindId(segment.id, neighbor.id, deadline);
+            if (const auto* error = std::get_if<Error>(&found)) return *error;
+            const auto& entry = std::get<std::optional<VersionDirectoryEntry>>(found);
+            if (entry && entry->version > neighbor.version &&
+                entry->version <= lease.view.snapshot_sequence) {
+                superseded = true;
+                break;
+            }
+        }
+        if (!superseded) ordered[visible++] = neighbor;
+    }
+    if (visible < required)
         return Failure(ErrorCode::search_incomplete,
                        "Candidate budget did not produce enough visible neighbors");
-    ordered.resize(static_cast<std::size_t>(required));
+    ordered.resize(visible);
     result.neighbors = std::move(ordered);
     result.metrics.cache_hits = query_reads->cache_hits;
     result.metrics.cache_misses = query_reads->cache_misses;
@@ -1708,6 +1776,7 @@ Result<EngineStats> Engine::Stats() const {
     stats.wal_bytes_written = impl.wal_bytes_written;
     stats.checkpoint_bytes_written = impl.checkpoint_bytes_written;
     stats.merge_bytes_written = impl.merge_bytes_written;
+    stats.compactions_completed = impl.compactions_completed;
     stats.logical_update_bytes = impl.logical_update_bytes;
     stats.pending_write_count = impl.pending_writes.load();
     // Unflushed delta is the merge backlog: bytes that are durable in the WAL

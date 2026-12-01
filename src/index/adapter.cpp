@@ -90,41 +90,16 @@ public:
         return Success{};
     }
 
-    // Walks every directory entry. Only incremental segments are small enough
-    // for this to be cheap, and only they need it: an incremental row may
-    // overwrite an ID that still exists in a larger segment.
-    Result<Success> Enumerate(std::vector<VersionDirectoryEntry>& out) {
-        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
-        const std::uint64_t pages = (entries_ * kVersionRecordBytes + block_bytes_ - 1) /
-                                    block_bytes_;
-        out.reserve(static_cast<std::size_t>(entries_));
-        for (std::uint64_t page = 0; page < pages; ++page) {
-            auto block = ReadPage(page, deadline);
-            if (const auto* error = std::get_if<Error>(&block)) return *error;
-            const auto bytes = std::get<BlockLeasePtr>(block)->Bytes();
-            const std::uint64_t first = page * kPageEntries;
-            const std::uint64_t last = (std::min)(first + kPageEntries, entries_);
-            for (std::uint64_t entry = first; entry < last; ++entry) {
-                const auto record = DecodeVersionRecord(
-                    bytes.subspan(static_cast<std::size_t>((entry - first) * kVersionRecordBytes),
-                                  kVersionRecordBytes));
-                if (const auto* error = std::get_if<Error>(&record)) return *error;
-                const auto value = std::get<VersionRecord>(record);
-                VersionDirectoryEntry item;
-                item.id = value.id;
-                item.version = value.version;
-                item.node = value.node;
-                out.push_back(item);
-            }
-        }
-        return Success{};
+    Result<std::optional<VersionDirectoryEntry>> Find(VectorId id) override {
+        return Find(id, (std::chrono::steady_clock::time_point::max)());
     }
 
-    Result<std::optional<VersionDirectoryEntry>> Find(VectorId id) override {
+    Result<std::optional<VersionDirectoryEntry>> Find(
+        VectorId id, std::chrono::steady_clock::time_point deadline) {
         if (first_ids_.empty() || id < first_ids_.front()) return std::nullopt;
         const auto iterator = std::upper_bound(first_ids_.begin(), first_ids_.end(), id);
         const auto index = static_cast<std::uint64_t>(iterator - first_ids_.begin()) - 1;
-        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+        deadline = (std::min)(deadline, std::chrono::steady_clock::now() + std::chrono::seconds(30));
         auto block = ReadPage(index, deadline);
         if (const auto* error = std::get_if<Error>(&block)) return *error;
         const auto bytes = std::get<BlockLeasePtr>(block)->Bytes();
@@ -176,7 +151,7 @@ struct SegmentState {
     SegmentMetadata metadata;
     std::shared_ptr<const FileLease> graph;
     std::shared_ptr<const FileLease> versions;
-    std::unique_ptr<PagedVersionDirectory> directory;
+    std::shared_ptr<PagedVersionDirectory> directory;
 };
 
 struct Scored {
@@ -202,29 +177,6 @@ public:
           max_batch_blocks_(max_batch_blocks) {}
 
     Result<IndexGeometry> Geometry() const override { return geometry_; }
-
-    // An incremental segment can hold a newer copy of an ID that still lives in
-    // a larger segment. Candidates are pruned per segment before the cross
-    // segment merge, so a newer copy that moved far away can be pruned out and
-    // the stale row would then win on distance alone. Remember which IDs have a
-    // newer copy so the stale row is suppressed instead of returned.
-    Result<Success> BuildSupersedingIndex() {
-        for (const auto& state : segments_) {
-            if (state.descriptor.kind != SegmentKind::flushed_delta) continue;
-            if (state.descriptor.node_count == 0) continue;
-            std::vector<VersionDirectoryEntry> entries;
-            const auto listed = state.directory->Enumerate(entries);
-            if (const auto* error = std::get_if<Error>(&listed)) return *error;
-            for (const auto& entry : entries) {
-                const auto found = superseding_.find(entry.id);
-                if (found == superseding_.end())
-                    superseding_.emplace(entry.id, entry.version);
-                else if (found->second < entry.version)
-                    found->second = entry.version;
-            }
-        }
-        return Success{};
-    }
 
     Result<NodeLocation> Locate(SegmentId segment, NativeNodeId node,
                                 const ReadViewLease& view) const override {
@@ -283,15 +235,6 @@ public:
             }
             for (const auto& candidate : candidates) {
                 if (candidate.version > request.view.view.snapshot_sequence) continue;
-                // Suppress a row that a newer incremental copy already replaced
-                // at this snapshot: its distance belongs to the old position.
-                if (state.descriptor.kind != SegmentKind::flushed_delta) {
-                    const auto newer = superseding_.find(candidate.id);
-                    if (newer != superseding_.end() &&
-                        newer->second > candidate.version &&
-                        newer->second <= request.view.view.snapshot_sequence)
-                        continue;
-                }
                 const auto existing = merged.find(candidate.id);
                 if (existing == merged.end() ||
                     existing->second.version < candidate.version) {
@@ -331,7 +274,12 @@ public:
         if (request.query.size() != geometry_.dimension)
             return Invalid("Refine: query dimension mismatch");
         const auto deadline = request.deadline;
-        std::map<VectorId, std::pair<Sequence, double>> best;
+        struct Refined {
+            Sequence version;
+            double distance;
+            SegmentId segment;
+        };
+        std::map<VectorId, Refined> best;
         for (const auto& candidate : request.candidates) {
             if (std::chrono::steady_clock::now() > deadline)
                 return Error{ErrorCode::deadline_exceeded, "Refine deadline exceeded"};
@@ -349,17 +297,18 @@ public:
             const double distance = SquaredL2(request.query.data(), values.data(),
                                               geometry_.dimension);
             const auto existing = best.find(node_row.id);
-            if (existing == best.end() || existing->second.first < node_row.version)
-                best[node_row.id] = {node_row.version, distance};
+            if (existing == best.end() || existing->second.version < node_row.version)
+                best[node_row.id] = {node_row.version, distance, candidate.segment};
         }
         std::vector<Candidate> output;
         output.reserve(best.size());
         for (const auto& item : best) {
             Candidate candidate;
             candidate.id = item.first;
-            candidate.version = item.second.first;
-            candidate.exact_distance = item.second.second;
-            candidate.compressed_distance = item.second.second;
+            candidate.version = item.second.version;
+            candidate.segment = item.second.segment;
+            candidate.exact_distance = item.second.distance;
+            candidate.compressed_distance = item.second.distance;
             output.push_back(candidate);
         }
         std::sort(output.begin(), output.end(), [](const Candidate& left, const Candidate& right) {
@@ -394,11 +343,11 @@ public:
         return stored;
     }
 
-    Result<std::optional<VersionDirectoryEntry>> FindId(SegmentId segment,
-                                                       VectorId id) override {
+    Result<std::optional<VersionDirectoryEntry>> FindId(
+        SegmentId segment, VectorId id, std::chrono::steady_clock::time_point deadline) override {
         const auto* state = FindSegment(segment);
         if (state == nullptr) return Error{ErrorCode::not_found, "Unknown segment"};
-        return state->directory->Find(id);
+        return state->directory->Find(id, deadline);
     }
 
     std::uint64_t DirectoryBytes() const noexcept {
@@ -408,15 +357,16 @@ public:
         return total;
     }
 
-    std::vector<FileId> SegmentFiles() const override {
+    std::vector<FileId> SegmentFiles(SegmentId segment) const override {
         std::vector<FileId> files;
-        files.reserve(segments_.size() * 2);
-        for (const auto& state : segments_) {
-            if (state.graph) files.push_back(state.graph->Id());
-            if (state.versions) files.push_back(state.versions->Id());
+        if (const auto* state = FindSegment(segment)) {
+            if (state->graph) files.push_back(state->graph->Id());
+            if (state->versions) files.push_back(state->versions->Id());
         }
         return files;
     }
+
+    const SegmentState* Reuse(SegmentId id) const { return FindSegment(id); }
 
 private:
     const SegmentState* FindSegment(SegmentId id) const {
@@ -634,7 +584,6 @@ private:
 
     IndexGeometry geometry_;
     std::vector<SegmentState> segments_;
-    std::unordered_map<VectorId, Sequence> superseding_;
     std::shared_ptr<BlockReader> reader_;
     const std::uint32_t max_batch_blocks_;
 };
@@ -645,7 +594,8 @@ Result<OpenedIndex> OpenIndexDirectory(const std::filesystem::path& directory,
                                        std::shared_ptr<BlockReader> reader,
                                        std::shared_ptr<FileRegistry> registry,
                                        std::uint32_t block_bytes,
-                                       std::uint32_t max_batch_blocks) {
+                                       std::uint32_t max_batch_blocks,
+                                       const PriorGeneration* previous) {
     if (!reader || !registry || !max_batch_blocks)
         return Invalid("Open needs a block reader, file registry and nonzero batch capacity");
     auto current_text = ReadSmallFile(directory / "CURRENT", kMaxCurrentBytes);
@@ -688,8 +638,33 @@ Result<OpenedIndex> OpenIndexDirectory(const std::filesystem::path& directory,
 
     std::vector<SegmentState> segments;
     segments.reserve(decoded.segment_count);
+    const auto same_layout = [](const NodeRecordLayout& a, const NodeRecordLayout& b) {
+        return a.row_bytes == b.row_bytes && a.max_degree == b.max_degree &&
+            a.dimension == b.dimension && a.vector_offset == b.vector_offset &&
+            a.neighbor_offset == b.neighbor_offset && a.metadata_offset == b.metadata_offset;
+    };
+    const GraphAdapter* reusable = nullptr;
+    if (previous && previous->manifest.instance_id == decoded.instance_id &&
+        previous->manifest.block_bytes == decoded.block_bytes &&
+        same_layout(previous->manifest.layout, decoded.layout))
+        reusable = dynamic_cast<const GraphAdapter*>(&previous->adapter);
     for (std::uint32_t index = 0; index < decoded.segment_count; ++index) {
         const auto& entry = decoded.segments[index];
+        if (reusable) {
+            for (std::uint32_t slot = 0; slot < previous->manifest.segment_count; ++slot) {
+                const auto& old = previous->manifest.segments[slot];
+                if (old.id != entry.id || old.uuid != entry.uuid ||
+                    old.generation != entry.generation || old.kind != entry.kind ||
+                    old.covered_sequence != entry.covered_sequence || old.node_count != entry.node_count ||
+                    old.file_bytes != entry.file_bytes || old.content_sha256 != entry.content_sha256 ||
+                    old.metadata.sha256 != entry.metadata.sha256 ||
+                    old.metadata.logical_bytes != entry.metadata.logical_bytes ||
+                    old.metadata.physical_bytes != entry.metadata.physical_bytes) continue;
+                if (const auto* state = reusable->Reuse(entry.id)) segments.push_back(*state);
+                break;
+            }
+            if (segments.size() == index + 1) continue;
+        }
         const auto segment_directory = directory / "segments" / FormatUuid(entry.uuid);
         const auto metadata_path = directory / std::string(ManifestTextView(entry.metadata.path));
         auto segment_text = ReadSmallFile(metadata_path, kMaxMetadataBytes);
@@ -753,7 +728,7 @@ Result<OpenedIndex> OpenIndexDirectory(const std::filesystem::path& directory,
         }
         if (!state.graph || !state.versions)
             return Corrupt("Segment is missing its graph or version directory file");
-        state.directory = std::make_unique<PagedVersionDirectory>(
+        state.directory = std::make_shared<PagedVersionDirectory>(
             reader, state.versions, state.metadata.version_entry_count, decoded.block_bytes);
         const auto built = state.directory->BuildIndex(
             std::chrono::steady_clock::now() + std::chrono::seconds(60));
@@ -771,8 +746,6 @@ Result<OpenedIndex> OpenIndexDirectory(const std::filesystem::path& directory,
     }
     auto adapter = std::make_unique<GraphAdapter>(geometry, std::move(segments), reader,
                                                    max_batch_blocks);
-    const auto indexed = adapter->BuildSupersedingIndex();
-    if (const auto* error = std::get_if<Error>(&indexed)) return *error;
     OpenedIndex opened;
     opened.registered_metadata_bytes = directory_bytes;
     opened.unbudgeted_metadata_bytes = metadata_bytes;
