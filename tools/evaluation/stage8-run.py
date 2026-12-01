@@ -80,7 +80,7 @@ def main(argv=None):
     parser.add_argument("--cache-mib", type=int, default=0,
                         help="0 keeps the fixture default share of the total budget")
     parser.add_argument("--seed", type=int, default=20261129)
-    parser.add_argument("--binary-dir", type=Path, default=ROOT / "build/release")
+    parser.add_argument("--binary-dir", type=Path, default=ROOT / "build/windows/Release")
     parser.add_argument("--python", default=sys.executable)
     parser.add_argument("--build-limit-mib", type=int, default=512)
     parser.add_argument("--job-margin-mib", type=int, default=128)

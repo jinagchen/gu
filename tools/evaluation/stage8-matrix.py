@@ -90,7 +90,7 @@ def main(argv=None):
     parser.add_argument("--duration-ms", type=int, default=DURATION_MS)
     parser.add_argument("--warmup-ms", type=int, default=WARMUP_MS)
     parser.add_argument("--checkpoint-vectors", type=int, default=CHECKPOINT_VECTORS)
-    parser.add_argument("--binary-dir", type=Path, default=ROOT / "build/release")
+    parser.add_argument("--binary-dir", type=Path, default=ROOT / "build/windows/Release")
     parser.add_argument("--python", default=sys.executable)
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args(argv)

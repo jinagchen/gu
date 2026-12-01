@@ -6,7 +6,7 @@ file contents. This script is the recipe: run it from the repository root and
 compare the printed value with ``docs/stage8-b-completion.md``.
 
 The digest is order-stable (paths sorted by their POSIX form), independent of
-checkout location and line endings (bytes are hashed, not decoded), and skips
+checkout location, sensitive to line endings, and skips
 ``__pycache__`` so that running the scripts cannot change the identity it is
 supposed to describe.
 

@@ -33,11 +33,14 @@ std::vector<float> ReadQueries(const std::filesystem::path& path, std::uint32_t 
     std::vector<float> values;
     if (!input) return values;
     input.seekg(0, std::ios::end);
-    const auto bytes = static_cast<std::uint64_t>(input.tellg());
+    const auto end = input.tellg();
+    if (end <= 0 || dimension == 0) return values;
+    const auto bytes = static_cast<std::uint64_t>(end);
+    if (bytes % (std::uint64_t{dimension} * sizeof(float)) != 0) return values;
     input.seekg(0);
     values.resize(static_cast<std::size_t>(bytes / sizeof(float)));
-    input.read(reinterpret_cast<char*>(values.data()), static_cast<std::streamsize>(bytes));
-    if (dimension == 0) values.clear();
+    if (!input.read(reinterpret_cast<char*>(values.data()), static_cast<std::streamsize>(bytes)))
+        values.clear();
     return values;
 }
 
@@ -101,7 +104,7 @@ int wmain(int argc, wchar_t** argv) {
                     static_cast<unsigned long long>(value.view_generation));
     }
     for (const auto row : rows) {
-        if ((row + 1) * dimension > values.size()) {
+        if (row >= values.size() / dimension) {
             std::printf("row %llu: outside the query file\n", static_cast<unsigned long long>(row));
             continue;
         }

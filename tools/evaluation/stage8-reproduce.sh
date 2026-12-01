@@ -18,9 +18,11 @@ ROOT="${1:-/d/agent-io-stage8}"
 REPEATS="${2:-3}"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 
-if [ ! -x "$HERE/build/release/vector_bench.exe" ]; then
-    echo "build/release/vector_bench.exe is missing; build first:" >&2
-    echo "  source D:/agent-io-build/env.sh && cmake --build build/release --parallel" >&2
+BINARY_DIR="${3:-$HERE/build/windows/Release}"
+
+if [ ! -x "$BINARY_DIR/vector_bench.exe" ]; then
+    echo "$BINARY_DIR/vector_bench.exe is missing. Build first with:" >&2
+    echo "  cmake --build build/windows --config Release --parallel" >&2
     exit 1
 fi
 
@@ -28,7 +30,7 @@ echo "== code identity"
 python "$HERE/tools/evaluation/stage8-source-digest.py"
 
 echo "== matrix: 19 cells x $REPEATS repetitions -> $ROOT/matrix"
-python "$HERE/tools/evaluation/stage8-matrix.py" --root "$ROOT/matrix" --repeat "$REPEATS"
+python "$HERE/tools/evaluation/stage8-matrix.py" --root "$ROOT/matrix" --repeat "$REPEATS" --binary-dir "$BINARY_DIR"
 
 echo "== aggregate -> $ROOT/report"
 python "$HERE/tools/evaluation/stage8-aggregate.py" --root "$ROOT/matrix" --output "$ROOT/report"
