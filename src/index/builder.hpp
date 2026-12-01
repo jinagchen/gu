@@ -14,6 +14,8 @@ namespace agent_io {
 struct FirstBuildRequest {
     std::filesystem::path vectors_path;
     std::filesystem::path ids_path;
+    std::filesystem::path diskann_graph_path;
+    std::string diskann_graph_sha256;
     std::string vectors_sha256;
     std::string ids_sha256;
     std::uint32_t dimension = 0;

@@ -92,11 +92,6 @@ Result<GraphAdjacency> BuildAdjacency(
     // XOR-with-powers-of-two edges form a symmetric hypercube lattice over the
     // node ids, so every node is reachable in O(log count) hops from the entry
     // point without pretending to be Vamana pruning.
-    //
-    // The budget usually runs out after a handful of links, so the order
-    // matters: start at the largest offset the index holds and halve it. The
-    // low offsets alone stay inside one 256-node block, which is exactly the
-    // region a clustered query already reaches through its nearest neighbours.
     for (std::uint64_t node = 0; node < count; ++node) {
         auto& edges = graph[static_cast<std::size_t>(node)];
         for (std::uint64_t offset = 1; offset < count && edges.size() < max_degree;
