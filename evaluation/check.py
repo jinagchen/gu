@@ -179,7 +179,8 @@ def load_rows(path):
 
 
 def digest(path):
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
 def read_f32_rows(path, dimension):
@@ -246,11 +247,18 @@ def memory_budget(value):
 
 
 def validate_engine(engine, dimension):
+    optional = ("preserve_base_on_merge", "checkpoint_trigger_vectors",
+                "maintenance_settle_flush", "merge_min_bytes")
     shape(engine, ("directory", "io_backend", "direct_reads", "cache_policy", "block_bytes",
                    "memory", "rebuild_memory", "resources", "read_scheduling", "wal",
                    "max_queries", "max_pending_writes", "max_inflight_reads",
                    "max_prefetch_reads", "max_delta_segments", "group_commit_window_ms"),
-          " (engine)", optional=("checkpoint_trigger_vectors", "merge_min_bytes"))
+          " (engine)", optional=optional)
+    for key in ("preserve_base_on_merge", "maintenance_settle_flush"):
+        if key in engine:
+            boolean(engine[key])
+    if "checkpoint_trigger_vectors" in engine:
+        u32(engine["checkpoint_trigger_vectors"], positive=True)
     text(engine["directory"])
     require(engine["io_backend"] in ("synchronous", "windows_iocp"), "Invalid backend")
     require(engine["cache_policy"] in ("disabled", "clock"), "Invalid cache policy")
@@ -280,9 +288,7 @@ def validate_engine(engine, dimension):
         u32(engine[key], positive=True)
     require(engine["max_delta_segments"] <= 4, "ReadView delta capacity exceeded")
     u32(engine["max_prefetch_reads"])
-    if "checkpoint_trigger_vectors" in engine:
-        u32(engine["checkpoint_trigger_vectors"])
-    if engine.get("merge_min_bytes") is not None:
+    if "merge_min_bytes" in engine:
         u64(engine["merge_min_bytes"])
     require(u64(engine["group_commit_window_ms"]) <= (1 << 63) - 1, "chrono overflow")
     scheduling = engine["read_scheduling"]
@@ -391,19 +397,27 @@ def validate_run_settings(config):
                     "Client queue byte cap below the record bound")
 
 
-def load_dataset(run_dir, config, start):
+def load_dataset(run_dir, config, start, *, packed=False):
     dataset = config["dataset"]
     dimension = dataset["dimension"]
     paths = {key: checked_file(run_dir, dataset[key], dataset["sha256"][key],
                                config["purpose"]) for key in DATA_FILES}
     base_path, ids_path = paths["vectors"], paths["ids"]
-    base_rows = read_f32_rows(base_path, dimension)
-    base_ids = read_u64_rows(ids_path)
-    require(len(base_rows) == len(base_ids), "Vector and ID counts differ")
-    require(len(base_ids) == u64(dataset["vector_count"]),
-            "Declared vector_count does not match the files")
-    require(len(set(base_ids)) == len(base_ids), "Duplicate base ID")
-    versions = [0] * len(base_ids)
+    if packed:
+        require("baseline" not in config and start == 0, "Packed evaluation needs a fresh index")
+        if __package__:
+            from .packed_snapshot import RawBase
+        else:
+            from packed_snapshot import RawBase
+        base = RawBase(base_path, ids_path, u64(dataset["vector_count"]), dimension)
+    else:
+        base_rows = read_f32_rows(base_path, dimension)
+        base_ids = read_u64_rows(ids_path)
+        require(len(base_rows) == len(base_ids), "Vector and ID counts differ")
+        require(len(base_ids) == u64(dataset["vector_count"]),
+                "Declared vector_count does not match the files")
+        require(len(set(base_ids)) == len(base_ids), "Duplicate base ID")
+        versions = [0] * len(base_ids)
     if "baseline" in config:
         baseline = config["baseline"]
         shape(baseline, ("sequence", "versions", "sha256"), " (baseline)")
@@ -423,9 +437,10 @@ def load_dataset(run_dir, config, start):
             "Declared query_count does not match query vectors and IDs")
     require(len(set(query_ids)) == len(query_ids), "Duplicate source query ID")
     read_f32_rows(paths["updates"], dimension)
-    return ({identifier: (version, row)
-             for identifier, version, row in zip(base_ids, versions, base_rows)},
-            dict(zip(query_ids, query_vectors)))
+    if not packed:
+        base = {identifier: (version, row)
+                for identifier, version, row in zip(base_ids, versions, base_rows)}
+    return base, dict(zip(query_ids, query_vectors))
 
 
 def load_payload_files(run_dir, write_rows, dimension, config):
@@ -841,7 +856,7 @@ def validate_counts(counters, query_rows, write_rows, missing, start, end, durat
     return sorted(sequences), uncertain
 
 
-def _evaluate(run_dir):
+def _evaluate(run_dir, *, packed=False, generate_answers=False):
     require(run_dir.is_dir(), f"Run directory not found: {run_dir}")
     config = load_config(run_dir)
     k = config["search"]["k"]
@@ -889,7 +904,7 @@ def _evaluate(run_dir):
         require(u64(counters["drain_ns"]) <=
                 u64(config["measurement"]["drain_timeout_ms"]) * 1_000_000,
                 "Drain exceeds configured timeout")
-    base, query_vectors = load_dataset(run_dir, config, start)
+    base, query_vectors = load_dataset(run_dir, config, start, packed=packed)
     payload_files = load_payload_files(run_dir, write_rows, dimension, config)
     for row in write_rows:
         validate_write(row)
@@ -913,8 +928,9 @@ def _evaluate(run_dir):
 
     answer_rows = {}
     answer_path = artifact_path(run_dir, config["answers"]["file"])
-    require(answer_path.is_file(), "Missing independent answers")
-    for row in load_rows(answer_path):
+    if not generate_answers:
+        require(answer_path.is_file(), "Missing independent answers")
+    for row in ([] if generate_answers else load_rows(answer_path)):
         shape(row, ("schema_version", "protocol_version", "purpose", "run_id", "operation_id",
                     "query_id", "snapshot_sequence", "k", "live_vectors", "metric",
                     "method", "top_k_ids"), " (answer)")
@@ -941,7 +957,8 @@ def _evaluate(run_dir):
     pending_operations = set(trace_queries) - {row["operation_id"] for row in query_rows}
     require(all(key in successful_keys or key[0] in pending_operations for key in answer_rows),
             "Answer join does not match a successful or pending query")
-    require(successful_keys <= set(answer_rows), "Missing independent answer for a query")
+    if not generate_answers:
+        require(successful_keys <= set(answer_rows), "Missing independent answer for a query")
 
     if counters["run_incomplete"] or counters["requires_review"] or resource_review:
         result = {
@@ -962,11 +979,29 @@ def _evaluate(run_dir):
                 "and investigate rejected allocations before resource acceptance.")
         return result
 
-    prefixes, updates, sequences = replay_prefixes(base, write_rows, snapshots)
+    ordered = sorted((row for row in write_rows if row["status"] == "ok"),
+                     key=lambda row: u64(row["sequence"]))
+    if packed:
+        if __package__:
+            from .packed_snapshot import Snapshot
+        else:
+            from packed_snapshot import Snapshot
+        state = Snapshot(base)
+        updates = {(u64(row["id"]), u64(row["sequence"])): row["_vector"] for row in ordered}
+        used_query_ids = {u64(row["query_id"]) for row in query_rows if row["status"] == "ok"}
+        state.prepare_exact({identifier: vector for identifier, vector in query_vectors.items()
+                             if identifier in used_query_ids}, updates, k)
+    else:
+        prefixes, updates, _ = replay_prefixes(base, write_rows, snapshots)
     dataset = Dataset(base, updates)
 
     scored, aggregate, maximum_error = [], 0.0, 0.0
-    for row in query_rows:
+    cursor = 0
+    live_counts = {}
+    generated = []
+    row_order = {row["operation_id"]: position for position, row in enumerate(query_rows)}
+    sorted_queries = sorted(query_rows, key=lambda row: int(row["snapshot_sequence"] or 0))
+    for row in sorted_queries:
         if row["status"] != "ok":
             scored.append({"operation_id": row["operation_id"], "query_id": row["query_id"],
                            "snapshot_sequence": None, "score": 0.0,
@@ -976,24 +1011,53 @@ def _evaluate(run_dir):
         require(index in query_vectors, "query_id absent from the query ID file")
         row["_query_vector"] = query_vectors[index]
         snapshot = u64(row["snapshot_sequence"])
-        state = prefixes[snapshot]
+        if packed:
+            while cursor < len(ordered) and u64(ordered[cursor]["sequence"]) <= snapshot:
+                write = ordered[cursor]
+                identifier = u64(write["id"])
+                if write["operation"] == "insert":
+                    require(identifier not in state, f"Insert of existing ID {identifier} succeeded")
+                state.apply(identifier, u64(write["sequence"]), write["_vector"])
+                cursor += 1
+        else:
+            state = prefixes[snapshot]
+        live_counts[snapshot] = len(state)
         seen, error = check_neighbours(row, dataset, state, snapshot)
         maximum_error = max(maximum_error, error)
-        truth = exact_top_k(state, row["_query_vector"], k)
+        truth = (state.exact(row["_query_vector"], k, squared_l2, index) if packed
+                 else exact_top_k(state, row["_query_vector"], k))
         truth_ids = [identifier for _, identifier, _ in truth]
         require(len(truth_ids) == min(k, len(state)),
                 "Exact answer is short of min(K, live_count)")
         key = (row["operation_id"], row["query_id"], row["snapshot_sequence"])
-        require(key in answer_rows, "Missing independent answer for a query")
-        require(u64(answer_rows[key]["live_vectors"]) == len(state), "Answer live count mismatch")
-        require([u64(item) for item in answer_rows[key]["top_k_ids"]] == truth_ids,
-                "Ground-truth file disagrees with the recomputed exact answer")
+        if generate_answers:
+            generated.append({**{name: config[name] for name in
+                                   ("schema_version", "protocol_version", "purpose", "run_id")},
+                              "operation_id": key[0], "query_id": key[1], "snapshot_sequence": key[2],
+                              "live_vectors": str(len(state)), "metric": "squared_l2", "k": k,
+                              "method": "exact_scan_float64", "top_k_ids": list(map(str, truth_ids))})
+        else:
+            require(key in answer_rows, "Missing independent answer for a query")
+            require(u64(answer_rows[key]["live_vectors"]) == len(state), "Answer live count mismatch")
+            require([u64(item) for item in answer_rows[key]["top_k_ids"]] == truth_ids,
+                    "Ground-truth file disagrees with the recomputed exact answer")
         matched = len(seen.intersection(truth_ids))
         aggregate += matched / k
         scored.append({"operation_id": row["operation_id"], "query_id": row["query_id"],
                        "snapshot_sequence": snapshot, "score": matched / k,
                        "matched": matched, "returned": len(seen)})
 
+    if packed:
+        for write in ordered[cursor:]:
+            identifier = u64(write["id"])
+            if write["operation"] == "insert":
+                require(identifier not in state, f"Insert of existing ID {identifier} succeeded")
+            state.apply(identifier, u64(write["sequence"]), write["_vector"])
+    if generate_answers:
+        with answer_path.open("x", encoding="utf-8", newline="\n") as stream:
+            for row in generated:
+                stream.write(json.dumps(row, separators=(",", ":")) + "\n")
+    scored.sort(key=lambda row: row_order[row["operation_id"]])
     ok_queries = [item for item in scored if item["snapshot_sequence"] is not None]
     recall = aggregate / len(query_rows) if query_rows else 0.0
     recall_ok = (sum(item["score"] for item in ok_queries) / len(ok_queries)
@@ -1005,7 +1069,7 @@ def _evaluate(run_dir):
         details.append({
             "snapshot_sequence": snapshot,
             "queries": len(items),
-            "live_vectors": len(prefixes[snapshot]),
+            "live_vectors": live_counts.get(snapshot, len(prefixes[snapshot]) if not packed else None),
             "mean_recall": sum(item["score"] for item in items) / len(items) if items else 0.0,
         })
 
@@ -1055,11 +1119,11 @@ def _evaluate(run_dir):
     return result
 
 
-def evaluate(run_dir, *, write_report=True):
+def evaluate(run_dir, *, write_report=True, packed=False, generate_answers=False):
     run_dir = Path(run_dir).resolve()
     report = artifact_path(run_dir, "evaluation.json") if write_report else None
     try:
-        result = _evaluate(run_dir)
+        result = _evaluate(run_dir, packed=packed, generate_answers=generate_answers)
         if report is not None:
             report.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n",
                               encoding="utf-8", newline="\n")
@@ -1074,9 +1138,12 @@ def evaluate(run_dir, *, write_report=True):
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Validate a dynamic run and score recall.")
     parser.add_argument("--run", required=True, type=Path, help="run directory to check")
+    parser.add_argument("--packed", action="store_true", help="scan a sorted raw base in bounded blocks")
+    parser.add_argument("--generate-answers", action="store_true",
+                        help="write independent answers for completed queries into a new file")
     args = parser.parse_args(argv)
     try:
-        result = evaluate(args.run.resolve())
+        result = evaluate(args.run.resolve(), packed=args.packed, generate_answers=args.generate_answers)
     except (ContractError, OSError, ValueError, KeyError, TypeError) as error:
         print(f"Stage-three B evaluation failed: {error}", file=sys.stderr)
         return 1

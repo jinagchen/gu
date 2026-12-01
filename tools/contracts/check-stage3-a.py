@@ -436,16 +436,20 @@ def check_examples():
     require(len(queries) == len(answers), "Static answer count")
     for query, answer in zip(queries, answers):
         request(query, "query")
-        shape(answer, ("schema_version", "protocol_version", "purpose", "operation_id",
-                       "query_id", "snapshot_sequence", "live_vectors", "metric", "top10_ids"))
+        shape(answer, ("schema_version", "protocol_version", "purpose", "run_id",
+                       "operation_id", "query_id", "snapshot_sequence", "k",
+                       "live_vectors", "metric", "method", "top_k_ids"))
         require(type(answer["schema_version"]) is int and answer["schema_version"] == 1 and
                 answer["protocol_version"] == "EVAL-1.1" and
                 answer["purpose"] == "contract_example" and
-                answer["metric"] == "squared_l2", "Static answer version")
+                answer["metric"] == "squared_l2" and
+                answer["method"] == "exact_scan_float64", "Static answer version and method")
         u64(answer["live_vectors"])
         require(all(query[key] == answer[key] for key in
-                    ("operation_id", "query_id", "snapshot_sequence")), "Static answer join")
-        require([neighbor["id"] for neighbor in query["neighbors"]] == answer["top10_ids"],
+                    ("run_id", "operation_id", "query_id", "snapshot_sequence")),
+                "Static answer join")
+        require(u32(answer["k"], positive=True) == query["k"], "Static answer K")
+        require([neighbor["id"] for neighbor in query["neighbors"]] == answer["top_k_ids"],
                 "Static contract answer IDs")
     for name in ("normal", "uncertain"):
         directory = ROOT / "evaluation/examples/stage3-a" / name
