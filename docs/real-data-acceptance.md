@@ -1,8 +1,77 @@
-# 前七阶段补验记录
+# 真实数据验收与复现
+
+11 月 29 日补验记录已有实测结果，11 月 30 日记录合并版本的正式验收进度。两个批次的提交、配置和判定分别记录。
+
+[11 月 30 日正式验收进度](#11-月-30-日正式验收进度) | [11 月 29 日真实数据补验](#11-月-29-日真实数据补验)
+
+## 11 月 30 日正式验收进度
+
+2026 年 11 月 30 日，使用已合并第 8 分支的 `main` 提交 `a378b1ff01a831b9a8ba191270f4000f1d1f8951`。按用户要求，本轮测试已停止，第八阶段正式验收待完成。合成矩阵、历史真实数据和本轮运行的提交与配置均已保留。[B 侧合成矩阵](stage8-b-completion.md) · [11 月 29 日真实数据补验](#11-月-29-日真实数据补验) · [验收矩阵](acceptance-matrix.md)
+
+| 验收组 | 当前证据 | 后续判定所需证据 |
+| --- | --- | --- |
+| SIFT1M 静态 | 历史 73 MiB 档完成 60 秒预热、300 秒测量和 3,000 条查询。Recall@10 为 0.97350。完整 10,000 条公开查询的精确距离排名已独立核对 | 合并版本的 48、97 MiB 静态窗口及正式重复 |
+| SIFT1M 动态 | 历史三档短时混合已独立计分并同限恢复。本轮 73 MiB 测量中止，原始日志已清理 | 73 MiB 三次正式重复逐次通过召回、预登记性能和同限恢复，再扩展两侧限额及读写配置 |
+| Agent 对话 | 锁定 OASST1 和 BGE 的 1、2、3 MiB 比例限额测试均未进入计时。48 MiB 诊断组独立 Recall@10 为 0.990625，同限恢复与续写成功 | 在原比例上限和约定真实数据下完成计时、独立计分与同限恢复 |
+| 消融和过载 | 11 月 29 日已完成全量 SIFT1M 短时对照，含读后端、CLOCK、预取、维护策略和投递速率 | 同条件重复、后台读配额对照、并发阶梯和稳态过载边界 |
+| 成员复现 | 本机已做离线重建和客户端演示。复现命令见下文 | 另一位成员在独立 Windows 环境完成代表性跑次并登记复核 |
+
+### SIFT1M 正式动态主组
+
+本轮从 `D:/recallflow-stage8-formal-20261130/` 运行，生成的原始工件已移至回收站。环境为 Windows 11 26200 x64、Core i7-14650HX、24 个逻辑处理器、16,944,848,896 B 物理内存、NTFS 数据卷。使用 LF 检出、Visual Studio 2022 x64 Release、MSVC 19.43、Windows SDK 10.0.22621.0、Boost 1.78、Python 3.12.10 和 NumPy 2.2.6。
+
+初始载荷为 1,000,000 条 128 维 float32 向量，共 512,000,000 B。沿用前一日核验的镜像压缩档，SHA-256 为 `92f1270c5e3a0cb46b89983e72b0511e4df065c31a9fa0276d8c9b1fca5bc81a`。实际限额由初始载荷的 15% 向下取整到 73 MiB（76,546,048 B）。8 个 worker，80:20，10 操作/秒，固定种子 20261128。读路径采用 IOCP、CLOCK、4 块预取和 64 个候选，固定每 96 条检查点，增量段阈值 4。首建使用 DiskANN 0.6.1 构图和 FORMAT-1 转换，独立 Job 计量。
+
+性能线沿用 11 月 29 日原登记文件。查询至少 7.6 QPS，读写 P99 分别至多 750 和 400 ms，逻辑写放大至多 128 倍，拒绝率至多 1%，采样待写请求至多 16，排空至多 2,000 ms，采样合并积压至多 71,680 B。完整动态轮次还需达到 Recall@10 ≥ 0.85，30 分钟内至少完成三次合并，且观察到确认写入与查询调用区间重叠。恢复 Job 使用相同的 73 MiB 限额，逐个核对成功写入的最新版本并验证下一序号。[预登记原件](evidence/stage8-formal/sift1m-15-thresholds.json)
+
+| 跑次 | 状态 | 证据 |
+| --- | --- | --- |
+| `sift1m-15-formal-1` | 首建失败 | DiskANN 在 3 GiB 首建 Job 中退出，退出码 `0xC0000005`。Job 报告的提交峰值为 3,302,236,160 B。在线进程未启动 |
+| `sift1m-15-formal-retry-1` | 按要求中止，验收未完成 | 使用 4 GiB 独立首建限额完成构图和转换，用时分别为 88.453 s 和 13.344 s。在线进程在 73 MiB 限额下运行约 350 秒后停止。本轮未计分，未进入恢复环节 |
+
+历史中断跑次 `sift1m-15-compaction-formal-1` 保留在 `D:/recallflow-acceptance-98c2ecb177/`。仅完整的 JSONL 前缀就包含 12,559 条成功查询和 3,137 条成功写入，队列尾延迟在第 18、19 分钟显著升高。缺少 C++ 最终计数、Job 结束记录和独立判定，归为未完成。
+
+### Agent 比例限额
+
+固定数据有 11,153 条初始向量，每条为 384 维 float32，合计 17,131,008 B。Job 启动器以 MiB 为单位，三档依次为 1、2、3 MiB。独立的裸启动探针从 3 MiB 档才成功，裸启动提交峰值为 2,695,168 B。3 MiB 档的实际负载报 `bad allocation`。基准还需要 4 MiB 固定工作区预算。原始工件为历史目录中的 `agent-launch-{1,2,3}.json`、`agent-{10,15,20}/online-job.json` 和 `online.log`。
+
+复核了固定 OASST1 压缩档与 `message-map.jsonl`。整份数据共有 10,364 棵树和 88,838 条消息，其中 41,305 条为英语。即使取每棵树英语消息最多的一条路径，并把查询、更新和所有过滤项都计入初始库，上限也只有 15,292 条。其 10% 理论上限约 2.24 MiB，仍低于裸启动提交峰值。修改该语料的切分无法解决 10% 档。48 MiB 诊断组的同限恢复核对了 24 个最新 ID，并续写到序号 25。残留问题的判定仍为比例限额失败。[原数据、模型版本及获取方式](third-party.md#评测数据与模型)
+
+### 交叉复现
+
+在 ASCII 路径检出上面的提交，配置 x64 Release 并按项目入口运行 CTest。正式运行时另备 DiskANN 0.6.1 的 `build_disk_index.exe`、已安装评测依赖的 Python、四份 SIFT1M 源文件和原始压缩档。将下列路径替换为本机路径，使用新的输出目录。三个重复在同一台机器依次运行，计时期间避免同机编译、构图和其他基准。
+
+```powershell
+$repo = 'D:/recallflow-stage8/source'
+$binaries = 'D:/recallflow-stage8/build/Release'
+$diskann = 'D:/diskann/x64/Release/build_disk_index.exe'
+$python = 'D:/recallflow-stage8/venv/Scripts/python.exe'
+$work = 'D:/recallflow-stage8/results'
+$registration = 'D:/recallflow-stage8/sift1m-15-thresholds.json'
+& $python "$repo/tools/benchmark/prepare-data.py" sift1m `
+  --source 'D:/datasets/sift' --archive 'D:/datasets/sift.tar.gz' --output "$work/data"
+if ($LASTEXITCODE -ne 0) { throw 'SIFT1M preparation failed' }
+
+foreach ($repeat in 1..3) {
+    $id = "sift1m-15-formal-retry-$repeat"
+    & $python "$repo/tools/benchmark/run-competition.py" `
+      --run "$work/$id" --run-id $id --dataset "$work/data" `
+      --binaries $binaries --diskann $diskann --percent 15 --workers 8 `
+      --read-percent 80 --rate 10 --duration-ms 1800000 --seed 20261128 `
+      --backend windows_iocp --prefetch 4 --candidates 64 --fixed-checkpoint `
+      --checkpoint-rows 96 --segment-budget 4 --build-mib 4096 --build-threads 6 `
+      --formal --registration $registration
+    if ($LASTEXITCODE -ne 0) { throw "Formal run failed: $id" }
+}
+```
+
+使用预登记文件原件填入 `$registration`。每轮保留运行配置、轨迹、Job、原始查询和写入记录、收据、资源采样、独立真值、`competition.json` 和进程退出码。已有答案时可从相同提交用 `python -m evaluation.check --run <目录> --packed` 复核。成员复验应交回提交号、环境、工件清单及判定，失败和中止的跑次一并保留。[开发环境与 CTest 命令](../README.md#开发环境) · [实施与验收方案](implementation-plan-2026-11-28.md#4-实验矩阵与判定)
+
+## 11 月 29 日真实数据补验
 
 2026 年 11 月 29 日，基线为 `166d3ceb1fb0e577f5eaabcb5ed5c61c2aeebe06`。原始工件位于本机 `D:/recallflow-acceptance-98c2ecb177/`。测试使用 Windows 11 26200 x64、Core i7-14650HX（16 核 / 24 线程）、约 16 GiB 内存、UMIS RPJYJ1T24RLS1QWY NVMe 及 NTFS。代码在独立的 LF 检出构建，运行和临时目录均为 ASCII。
 
-## 已通过的补验
+### 已通过的补验
 
 Release 和 Debug 分别通过 21 项 CTest，覆盖真实混合基准、WAL 进程强杀与续写、注入故障、维护发布和回收、HTTP 与 LangChain。版本过滤和合并修复后的全量日志为 `ctest-compaction-{Release,Debug}.log`。版本修复的初版在 Debug 的定速写入回归中掉速，日志为 `ctest-version-Debug-with-contended-disk.log` 和 `ctest-version-Debug-sequential.log`。最终实现跳过候选所属段的重复版本读取，两种构型均按原测试条件通过。维护回归还复核了旧段引用释放后回收、待删段计入磁盘槽位、跨多次发布的并发查询及写者进展。查询持有共享视图锁，发布端等待在途查询释放该锁。存储回归覆盖阻塞 IOCP 回调期间的读缓冲寿命。长查询对发布等待的影响与旧代次延迟回收时的资源峰值待测。
 
@@ -16,7 +85,7 @@ WAL 历史探针恢复 1,024 个文件、8,192 帧，检查首尾版本。三个
 
 `wal-history/job-{48,73,97}.json` 记录进程树提交内存，`recover-{48,73,97}.log` 记录版本读回。使用 `dynamic_engine_test.exe --prepare-recovery-study` 建索引，再以 `job_runner.exe <MiB> 60 <指标文件> dynamic_engine_test.exe --measure-recovery-study <索引>` 复跑。
 
-## SIFT1M
+### SIFT1M
 
 初始载荷为全量 1,000,000 条 128 维 float32 向量，共 512,000,000 B。使用镜像 `fzliu/sift1m` 的压缩档，SHA-256 为 `92f1270c5e3a0cb46b89983e72b0511e4df065c31a9fa0276d8c9b1fca5bc81a`，与镜像 LFS 对象一致。压缩档前 4 KiB 与官方 FTP 返回一致，FTP 全档未下载完成。解包文件、转换文件、选择清单和公开真值的哈希记录于 `sift1m-mirror/dataset.json`。
 
@@ -69,7 +138,7 @@ python tools/benchmark/run-competition.py --dataset "$acc/sift1m-mirror" `
 
 离线计分对满足精确整数范围的向量做分块距离计算。固定部分缓存 Top-K，实际快照逐个补回可能变化的 ID，保留 ID 并列规则。范围外的数据沿用浮点扫描。96 条 SIFT1M 校准查询的答案逐字节一致，见 `verify-fast-score.log` 和 `sift1m-fast-score-check/ground-truth.jsonl`。边界、并列和多个版本使用 `python -m unittest evaluation.test_packed_snapshot` 复核。
 
-## 读路径和过载
+### 读路径和过载
 
 固定的 65,536×128 合成夹具使用 48 MiB、8 个 worker、80:20、20 操作/秒、24 秒，各组均验证了 96 条已确认写入及同档恢复。
 
@@ -105,17 +174,17 @@ python tools/benchmark/run-competition.py --dataset "$acc/sift1m-mirror" `
 
 20 和 40 操作/秒的固定检查点组分别确认 160 和 320 条写入，同限重启后全部读回并继续写入。两组零失败和零拒绝，查询吞吐为 15.975 和 31.575 QPS，Recall@10 为 0.97625 和 0.97563，读写 P99 分别为 1,418.75 / 1,354.43 ms 和 774.99 / 662.12 ms。两组尾延迟均高于 10 操作/秒组登记的目标。120 操作/秒组完成 6 次合并，应处理的 4,800 个请求全部有终态，拒绝率 53.58%。窗口内成功查询为 41.425 QPS，读写 P99 为 3,149.16 / 3,028.42 ms，排空 3,064.51 ms，拒绝计零分后的 Recall@10 为 0.44891。该档按召回条件判失败。同限恢复核对了 462 个最新 ID 并续写到序号 463。
 
-## 创新贡献及对照证据
+### 创新贡献及对照证据
 
 | 相关机制 | 团队实现 | 已有对照 | 尚缺证据 |
 | --- | --- | --- | --- |
 | DiskANN 的磁盘图 | 导入构图结果，按 FORMAT-1 的行布局读取，维护时保留基段、合并增量。参见 `tools/benchmark/run-competition.py` 与 `src/engine/engine.cpp`。 | 全量 SIFT1M 的同步读加 CLOCK 构型在三档提交内存内完成混合校准。规模及构建代价见本页。 | 与上游在同召回和确认语义下的对比。 |
 | CLOCK 与 Windows IOCP | 缓存命中、同块在途共享、图邻居批读和有界预取共用资源预算。参见 `src/storage/optimized_block_reader.cpp`。 | 65,536 条夹具的四组读路径对照保留了读取字节、消费的预取和退化。 | 等召回且同维护进度的全量复测，测量需求等待。 |
-| WAL 与分段合并 | 确认序号绑定 WAL 持久化和查询快照，发布后回收旧段，满槽时先合并已落段的前缀。参见 `src/engine/engine.cpp`。 | 进程强杀和 WAL 回放验证确认前缀，历史维护试验对照关闭维护、仅刷盘、交付策略和低配额。 | 大规模下的确认吞吐、尾延迟及设备级写量。见[维护消融](stage7-b-completion.md#多轮合并负载与策略消融)。 |
+| WAL 与分段合并 | 确认序号绑定 WAL 持久化和查询快照，发布后回收旧段，满槽时先合并已落段的前缀。参见 `src/engine/engine.cpp`。 | 进程强杀和 WAL 回放验证确认前缀，历史维护试验对照关闭维护、仅刷盘、交付策略和低配额。 | 大规模下的确认吞吐、尾延迟及设备级写量。见[维护消融](stage7-maintenance.md#多轮合并负载与策略消融)。 |
 | 后台读配额与停顿刷盘 | 给前台需求读保留在途槽，后台整理单独限额。可切换停顿触发刷盘和固定阈值。 | 73 MiB 的 240 秒分批试验取得 14.07× 逻辑写放大，P99 高于原登记值。保留对应配置和失败记录。 | 同时控制负载、数据、时间和召回的重复对照。目前无法从不同长度的跑次归因性能差异。 |
 
-## Agent、交付及外部条件
+### Agent、交付及外部条件
 
 - Agent 使用锁定的 OASST1 和 BGE。会话切分得到初始 11,153、写入 1,401、查询 1,495 条。实际向量以 PyTorch 2.6.0+cpu、Transformers 4.55.4 和 NumPy 2.2.6 生成，见 `agent-vectors/dataset.json`，清单 SHA-256 为 `f21e14914bb847841926dc12362dd9395a6e525e9b0ba911d2876e2c96b3d22c`。原始载荷 17,131,008 B，三个比例向下取整为 1、2 和 3 MiB。真实负载的三个档均在计时前失败。1、2 MiB 档失败于 Windows 进程启动，3 MiB 档报 `bad allocation`。当前入口还需要 4 MiB 固定工作区预约。证据见 `agent-{10,15,20}/online-job.json` 和 `online.log`。
 - Agent 48 MiB 诊断档使用相同全量数据，12 秒 80:20 轨迹包含 3 秒热点窗口和集中写入。96 条查询及 24 条写入均成功，Recall@10 为 0.990625，60 条查询与写入重叠，两次合并。同限恢复核对 24 个最新 ID 并续写到序号 25。在线和恢复提交峰值为 21,479,424 B 和 4,845,568 B。该档使用 `--fixture-mib 48`，比例验收保持失败。证据见 `agent-diagnostic-48/competition.json`。
-- 本机离线包为 `offline-package-final/`，含 33 个固定 wheel，包清单 SHA-256 为 `ec5be46ad618190863d1aa211ecfc5af9a3584600d58da207bd4027a3ed1f73e`。`offline-check-final/` 的日志覆盖源码重建、全新 venv 通过 `pip --no-index` 安装、包内二进制和重建二进制分别通过 HTTP 与 LangChain 演示。独立 Windows 环境断网复验待执行。
+- 本次验证使用的离线包 `offline-package-final/` 含 33 个固定 wheel，已于 2026 年 12 月 1 日移至本机回收站。构建当时的包清单 SHA-256 为 `ec5be46ad618190863d1aa211ecfc5af9a3584600d58da207bd4027a3ed1f73e`。`offline-check-final/` 的日志覆盖源码重建、全新 venv 通过 `pip --no-index` 安装、包内二进制和重建二进制分别通过 HTTP 与 LangChain 演示。独立 Windows 环境断网复验待执行。

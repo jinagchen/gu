@@ -78,13 +78,13 @@
 
 ## 5 后续验收
 
-阶段二之后，小规模静态 Engine、同步对照、缓存与 IOCP 已验证，WAL 底层已交付。接下来验收 Engine 动态发布、进程恢复与多轮有界合并，再执行大工作集测试。官方平台、数据、依赖规则及内存口径继续按开放问题跟进；见[项目状态](project-status.md)。
+阶段二之后，小规模静态 Engine、同步对照、缓存与 IOCP 已验证，WAL 底层已交付。接下来验收 Engine 动态发布、进程恢复与多轮有界合并，再执行大工作集测试。官方平台、数据、依赖规则及内存口径继续按开放问题跟进；后续进展见 [README](../README.md#项目状态)。
 
 本阶段通过表示原生 Windows 的依赖、读路径和资源测量具备小规模工程可行性，不表示全部 R-001 至 R-022 已通过，也不产生性能提升结论。
 
 ## 6 本机环境与基础探针
 
-当前使用本机原生 Windows 编辑、构建和评测，不需要 WSL 或 liburing。此前曾计划在租用服务器运行；当时截图显示 Windows Server 2022、2 vCPU、4 GiB、40 GiB ESSD Entry，状态为已停止。未连接、修改或取消租用，不将截图视作实测。官方平台见[待确认事项](open-questions.md)。
+当前使用本机原生 Windows 编辑、构建和评测，不需要 WSL 或 liburing。此前曾计划在租用服务器运行；当时截图显示 Windows Server 2022、2 vCPU、4 GiB、40 GiB ESSD Entry，状态为已停止。未连接、修改或取消租用，不将截图视作实测。官方平台见[待确认事项](implementation-plan-2026-11-28.md#8-赛程评分与团队决策)。
 
 | 项目 | 已记录环境 |
 | --- | --- |
@@ -105,7 +105,7 @@ $ctestExe = Join-Path (Split-Path $cmakeExe) 'ctest.exe'
 & $ctestExe --test-dir build/windows -C Release -R '^windows_environment_probe$' -V
 ```
 
-最初的 1/1 验证记录如下。后续的卷上实验、计量限制及阶段二证据见本文件前文；2026 年 11 月 23 日的静态 Engine 和 WAL 复测见[项目状态](project-status.md#历史复核)。
+最初的 1/1 验证记录如下。后续的卷上实验、计量限制及阶段二证据见本文件前文；2026 年 11 月 23 日的静态 Engine 和 WAL 复测见[第四阶段静态复测](stage4-static.md#2026-年-11-月-23-日静态复测)。
 
 ```text
 file_flush=pass; logical_sector=512; alignment=4096

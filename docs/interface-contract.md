@@ -2,13 +2,13 @@
 
 契约版本 API-1.2，日期 2026 年 11 月 11 日，对应 DESIGN-1.1 [总体设计](architecture.md)。1.1 确定 Windows IOCP；1.2 补充第三阶段 A 的 BlockReader、文件回收、预算模式、读取调度、WAL 编码与基准交接。接口是项目内部源代码契约，不承诺跨编译器 ABI 稳定。
 
-截至 2026 年 11 月 28 日，`Engine` 已接通静态检索、动态写入、检查点及后台整理。`Open` 持有独占 `LOCK`，校验索引并恢复 WAL。已验范围及规模限制见[项目状态](project-status.md)。
+截至 2026 年 11 月 28 日，`Engine` 已接通静态检索、动态写入、检查点及后台整理。`Open` 持有独占 `LOCK`，校验索引并恢复 WAL。已验范围及规模限制见[验收矩阵](acceptance-matrix.md#5-逐项证据索引)。
 
 ## 1 类型和返回值
 
 命名空间为 `agent_io`，公开声明见 [engine.hpp](../include/agent_io/engine.hpp)。
 
-`VectorId`、`Sequence`、`Generation` 都是 uint64。JSON 和 JSONL 中这些值统一使用十进制字符串，避免其他语言解析大整数时丢精度；字节数、累计计数、数据条数和时间也采用十进制字符串。有界配置整数（维度、K、并发及队列条数等）使用 JSON 整数，逐字段规则见 [基准输出契约](benchmark-output-contract.md)。
+`VectorId`、`Sequence`、`Generation` 都是 uint64。JSON 和 JSONL 中这些值统一使用十进制字符串，避免其他语言解析大整数时丢精度；字节数、累计计数、数据条数和时间也采用十进制字符串。有界配置整数（维度、K、并发及队列条数等）使用 JSON 整数，逐字段规则见 [基准输出契约](evaluation-protocol.md#8-c-基准输出字段)。
 
 `Result<T>` 是 `std::variant<T, Error>`。成功持有 T，失败持有 Error；不返回空指针伪装成功。Error 保留项目错误码、文字、可选系统错误和写入是否可能生效。项目正常错误不以异常作为公开协议，边界捕获分配及第三方异常并转成错误；无法继续提供一致状态时停止写入或返回失败。
 
@@ -42,7 +42,7 @@ write_effect 默认 none。只有写入可能进入 WAL 后的不可确定错误
 | QuiesceReads(deadline) | Result<Success> | 等待块读器的调用及挂起读取归零，使用 `steady_clock` 的绝对截止时间 |
 | Close() | Result<Success> | 停新请求、排空、报告错误；重复成功关闭幂等 |
 
-索引首次创建由 `vector_build` 负责，输入参数、独立 Job 限额与 staging 发布规则见 [B 侧契约](stage3-b-contract.md)及 [build-run.json](../configs/examples/build-run.json)；拒绝矩阵见[第四阶段 B 交付](stage4-b-completion.md)。`Insert` 和 `Upsert` 确认前同步 WAL 并发布，`Checkpoint` 将已确认前缀落段并发布清单。没有删除、事务组和历史 Search API。
+索引首次创建由 `vector_build` 负责，输入参数、独立 Job 限额与 staging 发布规则见 [B 侧契约](stage3-freeze.md#b-侧索引与动态评测契约)及 [build-run.json](../configs/examples/build-run.json)；拒绝矩阵见[第四阶段 B 交付](stage4-static.md#b-侧静态检索与独立评测)。`Insert` 和 `Upsert` 确认前同步 WAL 并发布，`Checkpoint` 将已确认前缀落段并发布清单。没有删除、事务组和历史 Search API。
 
 Get 返回的 `version` 是该向量最后修改序号，`snapshot_sequence` 是操作读取的整体快照，两者不必相同。Search 的每个版本不得大于 S，且不得存在同一 ID 的更高可见版本。
 
@@ -52,7 +52,7 @@ Get 返回的 `version` 是该向量最后修改序号，`snapshot_sequence` 是
 
 MemoryBudget 各分区均以字节指定，总和必须等于 total_bytes。`total_bytes=0` 或缺必需分区不能通过 Open。`cache_bytes` 包含数据块、对齐余量、缓冲和 CLOCK 项的预约。实际数据驻留见 `cache_resident_bytes`。
 
-API-1.2 新增 rebuild_memory（缺省 null）、ResourceLimits、ReadScheduling、WalOptions。查询和重建模式声明相同总限额。`rebuild_memory` 启用后台任务，缺省时仍可在查询预算内手动调用 `Checkpoint`。应在正式规模复核模式切换与新旧代次并存的峰值。预算定义见 [A 侧契约第 3 节](stage3-a-contract.md)。
+API-1.2 新增 rebuild_memory（缺省 null）、ResourceLimits、ReadScheduling、WalOptions。查询和重建模式声明相同总限额。`rebuild_memory` 启用后台任务，缺省时仍可在查询预算内手动调用 `Checkpoint`。应在正式规模复核模式切换与新旧代次并存的峰值。预算定义见 [A 侧契约第 3 节](stage3-freeze.md#a-侧存储与基准契约)。
 
 `block_bytes=4096` 是配置初值，不是平台对齐保证。direct_reads 在 Windows 映射为 FILE_FLAG_NO_BUFFERING；后端探测逻辑/物理扇区并检查地址、偏移和长度。无法满足时返回 unsupported 或 invalid_argument，调用方显式改配置后才允许 buffered 路线。io_backend 可取 synchronous 或 windows_iocp。
 
@@ -103,7 +103,7 @@ ReadRequest 持有 FileLease 和 BufferLease，校验 `block.file_id == file.Id(
 | WalWriter::Sync | 同步所有此前追加的数据并返回状态；组提交由上层控制 |
 | WalWriter::Rotate / Close | 组边界同步后轮换、关闭；错误后禁止通过轮换绕过恢复 |
 
-`BlockReader::ReadBatch` 返回按输入排序的只读块租约，`TryPrefetch` 非阻塞准入。文件引用与存储资源按 [A 侧契约](stage3-a-contract.md)管理。真实动态混合基准已覆盖写入发布、快照读取及检查点和合并。查询按捕获时的 `live_count` 确定成功所需条数，候选不足返回 `search_incomplete`。
+`BlockReader::ReadBatch` 返回按输入排序的只读块租约，`TryPrefetch` 非阻塞准入。文件引用与存储资源按 [A 侧契约](stage3-freeze.md#a-侧存储与基准契约)管理。真实动态混合基准已覆盖写入发布、快照读取及检查点和合并。查询按捕获时的 `live_count` 确定成功所需条数，候选不足返回 `search_incomplete`。
 
 `EngineStats` 报告后台读提交数及在途峰值、维护失败次数和最近错误、按最小额度跳过合并数、成功预约的维护工作区峰值及待删除段数。工作区峰值按保守估算计入 governor 的 workspace 区，实际进程峰值和代次共存成本另行测量。暂存前还会检查目标卷可用空间和配置的剩余空间下限。
 
@@ -117,8 +117,8 @@ BufferLease 的可写入口只供后端或填充者使用，缓存发布后只�
 
 ## 6 契约演进
 
-2026 年 11 月 17 日冻结组合：API-1.2 / STORAGE-A-1.1 / INDEX-B-1.2 / FORMAT-1 / EVAL-1.1，对应 DESIGN-1.1。11 月 21 日落地清单和段格式、首建发布、静态 Engine 及读优化；11 月 23 日另行交付 [WAL 编解码与 writer](stage6-a-wal.md)。本次状态同步不改变版本或字段语义。
+2026 年 11 月 17 日冻结组合：API-1.2 / STORAGE-A-1.1 / INDEX-B-1.2 / FORMAT-1 / EVAL-1.1，对应 DESIGN-1.1。11 月 21 日落地清单和段格式、首建发布、静态 Engine 及读优化；11 月 23 日另行交付 [WAL 编解码与 writer](stage6-write-recovery.md#a-侧-wal-底层)。本次状态同步不改变版本或字段语义。
 
 公开类型或语义改变时修改 API 版本并更新头文件、文档、基准与调用示例。单纯新增计数不改变已存在字段含义。阶段二若证实依赖无法走该读接口，先记录决策并修改契约，不在实现中绕过后仍声称符合设计。
 
-Windows 接口语义依据及持久化限制见 [Windows 平台约定](windows-platform.md)。平台类型保留在实现中，不将 windows.h 暴露到核心公开头文件；系统错误保存 GetLastError 的相应结果。
+Windows 接口语义依据及持久化限制见 [Windows 平台约定](architecture.md#13-windows-平台约定)。平台类型保留在实现中，不将 windows.h 暴露到核心公开头文件；系统错误保存 GetLastError 的相应结果。
