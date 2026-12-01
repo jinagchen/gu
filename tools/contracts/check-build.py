@@ -71,26 +71,6 @@ def dump(path, value):
                     encoding="utf-8", newline="\n")
 
 
-def is_ascii_path(path):
-    """FORMAT-1 refuses non-ASCII dataset paths, so a workspace has to be ASCII."""
-    try:
-        str(path).encode("ascii")
-    except UnicodeEncodeError:
-        return False
-    return True
-
-
-def temporary_workspace():
-    """Return an ASCII scratch directory even when TEMP itself is not ASCII."""
-    candidate = Path(tempfile.mkdtemp(prefix="build-contract-")).resolve()
-    if is_ascii_path(candidate):
-        return candidate
-    shutil.rmtree(candidate, ignore_errors=True)
-    root = Path(os.environ.get("SystemDrive", "C:") + os.sep) / "agent-io-build-contract"
-    root.mkdir(parents=True, exist_ok=True)
-    return Path(tempfile.mkdtemp(prefix="run-", dir=root)).resolve()
-
-
 def write_vectors(path, count, dimension, seed):
     """Deterministic float32 matrix plus its uint64 id column."""
     generator = random.Random(seed)
@@ -306,18 +286,7 @@ def main(argv=None):
             shutil.rmtree(evidence_dir)
         evidence_dir.mkdir(parents=True, exist_ok=True)
 
-    # ctest asks for the evidence directory next to the build tree, so the path
-    # inherits whatever the checkout is called. The producer rejects non-ASCII
-    # dataset paths by design, which would make this suite pass or fail on the
-    # name of the parent folder rather than on the contract. Run the cases in an
-    # ASCII workspace and copy the report back instead.
-    if evidence_dir is not None and is_ascii_path(evidence_dir):
-        workspace = evidence_dir
-    else:
-        workspace = temporary_workspace()
-        if evidence_dir is not None:
-            print(f"note: {evidence_dir} is not an ASCII path, so the cases run in "
-                  f"{workspace} and the report is copied back", file=sys.stderr)
+    workspace = evidence_dir or Path(tempfile.mkdtemp(prefix="build-contract-")).resolve()
     dataset = workspace / "dataset"
     dataset.mkdir(exist_ok=True)
     vectors = dataset / "base.f32"
@@ -524,9 +493,6 @@ def main(argv=None):
         ],
     }
     dump(workspace / "build-contract.json", evidence)
-    if evidence_dir is not None and evidence_dir != workspace:
-        shutil.copyfile(workspace / "build-contract.json",
-                        evidence_dir / "build-contract.json")
     print(json.dumps({"cases_passed": len(cases), "workspace": str(workspace)},
                      ensure_ascii=False, indent=2))
     return 0

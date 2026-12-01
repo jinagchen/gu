@@ -82,6 +82,11 @@ std::filesystem::path Path(const Value& value, std::string_view name) {
                                                text.size()));
 }
 
+std::string Utf8(const std::filesystem::path& path) {
+    const auto text = path.u8string();
+    return {reinterpret_cast<const char*>(text.data()), text.size()};
+}
+
 struct BuildConfig {
     std::string purpose;
     std::string build_id;
@@ -94,6 +99,7 @@ struct BuildConfig {
     std::uint32_t max_degree = 0;
     std::uint32_t build_beam = 0;
     std::string native_parameters;
+    std::string dependency;
     std::string native_version;
     std::uint64_t memory_limit_bytes = 0;
     std::uint64_t min_free_disk_bytes = 0;
@@ -108,13 +114,13 @@ struct BuildConfig {
 std::string ReadFile(const std::filesystem::path& path) {
     std::error_code error;
     const auto size = std::filesystem::file_size(path, error);
-    if (error) Fail("Cannot stat configuration: " + path.string());
+    if (error) Fail("Cannot stat configuration: " + Utf8(path));
     if (size == 0 || size > (1u << 20)) Fail("Configuration must be between 1 byte and 1 MiB");
     std::ifstream input(path, std::ios::binary);
-    if (!input) Fail("Cannot open configuration: " + path.string());
+    if (!input) Fail("Cannot open configuration: " + Utf8(path));
     std::string text(static_cast<std::size_t>(size), '\0');
     input.read(text.data(), static_cast<std::streamsize>(size));
-    if (!input) Fail("Cannot read configuration: " + path.string());
+    if (!input) Fail("Cannot read configuration: " + Utf8(path));
     return text;
 }
 
@@ -168,6 +174,7 @@ BuildConfig Parse(const std::string_view text, const std::filesystem::path& base
     RequireKeys(native, {"dependency", "version", "native_version", "max_degree", "build_beam",
                          "pq_bytes", "parameters"}, "native");
     const auto dependency = Text(*native.Find("dependency"), "native.dependency", 64);
+    config.dependency = dependency;
     const auto dependency_version = Text(*native.Find("version"), "native.version", 64);
     config.native_version = Text(*native.Find("native_version"), "native.native_version", 64);
     // Both fields name the same base library. Allowing them to disagree would
@@ -235,7 +242,7 @@ std::uint64_t JobCommitLimit() {
 }
 
 void WriteReport(const std::filesystem::path& path, const BuildConfig& config,
-                 const BuildOutcome& outcome, const std::string& adapter_name) {
+                 const BuildOutcome& outcome, const FirstBuildRequest& request) {
     Value report = Value::Object();
     report.Insert("build_id", Value::String(config.build_id));
     report.Insert("purpose", Value::String(config.purpose));
@@ -248,9 +255,11 @@ void WriteReport(const std::filesystem::path& path, const BuildConfig& config,
     report.Insert("graph_sha256", Value::String(FormatDigest(outcome.artifacts.content_sha256)));
     report.Insert("versions_sha256",
                   Value::String(FormatDigest(outcome.artifacts.version_directory_sha256)));
-    report.Insert("segment_file", Value::String(outcome.artifacts.segment_file.string()));
-    report.Insert("manifest_file", Value::String(outcome.artifacts.manifest_file.string()));
-    report.Insert("adapter", Value::String(adapter_name));
+    report.Insert("segment_file", Value::String(Utf8(outcome.artifacts.segment_file)));
+    report.Insert("manifest_file", Value::String(Utf8(outcome.artifacts.manifest_file)));
+    report.Insert("adapter", Value::String(request.adapter_name));
+    if (!request.diskann_graph_path.empty())
+        report.Insert("source_diskann_sha256", Value::String(request.diskann_graph_sha256));
     const auto text = index_json::Write(report);
     std::ofstream output(path, std::ios::binary | std::ios::trunc);
     output << text << '\n';
@@ -258,7 +267,8 @@ void WriteReport(const std::filesystem::path& path, const BuildConfig& config,
 }
 
 int Run(int argc, wchar_t** argv) {
-    std::filesystem::path config_path, report_path;
+    std::filesystem::path config_path, report_path, external_graph;
+    std::wstring external_hash;
     bool config_seen = false, report_seen = false;
     for (int index = 1; index < argc; ++index) {
         const std::wstring name(argv[index]);
@@ -272,6 +282,10 @@ int Run(int argc, wchar_t** argv) {
             if (report_seen) Fail("Repeated --report");
             report_seen = true;
             report_path = value;
+        } else if (name == L"--diskann-graph" && external_graph.empty()) {
+            external_graph = value;
+        } else if (name == L"--diskann-sha256" && external_hash.empty()) {
+            external_hash = value;
         } else {
             Fail("Unknown command-line option");
         }
@@ -279,6 +293,13 @@ int Run(int argc, wchar_t** argv) {
     if (!config_seen) Fail("Usage: vector_build --config build.json [--report report.json]");
     config_path = std::filesystem::absolute(config_path).lexically_normal();
     const auto config = Parse(ReadFile(config_path), config_path.parent_path());
+    if (external_graph.empty() != external_hash.empty())
+        Fail("--diskann-graph and --diskann-sha256 must be supplied together");
+    if (!external_graph.empty() &&
+        (config.dependency != "diskann" || config.native_version != "0.6.1+4c31367" ||
+         external_hash.size() != 64 ||
+         external_hash.find_first_not_of(L"0123456789abcdef") != std::wstring::npos))
+        Fail("DiskANN import requires 0.6.1+4c31367 and a lowercase SHA-256");
 
     const auto job_limit = JobCommitLimit();
     if (job_limit != 0 && job_limit < config.memory_limit_bytes)
@@ -287,6 +308,9 @@ int Run(int argc, wchar_t** argv) {
     FirstBuildRequest request;
     request.vectors_path = config.vectors;
     request.ids_path = config.ids;
+    request.diskann_graph_path = external_graph;
+    for (const wchar_t digit : external_hash)
+        request.diskann_graph_sha256.push_back(static_cast<char>(digit));
     request.vectors_sha256 = config.vectors_sha256;
     request.ids_sha256 = config.ids_sha256;
     request.dimension = config.dimension;
@@ -319,10 +343,10 @@ int Run(int argc, wchar_t** argv) {
                      static_cast<unsigned long long>(built.peak_commit_bytes),
                      static_cast<unsigned long long>(config.max_peak_commit_bytes),
                      built.published ? "true" : "false");
-        if (report_seen) WriteReport(report_path, config, built, request.adapter_name);
+        if (report_seen) WriteReport(report_path, config, built, request);
         return 4;
     }
-    if (report_seen) WriteReport(report_path, config, built, request.adapter_name);
+    if (report_seen) WriteReport(report_path, config, built, request);
     std::printf("published=%s nodes=%llu bytes=%llu peak_commit=%llu adapter=%s\n",
                 built.published ? "true" : "false",
                 static_cast<unsigned long long>(built.artifacts.node_count),
@@ -337,6 +361,7 @@ int Run(int argc, wchar_t** argv) {
 int wmain(int argc, wchar_t** argv) {
     if (argc == 2 && std::wstring(argv[1]) == L"--help") {
         std::puts("vector_build --config build.json [--report report.json]\n"
+                  "             [--diskann-graph file --diskann-sha256 digest]\n"
                   "Builds the project-native graph segment and publishes CURRENT.");
         return 0;
     }
