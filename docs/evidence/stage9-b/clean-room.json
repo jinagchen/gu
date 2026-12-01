@@ -1,0 +1,89 @@
+{
+  "schema_version": 1,
+  "version": "1.0.0-rc1",
+  "date": "2026-12-01",
+  "purpose": "clean-room verification of the frozen release set",
+  "environment": {
+    "os": "Windows 11 26300 x64",
+    "compiler": "MSVC 14.44.35207",
+    "sdk": "10.0.26100.0",
+    "cmake": "4.4.4",
+    "generator": "Ninja 1.12.1",
+    "build_type": "Release",
+    "python": "3.13.12",
+    "numpy": "2.5.5",
+    "boost": "1.78.0 (headers only)"
+  },
+  "clean_room": {
+    "source": "release-manifest.py --stage into a new directory",
+    "contains_git": false,
+    "contains_build_output": false,
+    "configure_seconds": 4.2,
+    "generate_seconds": 1.1,
+    "build_targets": 59,
+    "build_seconds": 61,
+    "warnings_as_errors": true,
+    "ctest": {
+      "registered": 19,
+      "passed": 19,
+      "failed": 0,
+      "seconds": [183.6, 191.98, 195.59],
+      "note": "AGENT_IO_TEST_PYTHON set, so the Python contract and benchmark cases are registered; without it 9 native tests are registered"
+    }
+  },
+  "end_to_end": {
+    "command": "tools/evaluation/stage8-run.py --profile uniform --write-fraction 0.2 --workers 4 --rate 150 --warmup-ms 2000 --duration-ms 6000 --memory-mib 256 --vectors 4096 --dimension 128 --checkpoint-vectors 48",
+    "verdict": "pass",
+    "recall_at_10": 0.9987,
+    "queries_completed": "720/720",
+    "writes_confirmed": "90 insert + 90 upsert",
+    "merge_bytes_written": 17113890,
+    "checkpoint_bytes_written": 411180,
+    "p50_ms": [4.2, 8.4],
+    "p95_ms": [67.1, 134.2],
+    "p99_ms": [134.2, 268.4],
+    "read_requests": 876,
+    "read_bytes": 3588096,
+    "baseline_2026_11_29": {
+      "recall_at_10": 0.9986,
+      "merge_bytes_written": 17113890,
+      "note": "same fixture, seed and window; merge bytes are byte-identical"
+    }
+  },
+  "recovery": [
+    {"writes": 50, "ack_p50_ms": 1.204, "ack_p99_ms": 20.806, "reopen_ms": 61.2, "wal_bytes": 6800},
+    {"writes": 200, "ack_p50_ms": 1.198, "ack_p99_ms": 2.393, "reopen_ms": 60.5, "wal_bytes": 27200}
+  ],
+  "mixed_case": {
+    "configuration": "cache disabled, 256 vectors, 65 ops/s, 8 seconds, 8 workers",
+    "ratio_95_5": {"recall_at_10": 0.496, "answered_only": 0.968, "rejected": 241},
+    "ratio_80_20": {"recall_at_10": 0.512, "answered_only": 0.977, "rejected": 198},
+    "controls": [
+      {"cache_policy": "clock", "recall_at_10_80_20": 0.993, "note": "same arrival rate, engine cache on"},
+      {"cache_policy": "disabled", "ops_per_second": 20, "recall_at_10_80_20": 0.969}
+    ]
+  },
+  "sustained_write_rate": {
+    "declared_per_second": 200,
+    "attempted_per_600": [499, 554],
+    "control_without_reader": "600/600",
+    "threshold": "four fifths of the declared cadence"
+  },
+  "package_smoke": {
+    "package": "build/release-package/rc1",
+    "package_files": 231,
+    "package_identity": "the package carries its own package-manifest.json; a digest of the package cannot be recorded in a file inside it, so integrity is checked with pack-release.py --verify",
+    "command": "cd build/release-package/rc1 && python tools/agent/check-http.py --binary bin/vector_service.exe --build bin/vector_build.exe --output-parent ../smoke-rc1",
+    "exit_code": 0,
+    "vectors": 48,
+    "queries": 12,
+    "trace_sha256": "d5d24b6725b947ba3c3511c11524eeb1fe9fc176882bfbc3b26a22d084015a5f",
+    "base_sha256": "fe8bdff7cd59bb0e1d40a6be7e2ff55619ed8d3c6dc9418eb1176dd58956676f",
+    "timings_ns_runs": [
+      {"client_pair": 28884000, "engine_search": 684900, "package": "recallflow-1.0.0-rc1"},
+      {"client_pair": 31036600, "engine_search": 821800, "package": "rc1"},
+      {"client_pair": 36321400, "engine_search": 848600, "package": "rc1 (rebuilt)"}
+    ],
+    "note": "run inside the final package with no Python packages installed; Boost is build-time only. trace/base digests equal the earlier run in recallflow-1.0.0-rc1/smoke-http2, so the evidence is reproducible byte for byte; timing is a sample, not a bound"
+  }
+}
