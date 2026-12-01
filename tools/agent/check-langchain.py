@@ -5,8 +5,8 @@ import importlib.metadata
 import json
 import subprocess
 import sys
-import tempfile
 from pathlib import Path
+from uuid import uuid4
 
 from langchain_adapter import create_tools
 
@@ -18,10 +18,8 @@ def main():
     parser.add_argument("--output-parent", type=Path, required=True)
     args = parser.parse_args()
     parent = args.output_parent.resolve()
-    if not str(parent).isascii():
-        parser.error("use an ASCII output path for the builder")
-    parent.mkdir(parents=True, exist_ok=True)
-    run = Path(tempfile.mkdtemp(prefix="langchain-", dir=parent))
+    run = parent / f"langchain-{uuid4().hex}"
+    run.mkdir(parents=True)
     fixture = run / "fixture"
     subprocess.run(
         [sys.executable, "-m", "evaluation.static_fixture", "--output", str(fixture),
