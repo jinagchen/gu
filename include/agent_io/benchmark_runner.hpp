@@ -106,6 +106,8 @@ struct BenchmarkReport {
     std::uint64_t query_log_bytes = 0;
     std::uint64_t write_log_bytes = 0;
     std::uint64_t sample_log_bytes = 0;
+    std::uint64_t sampled_peak_pending_writes = 0;
+    std::uint64_t sampled_peak_merge_backlog_bytes = 0;
     bool run_incomplete = false;
     bool requires_review = false;
     int exit_code = 0;

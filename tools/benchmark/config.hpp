@@ -42,6 +42,7 @@ struct Config {
 
 std::string Utf8(const std::filesystem::path& path);
 Config ReadConfig(const std::filesystem::path& path);
+std::uint64_t FixedTraceWorkspaceBytes(const Config& config);
 std::vector<BenchmarkEvent> ReadTrace(const Config& config);
 boost::json::object Counters(const BenchmarkOptions& options, const BenchmarkReport& report);
 boost::json::object Summary(const BenchmarkOptions& options, const BenchmarkReport& report);

@@ -226,7 +226,8 @@ Config ReadConfig(const std::filesystem::path& path) {
         "cache_policy", "block_bytes", "memory", "rebuild_memory", "resources",
         "read_scheduling", "wal", "max_queries", "max_pending_writes", "max_inflight_reads",
         "max_prefetch_reads", "max_delta_segments", "group_commit_window_ms"},
-        {"checkpoint_trigger_vectors", "merge_min_bytes"});
+        {"preserve_base_on_merge", "checkpoint_trigger_vectors", "maintenance_settle_flush",
+         "merge_min_bytes"});
     Text(engine.at("directory"));
     const auto backend = Text(engine.at("io_backend"));
     Require(backend == "synchronous" || backend == "windows_iocp", "Invalid I/O backend");
@@ -340,12 +341,17 @@ Config ReadConfig(const std::filesystem::path& path) {
         target.max_inflight_reads = inflight;
         target.max_prefetch_reads = prefetch;
         target.max_delta_segments = U32(engine.at("max_delta_segments"), true);
-        // Exposed so a measurement can force maintenance to run instead of
-        // hoping the default threshold is crossed inside the window.
-        if (const auto* trigger = engine.if_contains("checkpoint_trigger_vectors"))
-            target.checkpoint_trigger_vectors = U32(*trigger);
-        if (const auto* minimum = engine.if_contains("merge_min_bytes"))
-            target.merge_min_bytes = U64(*minimum);
+        for (const auto key : {"preserve_base_on_merge", "maintenance_settle_flush"})
+            if (const auto* value = engine.if_contains(key))
+                if (!value->is_bool()) throw ConfigError(std::string(key) + " must be boolean");
+        if (const auto* value = engine.if_contains("preserve_base_on_merge"))
+            target.preserve_base_on_merge = value->as_bool();
+        if (const auto* value = engine.if_contains("maintenance_settle_flush"))
+            target.maintenance_settle_flush = value->as_bool();
+        if (const auto* value = engine.if_contains("checkpoint_trigger_vectors"))
+            target.checkpoint_trigger_vectors = U32(*value, true);
+        if (const auto* value = engine.if_contains("merge_min_bytes"))
+            target.merge_min_bytes = U64(*value);
         target.group_commit_window = std::chrono::milliseconds(
             static_cast<std::int64_t>(U64(engine.at("group_commit_window_ms"))));
     }
@@ -416,6 +422,19 @@ Config ReadConfig(const std::filesystem::path& path) {
     return config;
 }
 
+std::uint64_t FixedTraceWorkspaceBytes(const Config& config) {
+    const auto& spec = config.effective.at("trace").as_object();
+    const auto writes = U64(spec.at("operations"), true);
+    const auto queries = U64(spec.at("queries"), true);
+    Require(queries <= UINT32_MAX && writes <= UINT32_MAX - queries,
+            "Trace length exceeds its supported range");
+    // Charge the event and the temporary uniqueness set, each with a copy
+    // of an operation ID of up to 128 bytes. JSON is parsed one row at a time.
+    constexpr std::uint64_t bytes_per_event = 512;
+    static_assert(sizeof(BenchmarkEvent) + 2 * (129 + sizeof(std::string)) <= bytes_per_event);
+    return (writes + queries) * bytes_per_event;
+}
+
 std::vector<BenchmarkEvent> ReadTrace(const Config& config) {
     std::ifstream input(config.trace, std::ios::binary);
     Require(static_cast<bool>(input), "Cannot open the fixed trace");
@@ -423,12 +442,8 @@ std::vector<BenchmarkEvent> ReadTrace(const Config& config) {
     std::set<std::string> ids;
     std::array<std::uint64_t, 3> counts{};
     const auto& spec = config.effective.at("trace").as_object();
-    const auto writes = U64(spec.at("operations"), true);
     const auto queries = U64(spec.at("queries"), true);
-    Require(queries <= UINT32_MAX && writes <= UINT32_MAX - queries,
-            "Trace length exceeds its supported range");
-    const auto total = writes + queries;
-    Require(total <= config.memory.workspace_bytes / 512, "Trace exceeds workspace budget");
+    const auto total = U64(spec.at("operations"), true) + queries;
     events.reserve(static_cast<std::size_t>(total));
     char line[4097];
     while (input.getline(line, sizeof(line))) {
@@ -567,6 +582,10 @@ boost::json::object Summary(const BenchmarkOptions& options, const BenchmarkRepo
         {"end_to_end", Latency(report.timeout_end_to_end)},
         {"queue", Latency(report.timeout_queue)}, {"service", Latency(report.timeout_service)}};
     output["query_log_bytes"] = std::to_string(report.query_log_bytes);
+    output["compactions_completed"] = std::to_string(report.counter_delta.compactions_completed);
+    output["sampled_peak_pending_writes"] = std::to_string(report.sampled_peak_pending_writes);
+    output["sampled_peak_merge_backlog_bytes"] =
+        std::to_string(report.sampled_peak_merge_backlog_bytes);
     output["sample_log_bytes"] = std::to_string(report.sample_log_bytes);
     output["cleanup_ns"] = std::to_string(report.cleanup_ns);
     output["warmup_elapsed_ns"] = std::to_string(report.warmup_elapsed_ns);
