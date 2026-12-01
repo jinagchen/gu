@@ -1,6 +1,6 @@
 # 第三方依赖与许可证记录
 
-建立日期：2026 年 11 月 10 日；2026 年 11 月 23 日同步实际运行依赖边界。准确版本见 [依赖锁定](../configs/dependencies.lock.json) 和 [Python 锁定](../evaluation/requirements.lock.txt)。本表不替代正式分发审查或官方依赖准入要求 Q-09。
+建立日期：2026 年 11 月 10 日；2026 年 11 月 23 日同步实际运行依赖边界。准确版本见 [依赖锁定](../configs/dependencies.lock.json) 和 [Python 锁定](../evaluation/requirements.lock.txt)。发布前按 Q-09 逐项核对分发许可和离线复现包。
 
 ## 项目许可与第三方材料
 
@@ -29,8 +29,16 @@ Python 其余包已全部固定版本；原始 wheel 和安装包中的许可证
 1. 删除 `use_medoids_data_as_centroids` 中的重复 scratch 借用，避免单线程加载死锁。
 2. 将 `SSDQueryScratch` 对单个 `new PQScratch` 的释放改为 `delete`。
 
-上述补丁没有修改上游图构建、邻居选择和搜索算法。当前 `vector_build` 和静态 Engine 实际使用项目自有 FORMAT-1 图及存储后端，不链接 DiskANN、MKL 或 OpenMP；固定上游及其运行库用于可选的 `diskann_probe` 和阶段二验证。`vector_bench` 单独复用 Boost 1.78 的 Boost.JSON 头文件；Python 依赖在离线评测中使用。WAL、CLOCK 与 IOCP 实现不新增第三方包。[当前实现与复现](project-status.md)
+上述补丁没有修改上游图构建、邻居选择和搜索算法。比赛驱动用固定的 DiskANN 0.6.1 `build_disk_index` 构建浮点图。团队实现负责格式转换、ID 映射、Engine 检索、内存计量和增量维护。`vector_build` 和 Engine 使用项目自有 FORMAT-1 及存储后端，无需链接 DiskANN、MKL 或 OpenMP。`vector_bench` 使用 Boost.JSON，`vector_service` 使用 Boost.JSON、Asio 和 Beast。
 
-首次运行脚本需要从 GitHub、NuGet 和 Python 包源下载。离线使用时，预先保留已锁定的源码及子模块、`build/diskann/packages`、NuGet 工具和 Python wheel 缓存，按锁定版本安装；仅保留可执行文件不足以重建。阶段二验证了联网构建流程，尚未演练完全断网重建。
+首次运行上游引导脚本需要从 GitHub、NuGet 和 Python 包源下载。若要离线重建 DiskANN，预先保留固定源码及子模块、`build/diskann/packages`、NuGet 工具及对应许可。核心交付包单独提供 Boost 头文件和许可，以及 33 个固定 Python wheel。打包会提取各 wheel 自带的许可与声明，生成带 SHA-256 的清单。完整评测 wheel 可单独加入，公开数据、模型和上游构图可执行文件由评测方按固定版本准备。
 
 2026 年 11 月 28 日的清单修订使用 Codex 辅助修改引擎、补回归和整理文档。发布候选需汇总团队其他批次的使用记录及最终分发包内的许可证。
+
+## 评测数据与模型
+
+| 资源 | 选定版本与用途 | 授权记录 |
+| --- | --- | --- |
+| [TEXMEX SIFT1M](http://corpus-texmex.irisa.fr/) | 使用原站列出的 `sift.tar.gz`，评测工件记录下载包及解包文件的 SHA-256 | 用于团队公开数据对照。再分发前核对上游条款，仓库提供获取与复现说明 |
+| [OpenAssistant/oasst1](https://huggingface.co/datasets/OpenAssistant/oasst1/tree/fdf72ae0827c1cda404aff25b6603abec9e3399b) | `fdf72ae0827c1cda404aff25b6603abec9e3399b`，使用 `2023-04-12_oasst_ready.trees.jsonl.gz` 生成 Agent 对话轨迹 | 上游数据集卡标为 Apache-2.0 |
+| [BAAI/bge-small-en-v1.5](https://huggingface.co/BAAI/bge-small-en-v1.5/tree/5c38ec7c405ec4b44b94cc5a9bb96e735b38267a) | `5c38ec7c405ec4b44b94cc5a9bb96e735b38267a`，离线编码 384 维文本向量 | 上游模型卡标为 MIT |

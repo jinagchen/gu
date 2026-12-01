@@ -4,14 +4,14 @@
 
 ## 交付范围
 
-本次历史交付新增 `agent_io_benchmark` 静态库、`vector_bench` 和显式 `contract-test` 目标。该目标用于合成输出验证，不提供检索或召回证据。真实 Engine 当时未链接，已在 2026 年 11 月 21 日接通，见[第四阶段 B](stage4-b-completion.md)；真实目标仍只支持静态查询。
+本次历史交付新增 `agent_io_benchmark` 静态库、`vector_bench` 和显式 `contract-test` 目标。该目标用于合成输出验证，不提供检索或召回证据。真实 Engine 于 2026 年 11 月 21 日接通静态查询，随后支持 `Insert`、`Upsert` 和混合轨迹。实测见[静态闭环](stage4-b-completion.md)及[混合基准复测](stages-1-7-issue-register.md#本轮修订证据)。
 
 - [benchmark_runner.hpp](../include/agent_io/benchmark_runner.hpp)：运行参数、查询目标和日志接收接口、内存规划与运行报告。
 - [runner.cpp](../src/benchmark/runner.cpp)：开放式到达、并发执行、结果槽、日志线程、资源采样和排空。
 - [命令行实现](../tools/benchmark/main.cpp)、[配置解析](../tools/benchmark/config.cpp)：配置校验、工件输出及退出码。
 - [C++ 检查](../tests/benchmark/benchmark-runner-test.cpp)、[命令行集成检查](../tools/benchmark/check-benchmark.py)：验证真实生成的工件，复用已有 EVAL-1.1 校验器。
 
-目前仅支持静态 query，明确拒绝 insert/upsert 比例非零的配置。默认 `--target engine` 返回 3，表示真实目标未链接。只有显式指定 `--target contract-test` 且 `purpose=contract_example` 才运行合成目标；该目标拒绝 measurement，即使填写了形式正确的哈希也不会冒充正式运行。
+默认 `--target engine` 调用真实引擎，按配置运行静态查询或混合轨迹。合成目标仅在显式指定 `--target contract-test` 且配置为静态 `contract_example` 时运行。
 
 ## 调度、内存和计时
 
@@ -19,7 +19,7 @@
 
 客户端环形队列同时受配置条数和字节上限约束。请求仅保存借用输入的行号，目标的输入载荷必须另行计费。结果池预分配 JSON 缓冲和 K 个 Neighbor，每个槽包含保守的对象/分配开销；实际槽数取条数上限与字节上限可容纳数的较小值，报告在 summary.resources，不能把配置中的 128 条当成已经获得 128 个最大记录槽。
 
-工作线程在进入 Search 前取得结果槽。槽从调用、结果形成到日志写入结束始终保留。额外保留一个调度者专用拒绝槽，该槽也占结果条数和字节额度。队列满产生 rejected，api_start_ns 为 null；拒绝槽仍忙时整轮标为不完整并退出 5，未记录的计划请求保留在 pending，不用同步文件写阻塞到达，也没有无限回退队列。
+工作线程在进入 Search 前取得结果槽，保留到日志写入结束。客户端队列满时，调度线程在有界拒绝队列中记录请求及拒绝时间。日志线程复用一个专用结果槽生成记录，`api_start_ns` 为 `null`。拒绝队列与请求队列合计计入客户端字节预算，专用槽计入结果预算。拒绝队列也满时，整轮标为不完整并退出 5，未记录的计划请求保留在 `pending`。
 
 运行器在分配队列/结果池前通过 ResourceGovernor 预约 workspace，最后一个阶段和全部线程结束后释放。CLI 对保留的配置、流缓冲和汇总额外预约 4 MiB。控制结构和分配器开销采用保守估算；线程栈、CRT、目标输入、依赖 scratch 等仍须分别声明并接受外部 Job 观测，不能把内部计费当成完整物理内存证明。
 

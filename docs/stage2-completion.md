@@ -105,7 +105,7 @@ $ctestExe = Join-Path (Split-Path $cmakeExe) 'ctest.exe'
 & $ctestExe --test-dir build/windows -C Release -R '^windows_environment_probe$' -V
 ```
 
-最初的 1/1 验证记录如下。后续的卷上实验、计量限制及阶段二证据见本文件前文；最新静态 Engine 和 WAL 复测见[项目状态](project-status.md#本次复核)。
+最初的 1/1 验证记录如下。后续的卷上实验、计量限制及阶段二证据见本文件前文；2026 年 11 月 23 日的静态 Engine 和 WAL 复测见[项目状态](project-status.md#历史复核)。
 
 ```text
 file_flush=pass; logical_sector=512; alignment=4096

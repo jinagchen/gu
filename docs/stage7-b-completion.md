@@ -19,7 +19,7 @@
 | 文件 | 职责 |
 | --- | --- |
 | `src/index/graph.hpp` / `graph.cpp` | 从首建提取的邻接构造，首建、检查点、合并共用一套图构造 |
-| `src/index/segment_writer.hpp` / `segment_writer.cpp` | 写一个不可变段：`graph.bin` + `versions.bin` + `segment.json`，行按逻辑 ID 稳定排序 |
+| `src/index/segment_writer.hpp` / `segment_writer.cpp` | 写一个不可变段：`graph.bin` + `versions.bin` + `segment.json`，`graph.bin` 保留传入行序，`versions.bin` 按逻辑 ID 升序索引图行 |
 | `src/index/publish.hpp` / `publish.cpp` | 发布清单并原子切换 `CURRENT`：写盘 → 刷盘 → 改名 → 哈希 → `CURRENT.tmp` → `ReplaceFileW` |
 | `tests/index/maintenance-test.cpp` | 阶段七用例：检查点、重启、合并、回收、代次切换、多轮负载、策略消融 |
 
@@ -32,11 +32,11 @@
 | `src/index/recovery.hpp` / `recovery.cpp` | 新增 `RecycleWalFiles`：读头部后**关闭文件再删** |
 | `src/index/adapter.cpp` | 新增 `VectorAccess::SegmentFiles()`，暴露一代所持文件 ID |
 | `src/storage/synchronous_storage.cpp` | `CollectRetired()` 由占位实现改为真正释放已退役条目（原实现返回 `unsupported`） |
-| `include/agent_io/engine.hpp` | `checkpoint_trigger_vectors`、`maintenance_interval`、`merge_min_bytes`、`maintenance_settle_flush` |
+| `include/agent_io/engine.hpp` | `checkpoint_trigger_vectors`、`maintenance_interval`、`merge_min_bytes`、`maintenance_settle_flush`，后续新增 `preserve_base_on_merge` |
 
 ## 时序
 
-两条路径共用同一条发布链，顺序不可交换：
+下面记录阶段七短时实验使用的全量合并策略。当前还支持保留基段、分批合并增量段。两种策略沿用同一发布链。见[维护选项](interface-contract.md#3-参数和预算)。
 
 ```text
 检查点
@@ -68,7 +68,7 @@
 | --- | --- | --- |
 | 攒够再刷 | `checkpoint_trigger_vectors`（0 = 增量槽位一半） | 按条数摊薄段构造成本，避免一条一落段 |
 | 停顿即刷 | `maintenance_settle_flush`（默认开） | 写入流停下时把不足触发量的残留也落段；这是本阶段唯一的自适应规则，也是消融对象 |
-| 段数预算 | `max_delta_segments` | 段数超过预算即合并 |
+| 段数预算 | `max_delta_segments` | 段数超过预算时合并已落段的记录。检查点仍由行数阈值或停顿规则触发 |
 | 最低合并额度 | `merge_min_bytes`（默认 0 = 关） | 活段总字节不足时拒绝合并，避免为空段付一次全量重写 |
 | 硬上限 | `kMaxManifestSegments = 16` | 清单槽位上限；到顶时检查点返回 `resource_exhausted` 而不是继续堆段 |
 | 写入背压 | 增量槽位上限 | 槽位用尽时 `Insert` 返回 `resource_exhausted`，写入不会靠无限积压换取短期低延迟 |
@@ -167,13 +167,12 @@ ctest --test-dir build/release --output-on-failure
 ## 边界与未完成
 
 - **写放大偏高**。每条记录在段内固定占 `row_bytes` = 一整块 4096 字节（"一次点读恰好一块"的设计代价），因此一次 464 行的全量合并约重写 1.9 MB，而有效负载只有几十 KB。小数据夹具下这一比例被放大；30 万级规模下段行数增加、比例会收敛，但本阶段未测量。
-- **合并是全量重写**。没有分层或增量合并，最坏情况下每次合并都重写全部数据；段预算 `max_delta_segments` 是唯一的节奏控制。
-- **min-6MiB 形态暴露配置风险**。该参数设得高于活段总量会静默关闭整理；当前没有"拒绝合并次数"指标对外暴露，只有 `last_maintenance_error` 内部记录。
+- **全量重写**。本阶段的基线在合并时重写所有活段。当前可打开 `preserve_base_on_merge`，保留基段并按预算合并增量段。正式负载下仍需比较两种策略的写放大与积压。
+- **最低合并额度**。非强制合并时，活段总字节数低于 `merge_min_bytes` 会跳过合并。`Engine::Stats()` 在 `small_merges_skipped` 累计这类跳过，维护错误另见 `last_maintenance_error`。
 - **未做联合自适应控制**。计划允许首版只保留简单规则加固定对照（见[生命周期](../项目全生命周期.md#9-阶段七-合并与创新策略)），本阶段按此执行：只有停顿规则一项是自适应的，其余为固定阈值。
 - **速率只测了单写线程**。定速实验是一个写线程加一个读线程，没有多写线程竞争，也没有 P99 尾延迟；`SustainedWriteRate` 记录的是完成量、峰值积压、落段等待与读回，不是延迟分布。
 - **读写公平性未处理**。读线程不停顿时（每查完立即发起下一次），同样的 200 写/秒只剩 90–119 写/秒。读路径与写路径共享视图锁，读方可以持续抢到、写方排队；当前没有写优先或让出机制。这条要靠 A 侧的后台读配额与第八阶段的联合验证解决，本阶段只记录现象。
-- **未做断电试验**。清单发布与段目录改名都用 `MOVEFILE_WRITE_THROUGH`，但只验证了进程强杀与重启，没有物理断电。
-- **回收依赖句柄释放**。若某个块租约长期不释放，旧段目录会滞留在回收队列里重试；只有磁盘成本，不影响正确性，但会推迟"段目录回到 1"。当前实现按维护周期重试，没有对外指标。
+- **回收依赖句柄释放**。若某个块租约长期不释放，旧段目录会滞留在回收队列里重试；只有磁盘成本，不影响正确性，但会推迟"段目录回到 1"。当前实现按维护周期重试，`Engine::Stats()` 的 `segments_pending_reclamation` 报告待回收段数。
 
 ## 复现
 

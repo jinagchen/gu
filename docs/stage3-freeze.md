@@ -74,7 +74,7 @@ $stage3Ctest = Join-Path (Split-Path $stage3Cmake) 'ctest.exe'
 
 修改公开 API、内部字段语义或磁盘 schema 时，先升级对应版本，再同时更新头文件、协议、配置/夹具、生产端与消费端及检查。INDEX-B-1.1 内部字段不继续当作新实现入口；INDEX-B-1.2 的逻辑统计与完整清单类型为实现依据，公开 API-1.2 和 EVAL-1.1 的运行输出字段未变。FORMAT-1 清单此前没有实现，本次固定其完整 schema；WAL/版本目录的字节布局不变。
 
-后续静态 IndexAdapter、`vector_build`、Engine 与评测闭环已接通，静态缓存/IOCP 和 WAL 底层已验证。动态恢复与合并尚待验收，见[项目状态](project-status.md)。官方内存分母、正式数据/负载等继续在[待确认事项](open-questions.md)跟进。
+阶段三验收覆盖设计与契约。后续阶段接通了静态检索、动态恢复和段合并，并完成小规模回归。见[项目状态](project-status.md)。官方内存分母、正式数据/负载等继续在[待确认事项](open-questions.md)跟进。
 
 ## 6 A/B 交付与复核
 

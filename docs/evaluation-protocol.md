@@ -16,7 +16,7 @@ python -m evaluation.check --run <run-directory>
 
 vector_bench 的 `--target engine` 已链接真实引擎并产出 measured 工件；`--target contract-test` 仍保留为生产端自检，且拒绝 measurement。`evaluation.check` 可对运行目录做协议校验并计算召回；`vector_build` 已实现首建与发布，配置不完整退出 2，数据或环境不符退出 4。A 规定的构建受限域、发布与资源交接要求见 [A 侧契约](stage3-a-contract.md)。输出目录必须是新目录，已有结果不默认覆盖；被拒绝的运行不留下空目录。
 
-基准程序退出码约定：0 表示请求执行完成并写出完整协议工件，2 为配置错误，3 为环境或依赖不支持，4 为运行错误，5 为工件不完整。退出 0 不代表 Recall 达标，召回与资源验收由 Python 检查给结论；有失败请求时结果必须显式标记。
+基准程序退出码约定：0 表示请求执行完成并写出完整协议工件，2 为无效配置或目标参数（含静态目标在测量期间改变可见序号或记录写入），3 为合成目标不支持所请求的用法，4 为其他运行错误，5 为工件不完整。退出 0 不代表 Recall 达标，召回与资源验收由 Python 检查给结论；有失败请求时结果必须显式标记。
 
 ## 2 配置
 
@@ -114,7 +114,7 @@ EngineStats 计数是实例累计值，基准从测量起止差值得到窗口�
 
 ## 6 查询与答案工件
 
-[查询示例](../evaluation/examples/queries.jsonl) 与 [精确答案示例](../evaluation/examples/ground-truth.jsonl) 按 `(operation_id, query_id, snapshot_sequence)` 连接。每条查询保存状态、快照和计时；未进入引擎的拒绝请求使用 snapshot_sequence/view_generation/api_start_ns=null，计失败，不计算伪造答案。已调用 API 但失败时现有 Error 无快照，snapshot_sequence/view_generation 同样为 null，api_start_ns 保留真实值。
+[查询示例](../evaluation/examples/queries.jsonl) 与 [精确答案示例](../evaluation/examples/ground-truth.jsonl) 使用同一 `run_id`，按 `(operation_id, query_id, snapshot_sequence)` 连接。这两份静态示例演示行结构。完整校验使用[运行目录夹具](../evaluation/examples/stage3-b)或由生成器创建的运行目录。每条查询保存状态、快照和计时；未进入引擎的拒绝请求使用 snapshot_sequence/view_generation/api_start_ns=null，计失败，不计算伪造答案。已调用 API 但失败时现有 Error 无快照，snapshot_sequence/view_generation 同样为 null，api_start_ns 保留真实值。
 
 本次合成示例使用 S=0、10 条有效数据、K=10，并列规则为距离后 ID。返回 ID 0 至 9，版本全为 0；答案给出同一组 ID，独立计算应得到 Recall@10=1。距离仅用于示例协议检查，不是从真实向量测得。
 

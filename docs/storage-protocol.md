@@ -22,9 +22,11 @@ index/
   wal/
     wal-<start-sequence>-<uuid>.log
     wal-<start-sequence>-<uuid>.pending
-  staging/
-    <build-uuid>/
+  checkpoint-<uuid>/          # 检查点暂存
+  merge-<uuid>/               # 合并暂存
 ```
+
+首建暂存目录由 `staging.directory` 指定，必须和索引目录同卷，且两个目录不得包含对方。
 
 LOCK 在 Windows 由独占打开并保持的文件 HANDLE 实现，不以“文件存在”判断占用。目录级只允许一个读写实例；初版不支持另一个进程直接同时打开它读，外部访问通过同一个引擎。
 
@@ -42,7 +44,7 @@ CURRENT 是小型 UTF-8 JSON，包含 format_version、instance_id、manifest �
 | checkpoint_sequence | C；清单中的完整段集合覆盖所有已提交操作 ≤C |
 | dimension / metric | 单索引固定维度及 squared_l2 |
 | live_count | C 时刻有效逻辑 ID 数量，十进制字符串 |
-| adapter | 实现名、精确提交、原生格式版本及所需构建参数 |
+| adapter | 实现名、提交标识、原生格式版本及所需构建参数 |
 | segments | 段 UUID、范围、文件路径、真实长度、填充长度和校验信息 |
 | wal_replay_after | 等于 C；恢复按日志重放 C 之后完整有效记录 |
 
@@ -61,6 +63,8 @@ segment.json 列出所有必需文件的长度、SHA256、原生格式和版本�
 
 每个不可变段内，一个逻辑 ID 只保存该段覆盖范围内最高版本；跨段仍可能有重复 ID。manifest/segment 元数据保存条数、记录大小和校验，文件本体不再有独立原生结构体头。字节序手工编码，禁止直接 dump C++ struct。
 
+查询在同一视图下处理活动增量和磁盘候选。返回候选前，对于覆盖序号比候选版本更高的其他可见段，按查询截止时间读版本目录。只要目录存在查询快照内的更高版本，就剔除旧候选，即使新向量没有被召回。过滤后不足 `min(K, live_count)` 条时返回 `search_incomplete`。
+
 版本目录按页二分或稀疏定位，稀疏信息占元数据预算，页经过相同读取与缓存。开启 direct_reads 时可将自有文件尾补零到探测对齐单位，真实逻辑长度另存；第三方文件的填充必须先证明不会破坏加载，不能盲目追加。
 
 ### 2.1 清单 JSON 与内存类型
@@ -72,10 +76,12 @@ segment.json 列出所有必需文件的长度、SHA256、原生格式和版本�
 | format_version / instance_id | Manifest 同名字段；版本为整数 1；非零 UUID，规范小写连字符表示，内存按 RFC 4122 字节序保存 |
 | generation / checkpoint_sequence / live_count | 同名 uint64，编码为规范十进制字符串；generation>0 |
 | dimension / metric / block_bytes | 正整数 dimension≤65536；metric 固定 squared_l2；block_bytes 为正的 uint32 二次幂，实际设备对齐另由 Open 验证 |
-| adapter | ManifestAdapter；name、完整 40 位小写 commit、native_version 各≤128 UTF-8 字节，parameters≤512 字节，均非空、无控制字符；原生版本未知时禁止发布可用清单 |
+| adapter | ManifestAdapter；name、commit、native_version 各≤128 UTF-8 字节，commit 固定 40 位小写十六进制，parameters≤512 字节，均非空、无控制字符；原生版本未知时禁止发布可用清单 |
 | layout | NodeRecordLayout 的全部六个字段，均 uint32 JSON 整数；dimension 与清单一致，0<max_degree≤512，row_bytes 为 block_bytes 的正整数倍 |
 | segments | segment_count 个 ManifestEntry，最多 16 个；id/uuid 各自唯一；固定数组其余条目不参与编码 |
 | wal_replay_after | 同名字段，必须等于 checkpoint_sequence |
+
+`adapter.commit` 记录已知的适配器提交。当前首建器写入 40 个零，表示提交来源未记录。解析器接受该占位值。第三方依赖版本另见 `adapter.native_version` 和[依赖清单](third-party.md)。
 
 layout 的三个不重叠区间分别为 vector_offset 起 dimension×4 字节、neighbor_offset 起 4+max_degree×4 字节（uint32 邻居数与节点号）、metadata_offset 起 16 字节（uint64 ID/版本），都不得超出 row_bytes。节点可以跨多个对齐块；实际原生布局不能满足时由适配器转换或返回 unsupported，不据此假定 DiskANN 原生行就是此布局。
 
@@ -126,7 +132,7 @@ CRC32C 使用 Castagnoli 多项式，标准初始值及最终异或均为 0xffff
 
 读取头后先检查最大维度、合法运算和 frame_bytes 上限，再分配或读取载荷；不能信任日志中的长度。保留字段和填充非零、维度错误、非法操作或完整帧 CRC 不匹配均报 corruption。
 
-新 WAL 在同目录用 `CREATE_NEW` 创建唯一的 `.pending` 文件，写完文件头并刷盘。关闭临时句柄后，通过 `MoveFileExW` 同卷改名为 `.log`，禁止覆盖。写入器独占重开并复核新文件后，才允许追加业务帧。发布或接管遇到 I/O 错误时，当前引擎停止写入，等待下次 `Open` 重新判定。轮换只发生在已同步的记录边界。文件名的断电持久化尚待实测。
+新 WAL 在同目录用 `CREATE_NEW` 创建唯一的 `.pending` 文件，写完文件头并刷盘。关闭临时句柄后，通过 `MoveFileExW` 同卷改名为 `.log`，禁止覆盖。写入器独占重开并复核新文件后，才允许追加业务帧。发布或接管遇到 I/O 错误时，当前引擎停止写入，等待下次 `Open` 重新判定。轮换只发生在已同步的记录边界。
 
 ## 4 成功写入协议
 
@@ -137,15 +143,15 @@ CRC32C 使用 Castagnoli 多项式，标准初始值及最终异或均为 0xffff
 3. 在 publication_mutex 下发布完成的前缀及最高可见序号。
 4. 向对应调用方返回成功；已经完整同步但来不及响应的写入允许在恢复时出现。
 
-日志保存 operation 类型用于审计；恢复处理已通过准入的完整记录，不重新运行会变的业务冲突判定。若发现 insert 与恢复状态矛盾则报 corruption，不悄悄把它改成 upsert。
+日志保存 operation 类型供审计和恢复检查。恢复按序应用完整记录。待重放的 `insert` 若与持久化段中的 ID 或本次已重放的 ID 冲突，`Open` 返回 `corruption`，此时尚未修复 WAL 残尾或发布视图。`upsert` 允许覆盖或新建。
 
 同步或追加失败后，对已经可能写入的请求返回 may_have_applied，并阻止后续写入。完全没开始追加的排队请求返回 none；已被同步但尚未逐个响应的组成员也不能凭空当成未生效。
 
 ## 5 清单发布协议
 
-以下流程已在本机 NTFS 上进行进程级验证。文件内容刷盘、名字切换和重启恢复有各自的回归用例。断电后的文件名持久性仍待设备试验。
+以下流程已在本机 NTFS 上进行进程级验证。文件内容刷盘、名字切换和重启恢复有各自的回归用例。
 
-1. 在 staging 构建并核查段，逐个 FlushFileBuffers 后关闭构建句柄。
+1. 在对应的暂存目录构建并核查段。首建使用配置指定的 `staging.directory`，维护使用索引根目录下的 `checkpoint-<uuid>` 或 `merge-<uuid>`。逐个文件执行 `FlushFileBuffers` 后关闭构建句柄。
 2. 使用同卷 MoveFileExW 将段放到 segments 的唯一正式位置，不覆盖现有段；检查返回结果。MOVEFILE_WRITE_THROUGH 不能当作完整目录持久化证明。
 3. 写并刷盘新的 manifest 临时文件，关闭句柄后发布为唯一代次文件名。
 4. 写并刷盘 `CURRENT.tmp`，记录清单路径和哈希。维护使用 `ReplaceFileW` 切换 `CURRENT`，备份使用唯一文件名。首次发布使用同卷 `MoveFileExW`。替换报错后重新读取 `CURRENT` 并比对切换前的内容哈希，只有能确认仍为旧指针才允许原进程重试。
@@ -188,7 +194,7 @@ CRC32C 使用 Castagnoli 多项式，标准初始值及最终异或均为 0xffff
 | 在途读失败或短读 | 全部等待者收到失败，缓冲待完成后回池，不发布半块 |
 | 同步报错或完整帧校验错误 | 停止写入或 Open 失败，不无条件截断并继续 |
 
-这些是协议推演，不是故障测试结果。进程退出、系统掉电和物理设备故障是不同覆盖级别；本轮默认验收先覆盖本机 NTFS 进程恢复。切换到 Windows 后必须重新验证创建、替换失败及进程中断场景，持久化假设依赖实际系统、文件系统和设备兑现同步语义。
+表中列的是协议预期行为。本机 NTFS 的进程恢复验收覆盖文件创建、替换失败及进程中断，恢复保证以底层同步操作成功为前提。
 
 ## 8 平台依据与实现验证项
 

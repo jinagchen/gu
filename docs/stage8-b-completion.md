@@ -2,9 +2,11 @@
 
 2026 年 11 月 29 日交付。依据[项目全生命周期 §10](../项目全生命周期.md#10-阶段八-系统验证与正式实验)（阶段八 系统验证与正式实验）和[验收矩阵](acceptance-matrix.md)中仍标为"未完成"的条目。A 侧的前序交付见[第四](stage4-b-completion.md)、[五](stage5-b-completion.md)、[六](stage6-b-completion.md)、[七](stage7-b-completion.md)阶段；本文件是**验证角色**的交付：把已有能力放到同一套协议、同一台机器、同一份夹具上跑完一张矩阵，并把每个结论追溯到具体工件。
 
-本阶段最重要的两个结果，一个是通过项，一个是否定项：
+本文记录第八阶段 B 分支于 2026 年 11 月 29 日运行的合成负载矩阵，以下结果对应当时的源码和工具链。合并后的正式数据验收依据[真实数据补验](stages-1-7-acceptance-2026-11-29.md)和[验收矩阵](acceptance-matrix.md)。
 
-1. **矩阵全部通过**：19 个配置 × 3 次重复 = 57 个单元格，判据 `verdict=pass`；其中 16 个配置的 Recall@10 在 0.998 以上，另外 3 个（缓存不足）按 A-002 门槛判"否"——它们是**用来证明内存不足会怎样**的对照组，不是失败。
+本批次的两个主要结果如下。
+
+1. **57 个单元格的工件校验通过**。19 个配置各跑三次，16 个配置达到 A-002 的召回门槛。其余 3 个为低缓存退化对照，召回低于门槛。
 2. **验证发现并修复了一个跨检查点的正确性缺陷**：检查点之后，被移到远处的新版本会在段内候选裁剪中被丢弃，导致查询返回**旧向量和旧版本号**。这条缺陷前六个阶段都没暴露，因为它们的夹具里 upsert 只是轻微移动、且合并后复查的轨迹太短。修复见[本轮修复的缺陷](#本轮修复的缺陷)。
 
 ## 结论
@@ -263,7 +265,9 @@
 
 ## 复现
 
-一步重建整包（矩阵 + 汇总 + 图）：
+先按 [README](../README.md#开发环境)构建 Release 和准备 Python 环境。以下命令使用当前主干的 `build/windows/Release`。原始分支的源码摘要和本次合并后的摘要分别对应各自的代码。
+
+运行完整矩阵、汇总和绘图。
 
 ```bash
 bash tools/evaluation/stage8-reproduce.sh /d/agent-io-stage8-repro 3
@@ -274,10 +278,9 @@ bash tools/evaluation/stage8-reproduce.sh /d/agent-io-stage8-repro 3
 分步等价命令：
 
 ```bash
-source D:/agent-io-build/env.sh
-cmake --build build/release --parallel
+cmake --build build/windows --config Release --parallel
 
-# 0. 代码身份自检（输出应与本文"代码与环境"一致，否则数字不可比）
+# 0. 记录本次复测的源码身份
 python tools/evaluation/stage8-source-digest.py
 
 # 1. 矩阵：19 格 × 3 次重复 = 57 格，每格约 1 分钟（本次实测 57 分钟）
@@ -340,4 +343,3 @@ python tools/evaluation/stage8-run.py --output D:/agent-io-stage8/repro-one \
 | A-020 Python 启动 C++、计时在 C++ 内 | 计时在 `vector_bench` 内，答案为离线生成，评测不参与计时；配置与结果带 `schema_version`/`protocol_version` | — |
 | A-021 按一条结果重建 | 源码摘要、构建参数、数据校验值、种子、完整配置、原始结果、聚合脚本版本齐备；[复现](#复现)给出单格与整包两条路径 | 仓库无 `.git`，代码身份用内容摘要代替，不是提交号 |
 | A-022 错误可观察 | 拒绝/失败/维护失败计数与判定诊断（`diagnostic`）逐格保存；本轮 `invalid` 单元格的诊断直接指向原因（如 `Missing effective-config.json`、`Invalid query, insert or upsert fractions`） | 断电与盘故障未覆盖 |
-

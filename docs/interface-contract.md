@@ -39,11 +39,14 @@ write_effect 默认 none。只有写入可能进入 WAL 后的不可确定错误
 | Upsert(id, values, options) | Result<WriteReceipt> | 不存在则插入，存在则产生新版本 |
 | Checkpoint(timeout) | Result<CheckpointReceipt> | 捕获目标 T，成功表示持久化段覆盖至 T，可报告更高已完成切点 |
 | Stats() | Result<EngineStats> | 有界计量快照；多计数非原子一致，不能代替查询视图 |
+| QuiesceReads(deadline) | Result<Success> | 等待块读器的调用及挂起读取归零，使用 `steady_clock` 的绝对截止时间 |
 | Close() | Result<Success> | 停新请求、排空、报告错误；重复成功关闭幂等 |
 
-索引首次创建由 `vector_build` 负责，输入参数、独立 Job 限额与 staging 发布规则见 [B 侧契约](stage3-b-contract.md)及 [build-run.json](../configs/examples/build-run.json)；拒绝矩阵见[第四阶段 B 交付](stage4-b-completion.md)。按目标契约，写入同步由 `Insert`/`Upsert` 保证，`Checkpoint` 专指数据段与清单覆盖；当前不能调用它们执行这些操作。没有删除、事务组和历史 Search API。
+索引首次创建由 `vector_build` 负责，输入参数、独立 Job 限额与 staging 发布规则见 [B 侧契约](stage3-b-contract.md)及 [build-run.json](../configs/examples/build-run.json)；拒绝矩阵见[第四阶段 B 交付](stage4-b-completion.md)。`Insert` 和 `Upsert` 确认前同步 WAL 并发布，`Checkpoint` 将已确认前缀落段并发布清单。没有删除、事务组和历史 Search API。
 
 Get 返回的 `version` 是该向量最后修改序号，`snapshot_sequence` 是操作读取的整体快照，两者不必相同。Search 的每个版本不得大于 S，且不得存在同一 ID 的更高可见版本。
+
+`QuiesceReads` 仍允许正常请求进入。需要在确定的测量边界排空读取时，调用方先停止派发新请求。截止前未排空时返回 `deadline_exceeded`，引擎已关闭时返回 `closed`。
 
 ## 3 参数和预算
 
@@ -60,6 +63,7 @@ API-1.2 新增 rebuild_memory（缺省 null）、ResourceLimits、ReadScheduling
 | max_inflight_reads | >0；所有优先级总上限 |
 | max_prefetch_reads | ≤ 总在途量，必须为需求读和后台推进保留额度；为 0 时关闭推测 |
 | max_delta_segments | >0；包括可见及仍被旧查询固定的增量段资源，具体内存与磁盘段分别统计 |
+| preserve_base_on_merge | 可选布尔值，默认 `false`，沿用全量合并。设为 `true` 时保留基段，至少两个增量段才可合并，并可缩小相邻增量批次以匹配预算。竞赛运行脚本显式设为 `true`。 |
 | group_commit_window | 保留的组提交参数。当前 Engine 逐条追加并同步，配置此字段不会改变确认节奏 |
 | k | >0；结果工作区必须能容纳，超配置能力明确报错 |
 | candidate_limit | ≥k；跨所有磁盘段的总候选上限，初版增量扫描另计行数和预算 |
