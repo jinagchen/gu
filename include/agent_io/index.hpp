@@ -276,6 +276,7 @@ struct ScratchRequest {
     CandidateBudget budget;
     std::uint32_t delta_slots = 0;
     std::uint32_t segment_count = 0;
+    // Graph scratch inputs are used only when segment_count is nonzero.
     std::uint32_t max_degree = 0;
     // Includes demand copies as well as speculative copies, independent of
     // whether prefetch is enabled. BlockReader-owned buffers are separate.

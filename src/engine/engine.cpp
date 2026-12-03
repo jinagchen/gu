@@ -1709,8 +1709,9 @@ Result<SearchResult> Engine::Search(std::span<const float> query,
 
     const auto delta_pin = impl.VisibleDeltaPrefix(lease.view);
     const auto workspace_limit = impl.QueryWorkspaceLimit();
+    const bool has_disk_segments = lease.view.segment_count != 0;
     CandidateBudget budget;
-    budget.total_limit = options.candidate_limit;
+    budget.total_limit = has_disk_segments ? options.candidate_limit : options.k;
     budget.per_segment_limit = (std::min)(std::uint32_t{64}, budget.total_limit);
     budget.delta_row_limit = impl.options.resources.max_retained_delta_vectors;
     budget.workspace_bytes = workspace_limit > kQueryStateBytes ? workspace_limit - kQueryStateBytes : 0;
@@ -1721,22 +1722,24 @@ Result<SearchResult> Engine::Search(std::span<const float> query,
     scratch.delta_slots = delta_pin.committed_prefix;
     scratch.segment_count = lease.view.segment_count;
     scratch.block_bytes = impl.manifest.block_bytes;
-    const auto& layout = impl.manifest.layout;
-    const auto blocks_per_row = BlocksPerRow(layout, scratch.block_bytes);
-    const auto visited_cap = (std::max)(SearchVisitedLimit(budget.total_limit, layout.max_degree),
-                                        std::uint64_t{kSearchEntrySeeds + 1});
-    scratch.max_degree = layout.max_degree;
-    // Only multi-block rows need an adapter copy. The reader charges its leases separately.
-    scratch.copy_buffer_blocks = blocks_per_row > 1 ? blocks_per_row : 0;
-    // The native adapter stores raw vectors and allocates no compressed codes.
-    scratch.pq_scratch_bytes = std::uint64_t{0};
-    // Cover the visited hash nodes and buckets, frontier capacity (including
-    // vector growth) and the temporary neighbor lists in the native adapter.
-    scratch.navigation_scratch_bytes = visited_cap * 160 + layout.max_degree * 32 + 4096;
-    if (blocks_per_row > 1) {
-        const auto row_batch_blocks = (std::min)(blocks_per_row, impl.options.max_inflight_reads);
-        *scratch.navigation_scratch_bytes +=
-            static_cast<std::uint64_t>(row_batch_blocks) * sizeof(BlockLocation);
+    if (has_disk_segments) {
+        const auto& layout = impl.manifest.layout;
+        const auto blocks_per_row = BlocksPerRow(layout, scratch.block_bytes);
+        const auto visited_cap = (std::max)(SearchVisitedLimit(budget.total_limit, layout.max_degree),
+                                            std::uint64_t{kSearchEntrySeeds + 1});
+        scratch.max_degree = layout.max_degree;
+        // Only multi-block rows need an adapter copy. The reader charges its leases separately.
+        scratch.copy_buffer_blocks = blocks_per_row > 1 ? blocks_per_row : 0;
+        // The native adapter stores raw vectors and allocates no compressed codes.
+        scratch.pq_scratch_bytes = std::uint64_t{0};
+        // Cover the visited hash nodes and buckets, frontier capacity (including
+        // vector growth) and the temporary neighbor lists in the native adapter.
+        scratch.navigation_scratch_bytes = visited_cap * 160 + layout.max_degree * 32 + 4096;
+        if (blocks_per_row > 1) {
+            const auto row_batch_blocks = (std::min)(blocks_per_row, impl.options.max_inflight_reads);
+            *scratch.navigation_scratch_bytes +=
+                static_cast<std::uint64_t>(row_batch_blocks) * sizeof(BlockLocation);
+        }
     }
     const auto plan = ComputeScratchPlan(scratch);
     if (const auto* error = std::get_if<Error>(&plan)) return *error;
@@ -1751,6 +1754,7 @@ Result<SearchResult> Engine::Search(std::span<const float> query,
 
     bool candidate_limit_reached = false;
     auto refined = [&]() -> Result<std::vector<Candidate>> {
+        if (!has_disk_segments) return std::vector<Candidate>{};
         const ExpansionRequest request{query, lease, budget, options.k, deadline,
                                        query_reads->prefetch_limit};
         auto expanded = impl.adapter->Expand(request);

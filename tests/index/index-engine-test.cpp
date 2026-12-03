@@ -16,6 +16,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <initializer_list>
 #include <limits>
 #include <string>
 #include <string_view>
@@ -215,6 +216,29 @@ void TestScratch() {
     oversized.segment_count = 32;
     Require(std::holds_alternative<Error>(ComputeScratchPlan(oversized)),
             "segment count beyond the view capacity is rejected");
+}
+
+void TestDeltaOnlyScratch() {
+    ScratchRequest request;
+    request.dimension = 8;
+    request.block_bytes = 4096;
+    request.delta_slots = 3;
+    request.budget.total_limit = 16;
+    request.budget.per_segment_limit = 16;
+    request.budget.delta_row_limit = 3;
+    request.budget.workspace_bytes = 512;
+    const auto computed = ComputeScratchPlan(request);
+    const auto* plan = std::get_if<ScratchPlan>(&computed);
+    Require(plan && plan->refine_bytes == 0 && plan->pq_scratch_bytes == 0 &&
+                plan->navigation_bytes == 0 && plan->io_buffer_bytes == 0 &&
+                plan->shadow_table_bytes > 0 &&
+                plan->candidate_array_bytes == request.delta_slots * sizeof(Neighbor),
+            "delta-only scratch accounts for visible rows and results without a graph");
+    request.budget.workspace_bytes = 1;
+    const auto tight = ComputeScratchPlan(request);
+    const auto* error = std::get_if<Error>(&tight);
+    Require(error && error->code == ErrorCode::resource_exhausted,
+            "delta-only scratch still enforces the workspace budget");
 }
 
 struct Fixture {
@@ -453,9 +477,8 @@ void TestBuildAndSearch(Fixture& fixture) {
     Require(std::holds_alternative<Error>(engine->Search(query, search)), "closed engine rejects");
 }
 
-void TestSmallSearchBoundaries() {
-    auto fixture = Prepare("top-k", 20261128);
-    const auto empty = fixture.root / "empty";
+void CheckDeltaOnlySearch(const Fixture& fixture) {
+    const auto& empty = fixture.index;
     std::filesystem::create_directories(empty / "manifests");
     const auto manifest = SampleManifest();
     const auto bytes = Expect(ManifestBytes(manifest), "empty manifest size");
@@ -479,20 +502,93 @@ void TestSmallSearchBoundaries() {
     EngineOptions options;
     options.memory = TestBudget();
     options.max_queries = 4;
+    const std::vector<float> query(fixture.dimension, 0.0f);
+    auto opened = Engine::Open(empty, options);
+    Require(std::holds_alternative<std::unique_ptr<Engine>>(opened), "empty index opens");
+    auto* engine = std::get_if<std::unique_ptr<Engine>>(&opened);
+    if (!engine) return;
+
+    const auto check = [&](std::uint32_t k, Sequence snapshot, std::uint64_t delta_rows,
+                           bool has_disk, std::initializer_list<Neighbor> expected,
+                           const char* message) {
+        SearchOptions search;
+        search.k = k;
+        search.candidate_limit = 16;
+        const auto result = (*engine)->Search(query, search);
+        const auto* found = std::get_if<SearchResult>(&result);
+        Require(found && found->snapshot_sequence == snapshot &&
+                    found->metrics.delta_records_scanned == delta_rows &&
+                    (has_disk || (found->metrics.logical_block_demands == 0 &&
+                                  !found->metrics.candidate_limit_reached)) &&
+                    std::equal(found->neighbors.begin(), found->neighbors.end(),
+                               expected.begin(), expected.end(),
+                               [](const Neighbor& left, const Neighbor& right) {
+                                   return left.id == right.id && left.version == right.version &&
+                                          left.squared_distance == right.squared_distance;
+                               }),
+                message);
+    };
+
+    check(10, 0, 0, false, {}, "empty index returns zero neighbors for positive K");
+    auto values = query;
+    values.front() = 1.0f;
+    const auto first = (*engine)->Insert(9, values, WriteOptions{});
+    Require(Expect(first, "first insert succeeds").sequence == 1, "first insert takes sequence 1");
+    check(1, 1, 1, false, {{9, 1, 1.0}}, "search finds the first insert without a disk segment");
+
+    values.front() = 3.0f;
+    const auto updated = (*engine)->Upsert(9, values, WriteOptions{});
+    Require(Expect(updated, "upsert succeeds").sequence == 2, "upsert takes sequence 2");
+    check(1, 2, 2, false, {{9, 2, 9.0}}, "upsert hides the closer older version");
+
+    values.front() = -3.0f;
+    const auto second = (*engine)->Insert(5, values, WriteOptions{});
+    Require(Expect(second, "second insert succeeds").sequence == 3, "second insert takes sequence 3");
+    const std::initializer_list<Neighbor> nearest{{5, 3, 9.0}};
+    const std::initializer_list<Neighbor> tied{{5, 3, 9.0}, {9, 2, 9.0}};
+    check(1, 3, 3, false, nearest, "delta-only K=1 breaks a distance tie by ID");
+    check(10, 3, 3, false, tied, "delta-only K above live count returns unique rows");
+
+    Require(std::holds_alternative<Success>((*engine)->Close()), "delta-only index closes");
+    opened = Engine::Open(empty, options);
+    engine = std::get_if<std::unique_ptr<Engine>>(&opened);
+    Require(engine != nullptr, "empty manifest reopens with its WAL");
+    if (!engine) return;
+    check(1, 3, 3, false, nearest, "WAL replay preserves the nearest row");
+    check(10, 3, 3, false, tied, "WAL replay preserves both versions and tie order");
+
+    const auto checkpointed = (*engine)->Checkpoint(std::chrono::milliseconds(5000));
+    Require(Expect(checkpointed, "first checkpoint succeeds").checkpoint_sequence == 3,
+            "first disk segment covers all confirmed writes");
+    check(1, 3, 0, true, nearest, "first disk segment preserves the nearest row");
+    check(10, 3, 0, true, tied, "first disk segment preserves both versions and tie order");
+
+    values.front() = 4.0f;
+    const auto mixed = (*engine)->Upsert(5, values, WriteOptions{});
+    Require(Expect(mixed, "mixed-view upsert succeeds").sequence == 4,
+            "mixed-view upsert takes sequence 4");
+    check(10, 4, 1, true, {{9, 2, 9.0}, {5, 4, 16.0}},
+          "mixed view ranks disk rows and replaces a disk version with its delta update");
+    Require(std::holds_alternative<Success>((*engine)->Close()), "mixed index closes");
+}
+
+void TestDeltaOnlySearch() {
+    TestDeltaOnlyScratch();
+    const auto fixture = PreparePaths("delta-only");
+    CheckDeltaOnlySearch(fixture);
+    std::error_code error;
+    std::filesystem::remove_all(fixture.root, error);
+}
+
+void TestSmallSearchBoundaries() {
+    auto fixture = PreparePaths("top-k");
+    EngineOptions options;
+    options.memory = TestBudget();
+    options.max_queries = 4;
     SearchOptions search;
     search.k = 10;
     search.candidate_limit = 16;
     std::vector<float> query(fixture.dimension, 0.0f);
-    auto opened = Engine::Open(empty, options);
-    Require(std::holds_alternative<std::unique_ptr<Engine>>(opened), "empty index opens");
-    if (auto* engine = std::get_if<std::unique_ptr<Engine>>(&opened)) {
-        const auto result = (*engine)->Search(query, search);
-        const auto* found = std::get_if<SearchResult>(&result);
-        Require(found && found->snapshot_sequence == 0 && found->neighbors.empty(),
-                "empty index returns zero neighbors, even for positive K");
-        Require(std::holds_alternative<Success>((*engine)->Close()), "empty index closes");
-    }
-
     fixture.count = 2;
     {
         const std::vector<float> zeros(fixture.count * fixture.dimension, 0.0f);
@@ -505,7 +601,7 @@ void TestSmallSearchBoundaries() {
     }
     Require(std::holds_alternative<BuildOutcome>(RunFirstBuild(BuildRequestFor(fixture))),
             "two-row index builds");
-    opened = Engine::Open(fixture.index, options);
+    auto opened = Engine::Open(fixture.index, options);
     Require(std::holds_alternative<std::unique_ptr<Engine>>(opened), "two-row index opens");
     if (auto* engine = std::get_if<std::unique_ptr<Engine>>(&opened)) {
         std::vector<Result<SearchResult>> results(4);
@@ -664,6 +760,11 @@ void TestBuildRejections() {
 }  // namespace
 
 int main(int argc, char** argv) {
+    if (argc == 2 && std::string_view(argv[1]) == "--delta-only-search") {
+        TestDeltaOnlySearch();
+        std::printf("checks=%d failures=%d\n", g_checks, g_failures);
+        return g_failures == 0 ? 0 : 1;
+    }
     if (argc == 2 && std::string_view(argv[1]) == "--graph-row-layouts") {
         TestSearchGraphRowLayouts();
         std::printf("checks=%d failures=%d\n", g_checks, g_failures);
@@ -675,6 +776,7 @@ int main(int argc, char** argv) {
     TestBuildAndSearch(fixture);
     std::error_code error;
     std::filesystem::remove_all(fixture.root, error);
+    TestDeltaOnlySearch();
     TestSmallSearchBoundaries();
     TestSearchGraphRowLayouts();
     TestBuildRejections();
