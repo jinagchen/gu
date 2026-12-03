@@ -352,12 +352,12 @@ ReserveSlot -> WriteSlot -> PublishPrefix（publication_mutex 下）
 
 | 字段 | 推导 |
 | --- | --- |
-| shadow_table_bytes | delta_slots × 32（槽记录表）；若实现额外存哈希桶，按实际结构另加并说明 |
-| candidate_array_bytes | (2 × budget.total_limit + segment_count × budget.per_segment_limit) × sizeof(Candidate)，覆盖 Expand 输出与 Refine 输出重叠存活；增量扫描复用有界总候选堆，不另攒 delta_slots 个候选 |
-| refine_bytes | budget.total_limit × dimension × 4（原向量精排缓冲，一次性读取） |
+| shadow_table_bytes | 捕获视图的有效 delta_slots × sizeof(RankedNeighbor)。增量行与磁盘候选共用一个定长数组，原地去重和排序 |
+| candidate_array_bytes | 取 Expand、Refine 和最终排序三个阶段各自的同时存活上界。计入适配器的候选、临时有序表和树节点，以及最终排序数组的磁盘候选部分和最多 k 条结果 |
+| refine_bytes | dimension × sizeof(float)。原生适配器逐行复用一个解码向量 |
 | pq_scratch_bytes | 上游按实际压缩参数推导的字节上界，显式传入 optional 值；缺失返回 unsupported，0 仅表示已经证明无需该分配 |
-| navigation_bytes | navigation_scratch_bytes，调用方按已打开索引的节点数/布局推导 visited、遍历队列、影子表额外哈希桶及其余控制/分配器开销的上界；缺失返回 unsupported，不能仅凭 max_degree 假定 visited 有界 |
-| io_buffer_bytes | copy_buffer_blocks × block_bytes，覆盖需求读与预取的适配器复制缓冲；禁用预取不自动令需求复制缓冲归零，A 的块租约与在途缓冲另计 |
+| navigation_bytes | navigation_scratch_bytes，包含 visited 的节点和哈希桶、遍历队列的扩容峰值及临时邻接表。缺失返回 unsupported |
+| io_buffer_bytes | copy_buffer_blocks × block_bytes。原生适配器只复制跨块行，块租约与在途缓冲由读取器另计 |
 | total_bytes | 上述之和按 64 字节对齐累加 |
 
 - `total_bytes` 是每查询上界，必须能装入 `workspace_bytes`；装不下时在准入阶段返回 `resource_exhausted`，不临时改用无限堆内存。

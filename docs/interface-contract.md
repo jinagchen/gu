@@ -62,7 +62,7 @@ API-1.2 新增 rebuild_memory（缺省 null）、ResourceLimits、ReadScheduling
 
 | 参数 | 校验和语义 |
 | --- | --- |
-| max_queries | >0；Search/Get 合计占用上限，查询执行和 I/O 排空的资源都计入 |
+| max_queries | >0。Search 与 Get 共用名额，已接管的 I/O 完成后才归还其持有的名额 |
 | max_pending_writes | >0；含排队与尚未完成确认的写请求，数据缓冲纳入预算 |
 | max_inflight_reads | >0；所有优先级总上限 |
 | max_prefetch_reads | ≤ 总在途量，必须为需求读和后台推进保留额度；为 0 时关闭推测 |
@@ -74,6 +74,8 @@ API-1.2 新增 rebuild_memory（缺省 null）、ResourceLimits、ReadScheduling
 | prefetch_blocks | 每查询允许推测的在途块数，不能超过全局或内存上限 |
 | timeout | >0；从 Search 进入 API 起算，涵盖准入；不保证超时返回时内核已停止工作 |
 | admission_timeout | >0；从写 API 进入起，限制可撤销准入阶段；进入 WAL 后等待实际结果 |
+
+`Search` 按捕获视图的有效增量前缀和磁盘候选上限预约工作区，使用固定容量的数组按最新可见版本去重，再按距离和 ID 排序。`Get` 预约点读所需的解码和结果缓冲。名额或工作区不足时返回 `resource_exhausted`，块读取器按实际持有的租约独立计费。
 
 单个查询/写入的维度、上限和乘法先做溢出检查，再预留资源。客户端传入的 span 只需在同步调用返回前有效；写队列复制到预算内存，后台不借用调用者数组。
 

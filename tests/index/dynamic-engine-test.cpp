@@ -8,6 +8,7 @@
 #include "agent_io/index.hpp"
 #include "agent_io/storage.hpp"
 
+#include "../../src/engine/query_test_hook.hpp"
 #include "../../src/index/builder.hpp"
 #include "../../src/index/format.hpp"
 #include "../../src/index/recovery.hpp"
@@ -410,6 +411,146 @@ void TestConfirmThenVisible() {
         Require(counters.wal_bytes_written > 0, "the WAL recorded bytes");
         Require(counters.pending_write_count == 0, "no write stays pending");
     }
+}
+
+void TestDeltaSearchWorkspace() {
+    const auto fixture = Prepare("delta-search-workspace");
+    auto options = Options();
+    options.max_queries = 1;
+    auto limited = options;
+    constexpr std::uint64_t small_workspace = 48u << 10;
+    limited.memory.reserve_bytes += limited.memory.workspace_bytes - small_workspace;
+    limited.memory.workspace_bytes = small_workspace;
+    auto engine = OpenFixture(fixture, limited);
+    if (!engine) return;
+
+    const std::vector<float> query(fixture.dimension, 50.0f);
+    SearchOptions search;
+    search.k = 4;
+    search.candidate_limit = 8;
+    Require(std::holds_alternative<SearchResult>(engine->Search(query, search)),
+            "the small workspace admits the same search with an empty delta");
+
+    constexpr VectorId replaced = 991000;
+    constexpr std::uint32_t distinct = 640;
+    const auto shifted = [&](float shift) {
+        auto values = query;
+        values.front() += shift;
+        return values;
+    };
+    bool complete = std::holds_alternative<WriteReceipt>(engine->Insert(replaced, query, {}));
+    complete = std::holds_alternative<WriteReceipt>(engine->Upsert(replaced, shifted(5.0f), {})) &&
+               complete;
+    complete = std::holds_alternative<WriteReceipt>(engine->Upsert(replaced, shifted(2.0f), {})) &&
+               complete;
+    // Insert equal-distance rows in reverse ID order.
+    for (const auto id : {replaced + 2, replaced + 1})
+        complete = std::holds_alternative<WriteReceipt>(engine->Insert(id, shifted(1.0f), {})) &&
+                   complete;
+    const auto other = shifted(3.0f);
+    for (std::uint32_t offset = 3; offset < distinct && complete; ++offset)
+        complete = std::holds_alternative<WriteReceipt>(engine->Insert(replaced + offset, other, {}));
+    Require(complete, "the delta contains repeated IDs and hundreds of distinct IDs");
+    if (!complete) return;
+
+    const auto before = std::get<EngineStats>(engine->Stats());
+    const auto denied = engine->Search(query, search);
+    const auto* error = AsError(denied);
+    Require(error && error->code == ErrorCode::resource_exhausted &&
+                error->message.find("Scratch plan") != std::string::npos,
+            "the captured delta prefix makes the search exceed its scratch budget");
+    const auto after = std::get<EngineStats>(engine->Stats());
+    Require(after.io_reads_submitted == before.io_reads_submitted &&
+                after.memory_accounted_bytes == before.memory_accounted_bytes,
+            "scratch refusal starts no reads and leaves no charged workspace");
+    const auto fetched = engine->Get(replaced);
+    const auto* newest = std::get_if<StoredVector>(&fetched);
+    Require(newest && newest->version == 3 && newest->values == shifted(2.0f),
+            "Get uses the freed slot and returns the newest delta record");
+    Require(std::holds_alternative<Success>(engine->Close()), "close the limited engine");
+
+    engine = OpenFixture(fixture, options);
+    if (!engine) return;
+    const auto result = engine->Search(query, search);
+    const auto* found = std::get_if<SearchResult>(&result);
+    Require(found && found->neighbors.size() == search.k &&
+                found->metrics.delta_records_scanned == distinct + 2,
+            "sufficient workspace admits the full recovered prefix and returns k neighbors");
+    if (found && found->neighbors.size() == search.k) {
+        const auto& nearest = found->neighbors;
+        Require(nearest[0].id == replaced + 1 && nearest[0].squared_distance == 1.0 &&
+                    nearest[1].id == replaced + 2 && nearest[1].squared_distance == 1.0 &&
+                    nearest[2].id == replaced && nearest[2].version == 3 &&
+                    nearest[2].squared_distance == 4.0 &&
+                    nearest[3].id == replaced + 3 && nearest[3].squared_distance == 9.0,
+                "search deduplicates by newest version and orders by distance then ID");
+    }
+}
+
+thread_local std::binary_semaphore* query_entered = nullptr;
+thread_local std::binary_semaphore* query_resume = nullptr;
+
+void PauseAdmittedQuery() noexcept {
+    using namespace std::chrono_literals;
+    query_entered->release();
+    static_cast<void>(query_resume->try_acquire_for(10s));
+}
+
+void TestSearchGetShareAdmission() {
+    using namespace std::chrono_literals;
+    const auto fixture = Prepare("shared-query-slot");
+    auto options = Options();
+    options.max_queries = 1;
+    auto engine = OpenFixture(fixture, options);
+    if (!engine) return;
+    const auto id = fixture.identifiers.front();
+    const auto query = VectorFor(fixture, 0);
+    SearchOptions search;
+    search.timeout = 20s;
+
+    for (const bool hold_search : {true, false}) {
+        std::binary_semaphore entered(0), resume(0);
+        auto holder = std::async(std::launch::async, [&] {
+            query_entered = &entered;
+            query_resume = &resume;
+            query_test::after_admission = &PauseAdmittedQuery;
+            struct ResetHook {
+                ~ResetHook() {
+                    query_test::after_admission = nullptr;
+                    query_entered = nullptr;
+                    query_resume = nullptr;
+                }
+            } reset;
+            return hold_search
+                ? std::holds_alternative<SearchResult>(engine->Search(query, search))
+                : std::holds_alternative<StoredVector>(engine->Get(id));
+        });
+        const bool paused = entered.try_acquire_for(5s);
+        Require(paused, "the holder pauses with a shared query slot");
+        if (paused) {
+            const auto exhausted = [](const auto& result) {
+                const auto* error = AsError(result);
+                return error && error->code == ErrorCode::resource_exhausted &&
+                       error->message.find("Query admission capacity") != std::string::npos;
+            };
+            const bool rejected = hold_search
+                ? exhausted(engine->Get(id))
+                : exhausted(engine->Search(query, search));
+            Require(rejected, "the other API cannot take a second slot");
+        }
+        resume.release();
+        Require(holder.get(), "the holder completes after the pause");
+        if (!paused) return;
+        const bool admitted = hold_search
+            ? std::holds_alternative<StoredVector>(engine->Get(id))
+            : std::holds_alternative<SearchResult>(engine->Search(query, search));
+        Require(admitted, "the other API can use the slot after release");
+    }
+    const auto missing = engine->Get(991999);
+    const auto* error = AsError(missing);
+    Require(error && error->code == ErrorCode::not_found &&
+                std::holds_alternative<StoredVector>(engine->Get(id)),
+            "a failed Get releases its query slot");
 }
 
 void TestVersionsAndConflict() {
@@ -1606,6 +1747,12 @@ void TestProcessCrashRecovery() {
 }  // namespace
 
 int main(int argc, char** argv) {
+    if (argc == 2 && std::string_view(argv[1]) == "--query-budget") {
+        TestDeltaSearchWorkspace();
+        TestSearchGetShareAdmission();
+        std::printf("query budget: %d checks, %d failures\n", g_checks, g_failures);
+        return g_failures == 0 ? 0 : 1;
+    }
     if (argc == 2 && std::string_view(argv[1]) == "--close-only") {
         TestWriteAdmissionTimeoutAndClose(false);
         TestWriteAdmissionTimeoutAndClose(true);
@@ -1626,6 +1773,8 @@ int main(int argc, char** argv) {
         return RecoveryFaultChild(argv[2], NativeFault::kill_after_frame_flush);
 
     TestConfirmThenVisible();
+    TestDeltaSearchWorkspace();
+    TestSearchGetShareAdmission();
     TestVersionsAndConflict();
     TestSnapshotIsolation();
     TestConcurrentQueriesAndWrites();

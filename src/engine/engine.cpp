@@ -3,14 +3,15 @@
 #include "agent_io/storage.hpp"
 
 #include "maintenance_test_hook.hpp"
+#include "query_test_hook.hpp"
 #include "../index/delta.hpp"
 #include "../index/digest.hpp"
 #include "../index/graph.hpp"
 #include "../index/maintenance_cancellation.hpp"
 #include "../index/publish.hpp"
 #include "../index/reader.hpp"
-#include "../index/search_scratch.hpp"
 #include "../index/recovery.hpp"
+#include "../index/search_scratch.hpp"
 #include "../index/segment_writer.hpp"
 
 #include <windows.h>
@@ -22,10 +23,12 @@
 #include <cstring>
 #include <limits>
 #include <mutex>
+#include <new>
 #include <shared_mutex>
 #include <thread>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 
 namespace agent_io {
 namespace {
@@ -89,6 +92,8 @@ struct QuerySlot {
     std::atomic<std::uint32_t>* count = nullptr;
     ~QuerySlot() { if (count) --*count; }
 };
+
+constexpr auto kQueryStateBytes = sizeof(QueryReadState) + sizeof(QuerySlot) + 256;
 
 std::uint32_t BlocksPerRow(const NodeRecordLayout& layout, std::uint32_t block_bytes) {
     if (block_bytes == 0) return 1;
@@ -258,6 +263,35 @@ struct Engine::Impl {
         if (stopping.load()) return {};
         return guard;
     }
+
+    Result<std::shared_ptr<QueryReadState>> AdmitQuery() {
+        auto active = active_queries.load();
+        do {
+            if (active >= options.max_queries)
+                return Failure(ErrorCode::resource_exhausted, "Query admission capacity exhausted");
+        } while (!active_queries.compare_exchange_weak(active, active + 1));
+
+        QuerySlot rollback{&active_queries};
+        auto slot = std::make_shared<QuerySlot>();
+        slot->count = std::exchange(rollback.count, nullptr);
+        auto reads = std::make_shared<QueryReadState>();
+        reads->admission = std::move(slot);
+        return reads;
+    }
+
+    std::uint64_t QueryWorkspaceLimit() const {
+        return options.memory.workspace_bytes / options.max_queries;
+    }
+
+    Result<Success> ReserveQueryWorkspace(QueryReadState& reads, std::uint64_t scratch_bytes) {
+        const auto limit = QueryWorkspaceLimit();
+        if (limit < kQueryStateBytes || scratch_bytes > limit - kQueryStateBytes)
+            return Failure(ErrorCode::resource_exhausted, "Query scratch exceeds per-query workspace");
+        auto reservation = governor->TryReserve(
+            {MemoryRegion::workspace, scratch_bytes + kQueryStateBytes});
+        if (const auto* error = std::get_if<Error>(&reservation)) return *error;
+        reads.workspace = std::get<std::shared_ptr<const BudgetReservation>>(std::move(reservation));
+        return Success{};
     }
 
     void RequestStop() {
@@ -310,6 +344,21 @@ struct Engine::Impl {
             view.deltas[view.delta_count] = delta->CapturePin();
             ++view.delta_count;
         }
+    }
+
+    DeltaPin VisibleDeltaPrefix(const ReadView& snapshot) const {
+        if (!delta) return {};
+        for (std::uint32_t index = 0; index < snapshot.delta_count; ++index) {
+            auto pin = snapshot.deltas[index];
+            if (pin.segment != delta->CurrentSegmentId()) continue;
+            // The single active layer stores WAL sequences in ascending order.
+            pin.committed_prefix = (std::min)(pin.committed_prefix, delta->CommittedCount());
+            while (pin.committed_prefix &&
+                   delta->VersionAt(pin.committed_prefix - 1) > snapshot.snapshot_sequence)
+                --pin.committed_prefix;
+            return pin;
+        }
+        return {};
     }
 
     // True when the ID already has a row in a published segment, i.e. the
@@ -1620,7 +1669,7 @@ Result<WriteReceipt> Engine::Impl::ApplyWrite(WalOperation operation, VectorId i
 }
 
 Result<SearchResult> Engine::Search(std::span<const float> query,
-                                    const SearchOptions& options) {
+                                    const SearchOptions& options) try {
     const auto started = std::chrono::steady_clock::now();
     if (!impl_) return Failure(ErrorCode::closed, "Engine is closed");
     Impl& impl = *impl_;
@@ -1643,13 +1692,9 @@ Result<SearchResult> Engine::Search(std::span<const float> query,
         return Failure(ErrorCode::invalid_argument, "Query dimension does not match the index");
     if (!AllFinite(query))
         return Failure(ErrorCode::invalid_argument, "Query vector must contain finite float32 values");
-    auto slot = std::make_shared<QuerySlot>();
-    auto active = impl.active_queries.load();
-    do {
-        if (active >= impl.options.max_queries)
-            return Failure(ErrorCode::resource_exhausted, "Query admission capacity exhausted");
-    } while (!impl.active_queries.compare_exchange_weak(active, active + 1));
-    slot->count = &impl.active_queries;
+    auto admission = impl.AdmitQuery();
+    if (const auto* error = std::get_if<Error>(&admission)) return *error;
+    auto query_reads = std::get<std::shared_ptr<QueryReadState>>(std::move(admission));
     ReadViewLease lease;
     lease.view = impl.view;
     lease.lifetime = impl.lifetime;
@@ -1663,125 +1708,121 @@ Result<SearchResult> Engine::Search(std::span<const float> query,
         return result;
     }
 
-    const std::uint32_t query_share = (std::max)(1u, impl.options.max_queries);
-    const std::uint64_t per_query_workspace = impl.options.memory.workspace_bytes / query_share;
+    const auto delta_pin = impl.VisibleDeltaPrefix(lease.view);
+    const auto workspace_limit = impl.QueryWorkspaceLimit();
     CandidateBudget budget;
     budget.total_limit = options.candidate_limit;
     budget.per_segment_limit = (std::min)(std::uint32_t{64}, budget.total_limit);
     budget.delta_row_limit = impl.options.resources.max_retained_delta_vectors;
-    budget.workspace_bytes = per_query_workspace;
+    budget.workspace_bytes = workspace_limit > kQueryStateBytes ? workspace_limit - kQueryStateBytes : 0;
 
-    const auto layout = impl.manifest.layout;
-    const std::uint32_t blocks_per_row = BlocksPerRow(layout, impl.manifest.block_bytes);
-    const auto visited_cap = (std::max)(SearchVisitedLimit(budget.total_limit, layout.max_degree),
-                                        std::uint64_t{kSearchEntrySeeds + 1});
     ScratchRequest scratch;
     scratch.dimension = impl.manifest.dimension;
     scratch.budget = budget;
-    scratch.delta_slots = 0;
+    scratch.delta_slots = delta_pin.committed_prefix;
     scratch.segment_count = lease.view.segment_count;
-    scratch.max_degree = layout.max_degree;
-    scratch.copy_buffer_blocks = layout.max_degree + blocks_per_row;
     scratch.block_bytes = impl.manifest.block_bytes;
-    // The project-native adapter stores raw vectors: no compressed codes are
-    // allocated, which is a proof by construction rather than an estimate.
+    const auto& layout = impl.manifest.layout;
+    const auto blocks_per_row = BlocksPerRow(layout, scratch.block_bytes);
+    const auto visited_cap = (std::max)(SearchVisitedLimit(budget.total_limit, layout.max_degree),
+                                        std::uint64_t{kSearchEntrySeeds + 1});
+    scratch.max_degree = layout.max_degree;
+    // Only multi-block rows need an adapter copy. The reader charges its leases separately.
+    scratch.copy_buffer_blocks = blocks_per_row > 1 ? blocks_per_row : 0;
+    // The native adapter stores raw vectors and allocates no compressed codes.
     scratch.pq_scratch_bytes = std::uint64_t{0};
-    scratch.navigation_scratch_bytes = visited_cap * 32 + layout.max_degree * 16 +
-        static_cast<std::uint64_t>(budget.total_limit) * 32 + 4096;
-    if (blocks_per_row > 1)
-        *scratch.navigation_scratch_bytes += static_cast<std::uint64_t>(
-            (std::min)(blocks_per_row, impl.options.max_inflight_reads)) * sizeof(BlockLocation);
+    // Cover the visited hash nodes and buckets, frontier capacity (including
+    // vector growth) and the temporary neighbor lists in the native adapter.
+    scratch.navigation_scratch_bytes = visited_cap * 160 + layout.max_degree * 32 + 4096;
+    if (blocks_per_row > 1) {
+        const auto row_batch_blocks = (std::min)(blocks_per_row, impl.options.max_inflight_reads);
+        *scratch.navigation_scratch_bytes +=
+            static_cast<std::uint64_t>(row_batch_blocks) * sizeof(BlockLocation);
+    }
     const auto plan = ComputeScratchPlan(scratch);
     if (const auto* error = std::get_if<Error>(&plan)) return *error;
 
-    auto reservation = impl.governor->TryReserve(
-        MemoryCharge{MemoryRegion::workspace,
-            std::get<ScratchPlan>(plan).total_bytes + sizeof(QueryReadState) + 256});
-    if (const auto* error = std::get_if<Error>(&reservation)) return *error;
-    auto query_reads = std::make_shared<QueryReadState>();
-    query_reads->admission = slot;
-    query_reads->workspace = std::get<std::shared_ptr<const BudgetReservation>>(std::move(reservation));
+    const auto reserved = impl.ReserveQueryWorkspace(*query_reads, std::get<ScratchPlan>(plan).total_bytes);
+    if (const auto* error = std::get_if<Error>(&reserved)) return *error;
     if (impl.options.io_backend == IoBackend::windows_iocp &&
         impl.options.cache_policy == CachePolicy::clock && impl.options.memory.cache_bytes)
         query_reads->prefetch_limit = options.prefetch_blocks;
     QueryReadScope read_scope(query_reads);
+    query_test::ObserveAdmission();
 
-    const ExpansionRequest request{query, lease, budget, options.k, deadline,
-                                   query_reads->prefetch_limit};
-    auto expanded = impl.adapter->Expand(request);
-    if (const auto* error = std::get_if<Error>(&expanded)) return *error;
-    auto expansion = std::get<ExpansionResult>(std::move(expanded));
-
-    const std::span<const Candidate> candidate_view(expansion.candidates);
-    const RefinementRequest refine_request{candidate_view, query, lease, budget, deadline};
-    auto refined = impl.adapter->Refine(refine_request);
+    bool candidate_limit_reached = false;
+    auto refined = [&]() -> Result<std::vector<Candidate>> {
+        const ExpansionRequest request{query, lease, budget, options.k, deadline,
+                                       query_reads->prefetch_limit};
+        auto expanded = impl.adapter->Expand(request);
+        if (const auto* error = std::get_if<Error>(&expanded)) return *error;
+        const auto& expansion = std::get<ExpansionResult>(expanded);
+        candidate_limit_reached = expansion.candidate_limit_reached;
+        const RefinementRequest refine_request{expansion.candidates, query, lease, budget, deadline};
+        return impl.adapter->Refine(refine_request);
+    }();
     if (const auto* error = std::get_if<Error>(&refined)) return *error;
     const auto& candidates = std::get<std::vector<Candidate>>(refined);
 
-    // Scan the entire active delta so its newest record for an ID wins even
-    // when the vector moved farther away from the query.
-    struct ScoredVersion {
-        Sequence version;
-        double distance;
-        SegmentId segment;
-    };
-    std::unordered_map<VectorId, ScoredVersion> ranked;
-    const auto consider = [&ranked](VectorId candidate_id, Sequence version, double distance,
-                                    SegmentId segment) {
-        const auto existing = ranked.find(candidate_id);
-        if (existing == ranked.end() || existing->second.version < version)
-            ranked[candidate_id] = {version, distance, segment};
+    const auto required = (std::min)(std::uint64_t{options.k}, lease.view.live_count);
+    if (candidates.size() > budget.total_limit)
+        return Failure(ErrorCode::resource_exhausted, "Refined candidates exceed their reservation");
+    const auto capacity = static_cast<std::uint64_t>(candidates.size()) + delta_pin.committed_prefix;
+    if (capacity > (std::numeric_limits<std::size_t>::max)() / sizeof(RankedNeighbor))
+        return Failure(ErrorCode::resource_exhausted, "Ranked candidate array exceeds its reservation");
+    if (capacity < required)
+        return Failure(ErrorCode::search_incomplete,
+                       "Candidate budget did not produce enough visible neighbors");
+    auto ranked = std::make_unique_for_overwrite<RankedNeighbor[]>(static_cast<std::size_t>(capacity));
+    std::size_t ranked_count = 0;
+    const auto append = [&](VectorId id, Sequence version, double distance, SegmentId segment) {
+        ranked[ranked_count] = RankedNeighbor{{id, version, distance}, segment, ranked_count};
+        ++ranked_count;
     };
     for (const auto& candidate : candidates) {
         if (!candidate.exact_distance.has_value()) continue;
-        consider(candidate.id, candidate.version, *candidate.exact_distance, candidate.segment);
+        append(candidate.id, candidate.version, *candidate.exact_distance, candidate.segment);
     }
-    std::uint64_t delta_scanned = 0;
-    if (impl.delta) {
-        for (std::uint32_t delta_index = 0; delta_index < lease.view.delta_count; ++delta_index) {
-            const auto& pin = lease.view.deltas[delta_index];
-            // A pin from before a checkpoint names a retired segment; its
-            // records are in a segment file by now, not in this layer.
-            if (pin.segment != impl.delta->CurrentSegmentId()) continue;
-            for (std::uint32_t index = 0; index < pin.committed_prefix; ++index) {
-                const auto version = impl.delta->VersionAt(index);
-                if (version > lease.view.snapshot_sequence) continue;
-                ++delta_scanned;
-                const auto values = impl.delta->ValuesAt(index);
-                consider(impl.delta->IdAt(index), version,
-                         SquaredL2(query.data(), values.data(), impl.manifest.dimension), pin.segment);
-            }
-        }
+    // Keep the newest row even when its vector moved farther from the query.
+    for (std::uint32_t index = 0; index < delta_pin.committed_prefix; ++index) {
+        if (index % 128 == 0 && std::chrono::steady_clock::now() >= deadline)
+            return Failure(ErrorCode::deadline_exceeded, "Search timed out scanning delta");
+        const auto values = impl.delta->ValuesAt(index);
+        append(impl.delta->IdAt(index), impl.delta->VersionAt(index),
+               SquaredL2(query.data(), values.data(), impl.manifest.dimension), delta_pin.segment);
     }
 
-    std::vector<Neighbor> ordered;
-    ordered.reserve(ranked.size());
-    for (const auto& item : ranked) {
-        Neighbor neighbour;
-        neighbour.id = item.first;
-        neighbour.version = item.second.version;
-        neighbour.squared_distance = item.second.distance;
-        ordered.push_back(neighbour);
-    }
-    std::sort(ordered.begin(), ordered.end(), [](const Neighbor& left, const Neighbor& right) {
-        if (left.squared_distance != right.squared_distance)
-            return left.squared_distance < right.squared_distance;
-        return left.id < right.id;
+    const auto by_id_and_version = [](const RankedNeighbor& left, const RankedNeighbor& right) {
+        if (left.neighbor.id != right.neighbor.id) return left.neighbor.id < right.neighbor.id;
+        if (left.neighbor.version != right.neighbor.version)
+            return left.neighbor.version > right.neighbor.version;
+        return left.order < right.order;
+    };
+    auto* const first = ranked.get();
+    auto* const last = first + ranked_count;
+    std::sort(first, last, by_id_and_version);
+    auto* const unique_end = std::unique(first, last,
+        [](const RankedNeighbor& left, const RankedNeighbor& right) {
+            return left.neighbor.id == right.neighbor.id;
+        });
+    std::sort(first, unique_end, [](const RankedNeighbor& left, const RankedNeighbor& right) {
+        if (left.neighbor.squared_distance != right.neighbor.squared_distance)
+            return left.neighbor.squared_distance < right.neighbor.squared_distance;
+        return left.neighbor.id < right.neighbor.id;
     });
-    const auto required = (std::min)(std::uint64_t{options.k}, lease.view.live_count);
-    std::size_t visible = 0;
-    for (const auto& neighbor : ordered) {
-        if (visible == required) break;
+    result.neighbors.reserve(static_cast<std::size_t>(required));
+    for (const auto& row : std::span(first, unique_end)) {
+        if (result.neighbors.size() == required) break;
         if (std::chrono::steady_clock::now() >= deadline)
             return Failure(ErrorCode::deadline_exceeded, "Search timed out validating versions");
+        const auto& neighbor = row.neighbor;
         // The graph search can miss an updated row. Check any segment that
         // could contain a newer version before returning the older candidate.
-        const auto origin = ranked.at(neighbor.id).segment;
         bool superseded = false;
         for (std::uint32_t index = 0; index < lease.view.segment_count; ++index) {
             const auto& segment = lease.view.segments[index];
             // Each segment already retains only its newest row for an ID.
-            if (segment.id == origin || segment.covered_sequence <= neighbor.version) continue;
+            if (segment.id == row.segment || segment.covered_sequence <= neighbor.version) continue;
             const auto found = impl.access->FindId(segment.id, neighbor.id, deadline);
             if (const auto* error = std::get_if<Error>(&found)) return *error;
             const auto& entry = std::get<std::optional<VersionDirectoryEntry>>(found);
@@ -1791,32 +1832,47 @@ Result<SearchResult> Engine::Search(std::span<const float> query,
                 break;
             }
         }
-        if (!superseded) ordered[visible++] = neighbor;
+        if (!superseded) result.neighbors.push_back(neighbor);
     }
-    if (visible < required)
+    if (result.neighbors.size() < required)
         return Failure(ErrorCode::search_incomplete,
                        "Candidate budget did not produce enough visible neighbors");
-    ordered.resize(visible);
-    result.neighbors = std::move(ordered);
     result.metrics.cache_hits = query_reads->cache_hits;
     result.metrics.cache_misses = query_reads->cache_misses;
     result.metrics.logical_block_demands = result.metrics.cache_hits + result.metrics.cache_misses;
-    result.metrics.delta_records_scanned = delta_scanned;
-    result.metrics.candidate_limit_reached = expansion.candidate_limit_reached;
+    result.metrics.delta_records_scanned = delta_pin.committed_prefix;
+    result.metrics.candidate_limit_reached = candidate_limit_reached;
     result.metrics.elapsed_ns = static_cast<std::uint64_t>(
         std::chrono::duration_cast<std::chrono::nanoseconds>(
             std::chrono::steady_clock::now() - started).count());
     return result;
+} catch (const std::bad_alloc&) {
+    return Error{ErrorCode::resource_exhausted, {}};
 }
 
-Result<StoredVector> Engine::Get(VectorId id) {
+Result<StoredVector> Engine::Get(VectorId id) try {
     if (!impl_) return Failure(ErrorCode::closed, "Engine is closed");
     Impl& impl = *impl_;
     const auto admitted = impl.AdmitOperation();
     if (!admitted) return Failure(ErrorCode::closed, "Engine is closed");
     if (id == 0) return Failure(ErrorCode::invalid_argument, "Logical ID must be non-zero");
     std::shared_lock guard(impl.mutex);
+    auto admission = impl.AdmitQuery();
+    if (const auto* error = std::get_if<Error>(&admission)) return *error;
+    auto query_reads = std::get<std::shared_ptr<QueryReadState>>(std::move(admission));
     const auto& view = impl.view;
+    const auto& layout = impl.manifest.layout;
+    const auto blocks = BlocksPerRow(layout, impl.manifest.block_bytes);
+    auto scratch_bytes = static_cast<std::uint64_t>(impl.manifest.dimension) * sizeof(float) +
+                         static_cast<std::uint64_t>(layout.max_degree) * sizeof(NativeNodeId) + 256;
+    if (blocks > 1)
+        scratch_bytes += layout.row_bytes +
+            static_cast<std::uint64_t>((std::min)(blocks, impl.options.max_inflight_reads)) *
+                sizeof(BlockLocation);
+    const auto reserved = impl.ReserveQueryWorkspace(*query_reads, scratch_bytes);
+    if (const auto* error = std::get_if<Error>(&reserved)) return *error;
+    QueryReadScope read_scope(query_reads);
+    query_test::ObserveAdmission();
 
     // The delta answers first when it holds a newer version, because the graph
     // predates it. Both sides are filtered by the captured snapshot, so a Get
@@ -1824,21 +1880,14 @@ Result<StoredVector> Engine::Get(VectorId id) {
     std::uint32_t delta_slot = 0;
     Sequence delta_version = 0;
     bool has_delta = false;
-    if (impl.delta) {
-        for (std::uint32_t delta_index = 0; delta_index < view.delta_count; ++delta_index) {
-            const auto& pin = view.deltas[delta_index];
-            if (pin.segment != impl.delta->CurrentSegmentId()) continue;
-            for (std::uint32_t index = 0; index < pin.committed_prefix; ++index) {
-                if (impl.delta->IdAt(index) != id) continue;
-                const auto version = impl.delta->VersionAt(index);
-                if (version > view.snapshot_sequence) continue;
-                if (!has_delta || version > delta_version) {
-                    has_delta = true;
-                    delta_version = version;
-                    delta_slot = index;
-                }
-            }
-        }
+    const auto pin = impl.VisibleDeltaPrefix(view);
+    for (auto prefix = pin.committed_prefix; prefix != 0; --prefix) {
+        const auto index = prefix - 1;
+        if (impl.delta->IdAt(index) != id) continue;
+        has_delta = true;
+        delta_version = impl.delta->VersionAt(index);
+        delta_slot = index;
+        break;
     }
 
     std::optional<VersionDirectoryEntry> best;
@@ -1867,7 +1916,7 @@ Result<StoredVector> Engine::Get(VectorId id) {
         return stored;
     }
     if (!best.has_value()) return Failure(ErrorCode::not_found, "Logical ID is not visible");
-    const auto stored = impl.access->ReadVector(best_segment, best->node, view.snapshot_sequence);
+    auto stored = impl.access->ReadVector(best_segment, best->node, view.snapshot_sequence);
     if (const auto* error = std::get_if<Error>(&stored)) {
         if (error->code == ErrorCode::not_found)
             return Failure(ErrorCode::not_found, "Logical ID is not visible at this snapshot");
@@ -1877,7 +1926,9 @@ Result<StoredVector> Engine::Get(VectorId id) {
     if (vector.id != id)
         return Failure(ErrorCode::corruption,
                        "The version directory points at a row that holds another ID");
-    return vector;
+    return std::get<StoredVector>(std::move(stored));
+} catch (const std::bad_alloc&) {
+    return Error{ErrorCode::resource_exhausted, {}};
 }
 
 Result<WriteReceipt> Engine::Insert(VectorId id, std::span<const float> values,
