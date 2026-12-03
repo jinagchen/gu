@@ -79,7 +79,7 @@ API-1.2 新增 rebuild_memory（缺省 null）、ResourceLimits、ReadScheduling
 
 Ready 状态支持多个线程并发 Search/Get/Insert/Upsert/Stats。Checkpoint 同一时间最多一个执行中的请求，可合并目标或返回 resource_exhausted；不能启动多个无界后台全量构建。
 
-Close 可以与普通调用重叠，但同一时间只由一个线程执行 Close；先停止新准入，再等已准入调用和 I/O 完成。析构与任何成员调用不得并发，对象生命周期由调用方负责。
+Close 可以与普通调用重叠，关闭过程只执行一次。停止新准入后，Close 等待后台线程、已准入调用和 I/O 结束。析构与任何成员调用不得并发，对象生命周期由调用方负责。
 
 查询和写入等待视图锁时使用调用的原始截止时间。独占等待者进入视图锁准入后，后续查询要等该等待者取得锁。写入在此阶段到期返回 `deadline_exceeded`，无已尝试的 WAL 序号。
 

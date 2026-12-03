@@ -27,6 +27,7 @@
 #include <memory>
 #include <semaphore>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <vector>
 
@@ -811,11 +812,15 @@ void TestWriteFaultsAtEngineBoundary() {
     }
 }
 
-void TestWriteAdmissionTimeoutAndClose() {
+void TestWriteAdmissionTimeoutAndClose(bool background_maintenance) {
     using namespace std::chrono_literals;
-    auto fixture = Prepare("admission-close");
+    auto fixture = Prepare(background_maintenance ? "admission-close-worker" : "admission-close");
     auto options = Options();
     options.max_pending_writes = 1;
+    if (background_maintenance) {
+        options.rebuild_memory = options.memory;
+        options.maintenance_interval = 1ms;
+    }
     auto engine = OpenFixture(fixture, options);
     if (!engine) return;
     std::binary_semaphore entered(0), resume(0);
@@ -842,14 +847,43 @@ void TestWriteAdmissionTimeoutAndClose() {
     });
     auto closing = std::async(std::launch::async, [&] { return engine->Close(); });
     const bool woke = queued.wait_for(5s) == std::future_status::ready;
+    // Once the queued writer sees the stop request, Close is running and the
+    // stalled writer still owns the view. Start a second Close in that window.
+    std::binary_semaphore second_started(0);
+    auto closing_again = std::async(std::launch::async, [&] {
+        second_started.release();
+        return engine->Close();
+    });
+    const bool both_wait = second_started.try_acquire_for(5s) &&
+                           closing_again.wait_for(20ms) == std::future_status::timeout &&
+                           closing.wait_for(0ms) == std::future_status::timeout;
+    const auto is_closed = [](const auto& result) {
+        const auto* error = AsError(result);
+        return error && error->code == ErrorCode::closed;
+    };
+    auto late_calls = std::async(std::launch::async, [&] {
+        return is_closed(engine->Stats()) && is_closed(engine->Get(kTailConfirmed)) &&
+               is_closed(engine->Search(kFirstValues, {})) &&
+               is_closed(engine->Insert(kTailTorn, kNextValues, {})) &&
+               is_closed(engine->Upsert(kTailConfirmed, kNextValues, {})) &&
+               is_closed(engine->Checkpoint(5s)) &&
+               is_closed(engine->QuiesceReads(std::chrono::steady_clock::now() + 5s));
+    });
+    const bool late_finished = late_calls.wait_for(5s) == std::future_status::ready;
     resume.release();
     Require(woke, "closing wakes a waiting writer while the active one is stalled");
-    const auto closed = queued.get();
-    Require(AsError(closed) && AsError(closed)->code == ErrorCode::closed,
-            "the queued writer is refused during close");
+    Require(is_closed(queued.get()), "the queued writer is refused during close");
+    Require(both_wait, "both Close calls wait for the active writer");
+    Require(late_calls.get() && late_finished, "once closing starts, new calls fail without the view");
     Require(HasReceipt(active.get(), kTailConfirmed, 1),
             "an already active write can finish before close");
-    Require(!AsError(closing.get()), "close completes");
+    const auto first_close = closing.get();
+    const auto second_close = closing_again.get();
+    Require(!AsError(first_close) && !AsError(second_close),
+            "both concurrent Close calls complete after the active writer");
+    auto reopened = OpenFixture(fixture, Options());
+    Require(reopened && HasVector(*reopened, kTailConfirmed, 1, kFirstValues),
+            "close releases the index lock and preserves the active write for reopen");
 }
 
 void TestViewAdmissionHonorsDeadlines() {
@@ -1536,6 +1570,12 @@ void TestProcessCrashRecovery() {
 }  // namespace
 
 int main(int argc, char** argv) {
+    if (argc == 2 && std::string_view(argv[1]) == "--close-only") {
+        TestWriteAdmissionTimeoutAndClose(false);
+        TestWriteAdmissionTimeoutAndClose(true);
+        std::printf("close: %d checks, %d failures\n", g_checks, g_failures);
+        return g_failures == 0 ? 0 : 1;
+    }
     if (argc == 2 && std::string_view(argv[1]) == "--prepare-recovery-study")
         return PrepareRecoveryStudy();
     if (argc == 3 && std::string_view(argv[1]) == "--measure-recovery-study")
@@ -1560,7 +1600,8 @@ int main(int argc, char** argv) {
     TestEmptyLatestWalIsAdopted();
     TestRotatedEmptyWalIsAdopted();
     TestWriteFaultsAtEngineBoundary();
-    TestWriteAdmissionTimeoutAndClose();
+    TestWriteAdmissionTimeoutAndClose(false);
+    TestWriteAdmissionTimeoutAndClose(true);
     TestViewAdmissionHonorsDeadlines();
     TestRecoveryIoFailuresAndRetry();
     TestCompleteUnrepliedFrameReplays();

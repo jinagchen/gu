@@ -163,7 +163,12 @@ struct Engine::Impl {
     std::uint64_t live_count = 0;
     std::atomic<std::uint32_t> active_queries{0};
     mutable ViewMutex mutex;
-    bool closed = false;
+
+    // An admitted foreground call holds a shared lock until it has finished
+    // using the engine. Shutdown takes the exclusive lock after closing admission.
+    std::shared_mutex operations_mutex;
+    std::atomic<bool> stopping{false};
+    std::once_flag shutdown_once;
 
     // --- stage 6: durable writes ---------------------------------------
     std::filesystem::path wal_directory;
@@ -199,8 +204,6 @@ struct Engine::Impl {
     std::mutex maintenance_wait_mutex;
     std::condition_variable_any maintenance_cv;
     std::thread maintenance;
-    std::atomic<bool> stopping{false};
-    std::atomic<bool> shut_down{false};
     std::uint64_t checkpoint_bytes_written = 0;
     std::uint64_t merge_bytes_written = 0;
     std::uint64_t checkpoints_completed = 0;
@@ -222,9 +225,21 @@ struct Engine::Impl {
     // correctness; the queue is retried on every maintenance tick.
     std::vector<std::filesystem::path> recycle_queue;
 
-    ~Impl() {
-        RequestStop();
-        Shutdown();
+    ~Impl() noexcept {
+        try {
+            static_cast<void>(Shutdown());
+        } catch (...) {
+            // Best effort if shutdown coordination itself fails during destruction.
+            if (lock != INVALID_HANDLE_VALUE) CloseHandle(lock);
+        }
+    }
+
+    std::shared_lock<std::shared_mutex> AdmitOperation() {
+        if (stopping.load()) return {};
+        std::shared_lock guard(operations_mutex);
+        if (stopping.load()) return {};
+        return guard;
+    }
     }
 
     void RequestStop() {
@@ -236,20 +251,25 @@ struct Engine::Impl {
         maintenance_cv.notify_all();
     }
 
-    // A checkpoint or merge that is already staging would otherwise publish
-    // into a closed engine and leave its directory behind, so teardown waits
-    // for the maintenance thread to come back before anything is released.
-    void JoinMaintenance() {
-        if (maintenance.joinable()) maintenance.join();
+    void Shutdown() {
+        std::call_once(shutdown_once, [this] { ShutdownOnce(); });
     }
 
-    void Shutdown() {
-        JoinMaintenance();
-        if (shut_down.exchange(true)) return;
+    void ShutdownOnce() {
+        RequestStop();
+        // The worker may be waiting for the view or maintenance lock. Join it
+        // without holding either, so work already in progress can finish.
+        if (maintenance.joinable()) maintenance.join();
+        {
+            // Every admitted operation has finished once this lock is acquired.
+            const std::unique_lock drained(operations_mutex);
+        }
+
         if (wal) static_cast<void>(wal->Close());
         wal.reset();
         delta.reset();
         if (reader) static_cast<void>(reader->Drain());
+        access = nullptr;
         adapter.reset();
         reader.reset();
         backend.reset();
@@ -259,7 +279,6 @@ struct Engine::Impl {
             CloseHandle(lock);
             lock = INVALID_HANDLE_VALUE;
         }
-        closed = true;
     }
 
     // Rebuilds the snapshot the readers see. Called under the publication lock
@@ -352,12 +371,7 @@ struct Engine::Impl {
 
 Engine::Engine(std::unique_ptr<Impl> impl) : impl_(std::move(impl)) {}
 
-Engine::~Engine() {
-    if (impl_) {
-        impl_->RequestStop();
-        impl_->Shutdown();
-    }
-}
+Engine::~Engine() = default;
 
 Result<Success> Engine::Impl::RotateWalAfter(Sequence sequence) {
     if (!wal) return Success{};
@@ -648,7 +662,7 @@ Result<CheckpointReceipt> Engine::Impl::RunCheckpointLocked() {
     std::shared_ptr<const BudgetReservation> workspace;
     {
         std::unique_lock guard(mutex);
-        if (closed) return Failure(ErrorCode::closed, "Engine is closed");
+        if (stopping.load()) return Failure(ErrorCode::closed, "Engine is closed");
         if (recovery_required) return Error{ErrorCode::recovery_required, recovery_message};
         if (!delta)
             return Failure(ErrorCode::unsupported,
@@ -740,7 +754,7 @@ Result<CheckpointReceipt> Engine::Impl::RunCheckpointLocked() {
 
     std::unique_lock guard(mutex);
     std::lock_guard<std::mutex> publication(publication_mutex);
-    if (closed) {
+    if (stopping.load()) {
         QueueRecycle(segment_directory);
         return Failure(ErrorCode::closed, "Engine closed while the checkpoint was staged");
     }
@@ -825,7 +839,7 @@ Result<Success> Engine::Impl::RunCompaction(std::chrono::milliseconds timeout) {
     std::unordered_set<SegmentId> compacted;
     {
         std::shared_lock guard(mutex);
-        if (closed) return Failure(ErrorCode::closed, "Engine is closed");
+        if (stopping.load()) return Failure(ErrorCode::closed, "Engine is closed");
         if (recovery_required) return Error{ErrorCode::recovery_required, recovery_message};
         if (manifest.segment_count < 2) return Success{};
         const auto retiring = recycle_pending.load();
@@ -949,7 +963,7 @@ Result<Success> Engine::Impl::RunCompaction(std::chrono::milliseconds timeout) {
 
     std::unique_lock guard(mutex);
     std::lock_guard<std::mutex> publication(publication_mutex);
-    if (closed) {
+    if (stopping.load()) {
         QueueRecycle(segment_directory);
         return Failure(ErrorCode::closed, "Engine closed while the merge was staged");
     }
@@ -1030,7 +1044,7 @@ void Engine::Impl::MaintenanceLoop() {
         std::uint32_t segments = 0;
         {
             std::shared_lock guard(mutex);
-            if (closed || recovery_required || !delta) continue;
+            if (stopping.load() || recovery_required || !delta) continue;
             committed = delta->CommittedCount();
             capacity = delta->SlotCapacity();
             segments = manifest.segment_count;
@@ -1049,7 +1063,7 @@ void Engine::Impl::MaintenanceLoop() {
             static_cast<void>(RunCheckpoint(std::chrono::seconds(60)));
             previous_committed = 0;
             std::shared_lock guard(mutex);
-            segments = closed ? segments : manifest.segment_count;
+            segments = manifest.segment_count;
         }
         if (needs_slot || segments > options.max_delta_segments ||
             (segments >= 2 && CheckpointNeedsMerge(segments))) {
@@ -1305,6 +1319,8 @@ Result<WriteReceipt> Engine::Impl::ApplyWrite(WalOperation operation, VectorId i
                                               std::span<const float> values,
                                               const WriteOptions& write_options) {
     const auto started = std::chrono::steady_clock::now();
+    const auto admitted = AdmitOperation();
+    if (!admitted) return Failure(ErrorCode::closed, "Engine is closed");
     if (id == 0) return Failure(ErrorCode::invalid_argument, "Logical ID must be non-zero");
     if (!AllFinite(values))
         return Failure(ErrorCode::invalid_argument,
@@ -1341,7 +1357,7 @@ Result<WriteReceipt> Engine::Impl::ApplyWrite(WalOperation operation, VectorId i
     std::unique_lock guard(mutex, deadline);
     if (!guard.owns_lock())
         return Failure(ErrorCode::deadline_exceeded, "Write timed out waiting for the view");
-    if (closed || stopping.load()) return Failure(ErrorCode::closed, "Engine is closing");
+    if (stopping.load()) return Failure(ErrorCode::closed, "Engine is closing");
     if (recovery_required) return Error{ErrorCode::recovery_required, recovery_message};
     if (values.size() != manifest.dimension)
         return Failure(ErrorCode::invalid_argument, "Write vector dimension mismatch");
@@ -1464,6 +1480,8 @@ Result<SearchResult> Engine::Search(std::span<const float> query,
     const auto started = std::chrono::steady_clock::now();
     if (!impl_) return Failure(ErrorCode::closed, "Engine is closed");
     Impl& impl = *impl_;
+    const auto admitted = impl.AdmitOperation();
+    if (!admitted) return Failure(ErrorCode::closed, "Engine is closed");
     if (options.k == 0 || options.k > options.candidate_limit)
         return Failure(ErrorCode::invalid_argument, "k must be within the candidate limit");
     if (options.candidate_limit == 0 || options.candidate_limit > 4096)
@@ -1477,7 +1495,6 @@ Result<SearchResult> Engine::Search(std::span<const float> query,
     std::shared_lock guard(impl.mutex, deadline);
     if (!guard.owns_lock() || std::chrono::steady_clock::now() >= deadline)
         return Failure(ErrorCode::deadline_exceeded, "Search timed out waiting for the view");
-    if (impl.closed) return Failure(ErrorCode::closed, "Engine is closed");
     if (query.size() != impl.manifest.dimension)
         return Failure(ErrorCode::invalid_argument, "Query dimension does not match the index");
     if (!AllFinite(query))
@@ -1648,9 +1665,10 @@ Result<SearchResult> Engine::Search(std::span<const float> query,
 Result<StoredVector> Engine::Get(VectorId id) {
     if (!impl_) return Failure(ErrorCode::closed, "Engine is closed");
     Impl& impl = *impl_;
+    const auto admitted = impl.AdmitOperation();
+    if (!admitted) return Failure(ErrorCode::closed, "Engine is closed");
     if (id == 0) return Failure(ErrorCode::invalid_argument, "Logical ID must be non-zero");
     std::shared_lock guard(impl.mutex);
-    if (impl.closed) return Failure(ErrorCode::closed, "Engine is closed");
     const auto& view = impl.view;
 
     // The delta answers first when it holds a newer version, because the graph
@@ -1729,6 +1747,8 @@ Result<WriteReceipt> Engine::Upsert(VectorId id, std::span<const float> values,
 
 Result<CheckpointReceipt> Engine::Checkpoint(std::chrono::milliseconds timeout) {
     if (!impl_) return Failure(ErrorCode::closed, "Engine is closed");
+    const auto admitted = impl_->AdmitOperation();
+    if (!admitted) return Failure(ErrorCode::closed, "Engine is closed");
     if (timeout.count() <= 0)
         return Failure(ErrorCode::invalid_argument, "Checkpoint timeout must be positive");
     return impl_->RunCheckpoint(timeout);
@@ -1736,6 +1756,8 @@ Result<CheckpointReceipt> Engine::Checkpoint(std::chrono::milliseconds timeout) 
 
 Result<EngineStats> Engine::Stats() const {
     if (!impl_) return Failure(ErrorCode::closed, "Engine is closed");
+    const auto admitted = impl_->AdmitOperation();
+    if (!admitted) return Failure(ErrorCode::closed, "Engine is closed");
     const Impl& impl = *impl_;
     std::shared_lock guard(impl.mutex);
     EngineStats stats;
@@ -1790,28 +1812,15 @@ Result<EngineStats> Engine::Stats() const {
 
 Result<Success> Engine::QuiesceReads(std::chrono::steady_clock::time_point deadline) {
     if (!impl_) return Failure(ErrorCode::closed, "Engine is closed");
+    const auto admitted = impl_->AdmitOperation();
+    if (!admitted) return Failure(ErrorCode::closed, "Engine is closed");
     std::shared_lock guard(impl_->mutex);
-    if (impl_->closed) return Failure(ErrorCode::closed, "Engine is closed");
     return impl_->reader->Quiesce(deadline);
 }
 
 Result<Success> Engine::Close() {
     if (!impl_) return Failure(ErrorCode::closed, "Engine is closed");
-    Impl& impl = *impl_;
-    // The maintenance worker may be waiting for the view lock, so it is told to
-    // stop before the lock is taken, and joined before the engine is marked
-    // closed: a merge that is already staging still gets to publish or discard
-    // itself instead of racing the teardown. Waiting inside the critical
-    // section would deadlock.
-    impl.RequestStop();
-    impl.JoinMaintenance();
-    const std::lock_guard maintenance_guard(impl.maintenance_mutex);
-    {
-        std::unique_lock guard(impl.mutex);
-        if (impl.closed) return Failure(ErrorCode::closed, "Engine is already closed");
-        impl.closed = true;
-    }
-    impl.Shutdown();
+    impl_->Shutdown();
     return Success{};
 }
 
