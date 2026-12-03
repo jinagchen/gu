@@ -8,25 +8,31 @@
 #include "agent_io/index.hpp"
 #include "agent_io/storage.hpp"
 
+#include "../../src/engine/maintenance_test_hook.hpp"
 #include "../../src/index/builder.hpp"
 #include "../../src/index/delta.hpp"
 #include "../../src/index/digest.hpp"
+#include "../../src/index/maintenance_cancellation.hpp"
 #include "../../src/index/publish.hpp"
 #include "../../src/index/reader.hpp"
 
 #include <windows.h>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <condition_variable>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <future>
 #include <iterator>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -300,6 +306,218 @@ void RequirePublished(const Fixture& fixture, Generation generation, Sequence ch
 BOOL WINAPI FailSegmentRename(LPCWSTR, LPCWSTR, DWORD) {
     SetLastError(ERROR_ACCESS_DENIED);
     return FALSE;
+}
+
+using MaintenanceEvent = maintenance_test::Event;
+
+class PauseMaintenance {
+public:
+    explicit PauseMaintenance(MaintenanceEvent point) : point_(point) {
+        active_ = this;
+        maintenance_test::observer.store(&Observe);
+    }
+
+    ~PauseMaintenance() {
+        maintenance_test::observer.store(nullptr);
+        active_ = nullptr;
+    }
+
+    bool WaitFor(MaintenanceEvent event) {
+        std::unique_lock lock(mutex_);
+        return changed_.wait_for(lock, std::chrono::seconds(8),
+                                 [&] { return counts_[Index(event)] != 0; });
+    }
+
+    int Count(MaintenanceEvent event) {
+        const std::lock_guard lock(mutex_);
+        return counts_[Index(event)];
+    }
+
+    std::chrono::steady_clock::time_point Deadline() {
+        const std::lock_guard lock(mutex_);
+        return deadline_;
+    }
+
+    void Release() {
+        const std::lock_guard lock(mutex_);
+        released_ = true;
+        changed_.notify_all();
+    }
+
+private:
+    static std::size_t Index(MaintenanceEvent event) { return static_cast<std::size_t>(event); }
+
+    static void Observe(MaintenanceEvent event,
+                        std::chrono::steady_clock::time_point deadline) noexcept {
+        auto& pause = *active_;
+        std::unique_lock lock(pause.mutex_);
+        const auto count = ++pause.counts_[Index(event)];
+        const bool block = event == pause.point_ && count == 1;
+        if (block) pause.deadline_ = deadline;
+        pause.changed_.notify_all();
+        if (block)
+            static_cast<void>(pause.changed_.wait_for(lock, std::chrono::seconds(15),
+                                                      [&] { return pause.released_; }));
+    }
+
+    static inline PauseMaintenance* active_ = nullptr;
+    MaintenanceEvent point_;
+    std::mutex mutex_;
+    std::condition_variable changed_;
+    std::array<int, static_cast<std::size_t>(MaintenanceEvent::count)> counts_{};
+    std::chrono::steady_clock::time_point deadline_{};
+    bool released_ = false;
+};
+
+EngineOptions CheckpointTimingOptions() {
+    auto options = Options();
+    options.resources.min_free_disk_bytes = 0;
+    return options;
+}
+
+void TestCheckpointTimesOutWaitingForMaintenance() {
+    using namespace std::chrono_literals;
+    auto fixture = Prepare("checkpoint-queue-timeout", 32);
+    PauseMaintenance pause(MaintenanceEvent::checkpoint_staged);
+    auto engine = OpenFixture(fixture, CheckpointTimingOptions());
+    if (!engine) return;
+    Require(std::holds_alternative<WriteReceipt>(
+                engine->Insert(971001, FarVector(fixture, 0), WriteOptions{})),
+            "queued checkpoint fixture confirms sequence 1");
+    auto holder = std::async(std::launch::async, [&] { return engine->Checkpoint(30s); });
+    const auto entered = pause.WaitFor(MaintenanceEvent::checkpoint_staged);
+    Require(entered, "first checkpoint holds maintenance while staged");
+    if (!entered) {
+        pause.Release();
+        return;
+    }
+    auto queued = std::async(std::launch::async, [&] { return engine->Checkpoint(100ms); });
+    Require(queued.wait_for(4s) == std::future_status::ready,
+            "queued checkpoint returns while the first still holds maintenance");
+    pause.Release();
+    const auto rejected = queued.get();
+    const auto* error = std::get_if<Error>(&rejected);
+    Require(error && error->code == ErrorCode::deadline_exceeded &&
+                error->message.find("waiting for maintenance") != std::string::npos,
+            "maintenance queue consumes the checkpoint deadline");
+    const auto completed = holder.get();
+    const auto* receipt = std::get_if<CheckpointReceipt>(&completed);
+    Require(receipt && receipt->target_sequence == 1 && receipt->checkpoint_sequence == 1 &&
+                pause.Count(MaintenanceEvent::checkpoint_started) == 1,
+            "only the holder builds and publishes the captured sequence");
+    RequirePublished(fixture, 2, 1);
+}
+
+void TestCheckpointTimesOutWhileStaged() {
+    using namespace std::chrono_literals;
+    auto fixture = Prepare("checkpoint-staged-timeout", 32);
+    PauseMaintenance pause(MaintenanceEvent::checkpoint_staged);
+    auto engine = OpenFixture(fixture, CheckpointTimingOptions());
+    if (!engine) return;
+    constexpr VectorId id = 971002;
+    const auto values = FarVector(fixture, 0);
+    Require(std::holds_alternative<WriteReceipt>(engine->Insert(id, values, WriteOptions{})),
+            "staged checkpoint fixture confirms sequence 1");
+    auto work = std::async(std::launch::async, [&] { return engine->Checkpoint(4s); });
+    const auto entered = pause.WaitFor(MaintenanceEvent::checkpoint_staged);
+    Require(entered, "pause after the segment has been staged");
+    if (entered) std::this_thread::sleep_until(pause.Deadline() + 20ms);
+    pause.Release();
+    const auto cancelled = work.get();
+    const auto* error = std::get_if<Error>(&cancelled);
+    Require(error && error->code == ErrorCode::deadline_exceeded,
+            "staged checkpoint returns deadline_exceeded");
+    RequirePublished(fixture, 1, 0);
+    Require(pause.Count(MaintenanceEvent::current_replaced) == 0 &&
+                SegmentDirectories(fixture) == 1 && !WalFiles(fixture).empty(),
+            "cancellation keeps the WAL and leaves only the original published segment");
+    for (const auto& entry : std::filesystem::directory_iterator(fixture.index))
+        Require(!entry.path().filename().native().starts_with(L"checkpoint-"),
+                "cancellation removes the staged checkpoint directory");
+    Require(std::holds_alternative<Success>(engine->Close()), "close after staged cancellation");
+    engine = OpenFixture(fixture, CheckpointTimingOptions());
+    if (!engine) return;
+    const auto stats = std::get<EngineStats>(engine->Stats());
+    Require(stats.published_sequence == 1 && stats.checkpoint_sequence == 0 &&
+                stats.replayed_records == 1 && QueryIds(*engine, values, 1) == std::vector<VectorId>{id},
+            "restart recovers the confirmed write from the WAL");
+    const auto retried = engine->Checkpoint(5s);
+    const auto* receipt = std::get_if<CheckpointReceipt>(&retried);
+    Require(receipt && receipt->target_sequence == 1 && receipt->checkpoint_sequence == 1,
+            "a new checkpoint can publish the recovered sequence");
+}
+
+void TestCheckpointFinishesAfterCurrentReplacement() {
+    using namespace std::chrono_literals;
+    auto fixture = Prepare("checkpoint-committed-timeout", 32);
+    PauseMaintenance pause(MaintenanceEvent::current_replaced);
+    auto engine = OpenFixture(fixture, CheckpointTimingOptions());
+    if (!engine) return;
+    constexpr VectorId id = 971003;
+    const auto values = FarVector(fixture, 0);
+    Require(std::holds_alternative<WriteReceipt>(engine->Insert(id, values, WriteOptions{})),
+            "publishing checkpoint fixture confirms sequence 1");
+    auto work = std::async(std::launch::async, [&] { return engine->Checkpoint(4s); });
+    const auto entered = pause.WaitFor(MaintenanceEvent::current_replaced);
+    Require(entered, "pause after replacing CURRENT and before adoption");
+    if (entered) {
+        std::this_thread::sleep_until(pause.Deadline() + 20ms);
+        RequirePublished(fixture, 2, 1);
+    }
+    pause.Release();
+    const auto result = work.get();
+    const auto* receipt = std::get_if<CheckpointReceipt>(&result);
+    Require(receipt && receipt->target_sequence == 1 && receipt->checkpoint_sequence == 1 &&
+                receipt->manifest_generation == 2,
+            "checkpoint reports the committed target even after the deadline");
+    Require(QueryIds(*engine, values, 1) == std::vector<VectorId>{id},
+            "the committed checkpoint is adopted by the running engine");
+    Require(std::holds_alternative<Success>(engine->Close()), "close after completed adoption");
+    engine = OpenFixture(fixture, CheckpointTimingOptions());
+    if (!engine) return;
+    const auto stats = std::get<EngineStats>(engine->Stats());
+    Require(stats.published_sequence == 1 && stats.checkpoint_sequence == 1 &&
+                stats.replayed_records == 0 && QueryIds(*engine, values, 1) == std::vector<VectorId>{id},
+            "restart opens the committed segment without replaying its WAL record");
+}
+
+void TestCloseStopsMaintenanceBetweenTasks() {
+    using namespace std::chrono_literals;
+    auto fixture = Prepare("maintenance-close-between-tasks", 32);
+    auto options = Options(8u << 20, true);
+    options.checkpoint_trigger_vectors = 1;
+    options.max_delta_segments = 1;
+    options.resources.min_free_disk_bytes = 0;
+    PauseMaintenance pause(MaintenanceEvent::background_checkpoint_finished);
+    auto engine = OpenFixture(fixture, options);
+    if (!engine) return;
+    constexpr VectorId id = 971004;
+    const auto values = FarVector(fixture, 0);
+    Require(std::holds_alternative<WriteReceipt>(engine->Insert(id, values, WriteOptions{})),
+            "one confirmed write triggers a checkpoint followed by a due merge");
+    const auto entered = pause.WaitFor(MaintenanceEvent::background_checkpoint_finished);
+    Require(entered, "pause the background worker between checkpoint and merge");
+    if (!entered) {
+        pause.Release();
+        return;
+    }
+    RequirePublished(fixture, 2, 1);
+    auto close = std::async(std::launch::async, [&] { return engine->Close(); });
+    Require(pause.WaitFor(MaintenanceEvent::stop_requested), "Close has stopped admission");
+    Require(close.wait_for(0ms) == std::future_status::timeout,
+            "Close waits for the background worker");
+    pause.Release();
+    Require(std::holds_alternative<Success>(close.get()), "Close drains the worker");
+    Require(pause.Count(MaintenanceEvent::checkpoint_started) == 1 &&
+                pause.Count(MaintenanceEvent::compaction_started) == 0,
+            "the worker started one checkpoint and no merge after the stop request");
+    RequirePublished(fixture, 2, 1);
+    engine = OpenFixture(fixture, Options());
+    if (!engine) return;
+    const auto stats = std::get<EngineStats>(engine->Stats());
+    Require(stats.published_sequence == 1 && stats.checkpoint_sequence == 1 &&
+                stats.replayed_records == 0 && QueryIds(*engine, values, 1) == std::vector<VectorId>{id},
+            "restart after Close sees the completed checkpoint and no uncovered WAL record");
 }
 
 void TestCheckpointRetriesAfterFailedCurrentWrite() {
@@ -2019,6 +2237,14 @@ int main(int argc, char** argv) {
         std::printf("case %-46s checks=%d failures=%d\n", name, g_checks - before,
                     g_failures - failed_before);
     };
+    run("CheckpointTimesOutWaitingForMaintenance", &TestCheckpointTimesOutWaitingForMaintenance);
+    run("CheckpointTimesOutWhileStaged", &TestCheckpointTimesOutWhileStaged);
+    run("CheckpointFinishesAfterCurrentReplacement", &TestCheckpointFinishesAfterCurrentReplacement);
+    run("CloseStopsMaintenanceBetweenTasks", &TestCloseStopsMaintenanceBetweenTasks);
+    if (argc == 2 && std::string_view(argv[1]) == "--checkpoint-deadline") {
+        std::printf("maintenance: %d checks, %d failures\n", g_checks, g_failures);
+        return g_failures == 0 ? 0 : 1;
+    }
     run("CheckpointPublishesWithoutChangingAnswers",
         &TestCheckpointPublishesWithoutChangingAnswers);
     run("CheckpointHidesUnrecalledReplacement", &TestCheckpointHidesUnrecalledReplacement);

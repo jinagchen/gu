@@ -14,6 +14,8 @@
 
 namespace agent_io {
 
+struct MaintenanceCancellation;
+
 struct PublishedManifest {
     Generation generation = 0;
     std::string manifest_path;
@@ -21,10 +23,12 @@ struct PublishedManifest {
 };
 
 Result<Generation> NextManifestGeneration(const std::filesystem::path& directory,
-                                          Generation current);
+                                          Generation current,
+                                          const MaintenanceCancellation& cancellation);
 // The explicit checkpoint tests substitute a native rename failure on their caller thread.
 decltype(&::MoveFileExW)& SegmentRename();
 Result<PublishedManifest> PublishManifest(const std::filesystem::path& directory,
-                                          const Manifest& manifest);
+                                          const Manifest& manifest,
+                                          const MaintenanceCancellation& cancellation);
 
 }  // namespace agent_io

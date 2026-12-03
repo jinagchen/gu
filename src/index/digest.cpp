@@ -1,4 +1,5 @@
 #include "digest.hpp"
+#include "maintenance_cancellation.hpp"
 
 #include <windows.h>
 #include <bcrypt.h>
@@ -38,7 +39,9 @@ struct Handle {
 
 }  // namespace
 
-Result<Digest> HashFile(const std::filesystem::path& path) {
+Result<Digest> HashFile(const std::filesystem::path& path,
+                        const MaintenanceCancellation* cancellation) {
+    if (auto error = CheckCancellation(cancellation)) return *error;
     Handle file;
     file.value = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
                              OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
@@ -67,6 +70,10 @@ Result<Digest> HashFile(const std::filesystem::path& path) {
     Digest digest{};
     std::vector<std::byte> buffer(1u << 20);
     while (true) {
+        if (auto error = CheckCancellation(cancellation)) {
+            BCryptDestroyHash(hash);
+            return *error;
+        }
         DWORD read = 0;
         if (!ReadFile(file.value, buffer.data(), static_cast<DWORD>(buffer.size()), &read,
                       nullptr)) {

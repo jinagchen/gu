@@ -3,6 +3,7 @@
 #include "digest.hpp"
 #include "format.hpp"
 #include "graph.hpp"
+#include "maintenance_cancellation.hpp"
 
 #include <windows.h>
 
@@ -40,7 +41,9 @@ bool FlushPath(const std::filesystem::path& path) {
 
 }  // namespace
 
-Result<SegmentArtifact> WriteSegment(const SegmentWriteRequest& request) {
+Result<SegmentArtifact> WriteSegment(const SegmentWriteRequest& request,
+                                     const MaintenanceCancellation& cancellation) {
+    if (auto error = cancellation.Check()) return *error;
     if (request.dimension == 0) return Failure(ErrorCode::invalid_argument,
                                                "Segment dimension must be positive");
     if (request.records.empty())
@@ -53,6 +56,7 @@ Result<SegmentArtifact> WriteSegment(const SegmentWriteRequest& request) {
                                               request.block_bytes);
     if (const auto* error = std::get_if<Error>(&layout_status)) return *error;
     for (const auto& record : request.records) {
+        if (auto error = cancellation.Check()) return *error;
         if (record.id == 0)
             return Failure(ErrorCode::invalid_argument, "Logical ID zero is not allowed");
         if (record.values.size() != request.dimension)
@@ -61,14 +65,18 @@ Result<SegmentArtifact> WriteSegment(const SegmentWriteRequest& request) {
 
     const std::uint64_t count = request.records.size();
     std::vector<float> flat(static_cast<std::size_t>(count) * request.dimension);
-    for (std::size_t index = 0; index < request.records.size(); ++index)
+    for (std::size_t index = 0; index < request.records.size(); ++index) {
+        if (auto error = cancellation.Check()) return *error;
         std::memcpy(flat.data() + index * request.dimension, request.records[index].values.data(),
                     static_cast<std::size_t>(request.dimension) * sizeof(float));
+    }
 
-    auto adjacency = BuildAdjacency(flat, count, request.dimension, request.layout.max_degree);
+    auto adjacency = BuildAdjacency(flat, count, request.dimension, request.layout.max_degree,
+                                    &cancellation);
     if (const auto* error = std::get_if<Error>(&adjacency)) return *error;
     const auto& edges = std::get<GraphAdjacency>(adjacency);
 
+    if (auto error = cancellation.Check()) return *error;
     std::error_code path_error;
     std::filesystem::create_directories(request.staging_directory, path_error);
     if (path_error)
@@ -80,13 +88,15 @@ Result<SegmentArtifact> WriteSegment(const SegmentWriteRequest& request) {
         [&request](std::size_t node) {
             const auto& record = request.records[node];
             return std::pair{record.id, record.version};
-        });
+        }, &cancellation);
     if (const auto* error = std::get_if<Error>(&written)) return *error;
     const auto graph_bytes = std::get<std::uint64_t>(written);
+    if (auto error = cancellation.Check()) return *error;
     if (!FlushPath(graph_path))
         return Failure(ErrorCode::io_error, "Cannot flush the graph segment",
                        static_cast<int>(GetLastError()));
 
+    if (auto error = cancellation.Check()) return *error;
     std::vector<std::uint32_t> order(static_cast<std::size_t>(count));
     std::iota(order.begin(), order.end(), 0u);
     std::sort(order.begin(), order.end(), [&request](std::uint32_t left, std::uint32_t right) {
@@ -95,6 +105,7 @@ Result<SegmentArtifact> WriteSegment(const SegmentWriteRequest& request) {
     // The version directory must be strictly sorted by logical ID, because the
     // reader's sparse index assumes it. Duplicates would make Find ambiguous.
     for (std::size_t index = 1; index < order.size(); ++index) {
+        if (auto error = cancellation.Check()) return *error;
         if (request.records[order[index - 1]].id == request.records[order[index]].id)
             return Failure(ErrorCode::invalid_argument,
                            "Segment records contain a duplicate logical ID");
@@ -103,6 +114,7 @@ Result<SegmentArtifact> WriteSegment(const SegmentWriteRequest& request) {
     const std::uint64_t version_physical = AlignUp(version_logical, request.block_bytes);
     std::vector<std::byte> version_bytes(static_cast<std::size_t>(version_physical), std::byte{0});
     for (std::uint64_t index = 0; index < count; ++index) {
+        if (auto error = cancellation.Check()) return *error;
         VersionRecord record;
         record.id = request.records[order[static_cast<std::size_t>(index)]].id;
         record.version = request.records[order[static_cast<std::size_t>(index)]].version;
@@ -113,15 +125,17 @@ Result<SegmentArtifact> WriteSegment(const SegmentWriteRequest& request) {
         if (const auto* error = std::get_if<Error>(&encoded)) return *error;
     }
     const auto versions_path = request.staging_directory / "versions.bin";
+    if (auto error = cancellation.Check()) return *error;
     if (!WriteWhole(versions_path, version_bytes))
         return Failure(ErrorCode::io_error, "Cannot write the version directory");
+    if (auto error = cancellation.Check()) return *error;
     if (!FlushPath(versions_path))
         return Failure(ErrorCode::io_error, "Cannot flush the version directory",
                        static_cast<int>(GetLastError()));
 
-    const auto graph_digest = HashFile(graph_path);
+    const auto graph_digest = HashFile(graph_path, &cancellation);
     if (const auto* error = std::get_if<Error>(&graph_digest)) return *error;
-    const auto versions_digest = HashFile(versions_path);
+    const auto versions_digest = HashFile(versions_path, &cancellation);
     if (const auto* error = std::get_if<Error>(&versions_digest)) return *error;
 
     SegmentMetadata metadata;
@@ -144,15 +158,17 @@ Result<SegmentArtifact> WriteSegment(const SegmentWriteRequest& request) {
     if (const auto* error = std::get_if<Error>(&metadata_text)) return *error;
     const std::string& encoded_metadata = std::get<std::string>(metadata_text);
     const auto metadata_path = request.staging_directory / "segment.json";
+    if (auto error = cancellation.Check()) return *error;
     if (!WriteWhole(metadata_path,
                     std::span<const std::byte>(
                         reinterpret_cast<const std::byte*>(encoded_metadata.data()),
                         encoded_metadata.size())))
         return Failure(ErrorCode::io_error, "Cannot write segment.json");
+    if (auto error = cancellation.Check()) return *error;
     if (!FlushPath(metadata_path))
         return Failure(ErrorCode::io_error, "Cannot flush segment.json",
                        static_cast<int>(GetLastError()));
-    const auto metadata_digest = HashFile(metadata_path);
+    const auto metadata_digest = HashFile(metadata_path, &cancellation);
     if (const auto* error = std::get_if<Error>(&metadata_digest)) return *error;
 
     SegmentArtifact artifact;

@@ -220,6 +220,8 @@ public:
         VectorId id, std::span<const float> values, const WriteOptions& options);
     Result<WriteReceipt> Upsert(
         VectorId id, std::span<const float> values, const WriteOptions& options);
+    // One deadline covers admission and preparation. Once CURRENT replacement
+    // begins, report the publication and adoption outcome even past the deadline.
     Result<CheckpointReceipt> Checkpoint(std::chrono::milliseconds timeout);
     Result<EngineStats> Stats() const;
     // Wait for reads from already joined query workers before taking a snapshot.

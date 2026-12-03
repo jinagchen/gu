@@ -2,6 +2,7 @@
 
 #include "digest.hpp"
 #include "format.hpp"
+#include "maintenance_cancellation.hpp"
 
 #include <windows.h>
 
@@ -48,10 +49,12 @@ decltype(&::MoveFileExW)& SegmentRename() {
 }
 
 Result<Generation> NextManifestGeneration(const std::filesystem::path& directory,
-                                          Generation current) {
+                                          Generation current,
+                                          const MaintenanceCancellation& cancellation) {
     const auto manifests = directory / "manifests";
     // A failed switch may leave immutable manifests ahead of CURRENT.
     while (current < (std::numeric_limits<Generation>::max)()) {
+        if (auto error = cancellation.Check()) return *error;
         const auto candidate = manifests / ManifestName(++current);
         std::error_code error;
         const bool occupied = std::filesystem::exists(candidate, error);
@@ -63,7 +66,9 @@ Result<Generation> NextManifestGeneration(const std::filesystem::path& directory
 }
 
 Result<PublishedManifest> PublishManifest(const std::filesystem::path& directory,
-                                          const Manifest& manifest) {
+                                          const Manifest& manifest,
+                                          const MaintenanceCancellation& cancellation) {
+    if (auto error = cancellation.Check()) return *error;
     if (directory.empty())
         return Failure(ErrorCode::invalid_argument, "Publish needs an index directory");
     if (manifest.generation == 0)
@@ -92,14 +97,35 @@ Result<PublishedManifest> PublishManifest(const std::filesystem::path& directory
         return Failure(ErrorCode::io_error, "Cannot inspect manifest destination",
                        path_error.value());
     const auto temp_path = manifests_directory / (name + ".tmp");
+    const auto current_temp = directory / "CURRENT.tmp";
+    bool manifest_written = false;
+    bool manifest_moved = false;
+    bool current_written = false;
+    const auto remove_unpublished = [&] {
+        std::error_code ignored;
+        if (current_written) std::filesystem::remove(current_temp, ignored);
+        if (manifest_moved) std::filesystem::remove(final_path, ignored);
+        else if (manifest_written) std::filesystem::remove(temp_path, ignored);
+    };
+    const auto check = [&] {
+        auto error = cancellation.Check();
+        if (error) remove_unpublished();
+        return error;
+    };
+    if (auto error = check()) return *error;
     if (!WriteWhole(temp_path, bytes))
         return Failure(ErrorCode::io_error, "Cannot write the manifest");
+    manifest_written = true;
+    if (auto error = check()) return *error;
     if (!FlushPath(temp_path))
         return Failure(ErrorCode::io_error, "Cannot flush the manifest",
                        static_cast<int>(GetLastError()));
+    if (auto error = check()) return *error;
     if (!MoveFileExW(temp_path.c_str(), final_path.c_str(), MOVEFILE_WRITE_THROUGH))
         return Failure(ErrorCode::io_error, "Cannot publish the manifest",
                        static_cast<int>(GetLastError()));
+    manifest_moved = true;
+    if (auto error = check()) return *error;
     const auto digest = HashFile(final_path);
     if (const auto* error = std::get_if<Error>(&digest)) return *error;
 
@@ -110,19 +136,28 @@ Result<PublishedManifest> PublishManifest(const std::filesystem::path& directory
     const auto current_text = EncodeCurrent(current);
     if (const auto* error = std::get_if<Error>(&current_text)) return *error;
     const auto& text = std::get<std::string>(current_text);
-    const auto current_temp = directory / "CURRENT.tmp";
+    if (auto error = check()) return *error;
     if (!WriteWhole(current_temp, std::span<const std::byte>(
             reinterpret_cast<const std::byte*>(text.data()), text.size())))
         return Failure(ErrorCode::io_error, "Cannot write CURRENT");
+    current_written = true;
+    if (auto error = check()) return *error;
     if (!FlushPath(current_temp))
         return Failure(ErrorCode::io_error, "Cannot flush CURRENT",
                        static_cast<int>(GetLastError()));
+    if (auto error = check()) return *error;
     const auto current_path = directory / "CURRENT";
     const auto previous = HashFile(current_path);
     const auto* previous_digest = std::get_if<Digest>(&previous);
     if (!previous_digest)
         return Failure(ErrorCode::recovery_required, "Cannot verify CURRENT before replacement");
     const auto backup = directory / ("CURRENT.bak-" + FormatUuid(NewInstanceId()));
+    PublishedManifest result;
+    result.generation = manifest.generation;
+    result.manifest_path = final_path.string();
+    result.manifest_sha256 = std::get<Digest>(digest);
+    if (auto error = check()) return *error;
+    // Once replacement is attempted, report its verified result regardless of cancellation.
     if (!ReplaceFileW(current_path.c_str(), current_temp.c_str(), backup.c_str(),
                       REPLACEFILE_IGNORE_MERGE_ERRORS, nullptr, nullptr)) {
         const auto code = static_cast<int>(GetLastError());
@@ -136,10 +171,6 @@ Result<PublishedManifest> PublishManifest(const std::filesystem::path& directory
                        code);
     }
 
-    PublishedManifest result;
-    result.generation = manifest.generation;
-    result.manifest_path = final_path.string();
-    result.manifest_sha256 = std::get<Digest>(digest);
     return result;
 }
 

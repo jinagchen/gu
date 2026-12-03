@@ -15,6 +15,8 @@
 
 namespace agent_io {
 
+struct MaintenanceCancellation;
+
 struct SegmentRecord {
     VectorId id = 0;
     Sequence version = 0;
@@ -47,6 +49,7 @@ struct SegmentArtifact {
     std::uint64_t staged_bytes = 0;
 };
 
-Result<SegmentArtifact> WriteSegment(const SegmentWriteRequest& request);
+Result<SegmentArtifact> WriteSegment(const SegmentWriteRequest& request,
+                                     const MaintenanceCancellation& cancellation);
 
 }  // namespace agent_io

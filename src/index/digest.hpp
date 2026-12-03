@@ -10,7 +10,10 @@
 
 namespace agent_io {
 
-Result<Digest> HashFile(const std::filesystem::path& path);
+struct MaintenanceCancellation;
+
+Result<Digest> HashFile(const std::filesystem::path& path,
+                        const MaintenanceCancellation* cancellation = nullptr);
 Result<Digest> ParseDigest(std::string_view text);
 std::string FormatDigest(const Digest& digest);
 

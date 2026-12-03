@@ -18,7 +18,7 @@
 | not_found | Get 的逻辑 ID 不存在；Open 的目录或必需文件不存在 |
 | already_exists | insert 与现有 ID 冲突；不是 upsert 失败 |
 | resource_exhausted | 准入、内存、段数或空间不足；说明是拒绝还是等待后失败 |
-| deadline_exceeded | 查询或准入期限到；不代表内核 I/O 已立即释放 |
+| deadline_exceeded | 查询、准入或发布前的维护期限已到。同步 I/O 可能需要先返回 |
 | search_incomplete | 候选预算内不足应返回的有效数量；整次查询失败 |
 | io_error | 读取、写入或同步错误，附系统错误 |
 | corruption | 已存在文件不满足校验或格式一致性；不静默忽略 |
@@ -41,6 +41,8 @@ write_effect 默认 none。只有写入可能进入 WAL 后的不可确定错误
 | Stats() | Result<EngineStats> | 有界计量快照；多计数非原子一致，不能代替查询视图 |
 | QuiesceReads(deadline) | Result<Success> | 等待块读器的调用及挂起读取归零，使用 `steady_clock` 的绝对截止时间 |
 | Close() | Result<Success> | 停新请求、排空、报告错误；重复成功关闭幂等 |
+
+`Checkpoint(timeout)` 从进入 API 起用 `steady_clock` 计算一个截止时间，覆盖维护锁、视图锁、增量扫描、构段和发布准备。替换 `CURRENT` 前到期返回 `deadline_exceeded`，原视图和可恢复的 WAL 保留，未发布的段按暂存回收策略处理。同步 I/O 只能在返回后检查期限。一旦开始尝试替换 `CURRENT`，引擎继续核实发布结果并接管已发布的视图。如果无法确认活动代次或接管新视图，返回 `recovery_required`。
 
 索引首次创建由 `vector_build` 负责，输入参数、独立 Job 限额与 staging 发布规则见 [B 侧契约](stage3-freeze.md#b-侧索引与动态评测契约)及 [build-run.json](../configs/examples/build-run.json)；拒绝矩阵见[第四阶段 B 交付](stage4-static.md#b-侧静态检索与独立评测)。`Insert` 和 `Upsert` 确认前同步 WAL 并发布，`Checkpoint` 将已确认前缀落段并发布清单。没有删除、事务组和历史 Search API。
 
@@ -79,9 +81,10 @@ API-1.2 新增 rebuild_memory（缺省 null）、ResourceLimits、ReadScheduling
 
 ## 4 并发与关闭约定
 
-Ready 状态支持多个线程并发 Search/Get/Insert/Upsert/Stats。Checkpoint 同一时间最多一个执行中的请求，可合并目标或返回 resource_exhausted；不能启动多个无界后台全量构建。
+Ready 状态支持多个线程并发 Search/Get/Insert/Upsert/Stats。Checkpoint 与自动维护共用一个执行名额，排队计入原来的截止时间。
 
-Close 可以与普通调用重叠，关闭过程只执行一次。停止新准入后，Close 等待后台线程、已准入调用和 I/O 结束。析构与任何成员调用不得并发，对象生命周期由调用方负责。
+Close 可以与普通调用重叠，关闭过程只执行一次。停止新准入后，尚未尝试替换 `CURRENT` 的维护在安全检查点退出，已经开始替换的维护完成结果核实和必要的接管。Close 等待后台线程、已准入调用和 I/O 结束。析构与任何成员调用不得并发，对象生命周期由调用方负责。
+
 
 查询和写入等待视图锁时使用调用的原始截止时间。独占等待者进入视图锁准入后，后续查询要等该等待者取得锁。写入在此阶段到期返回 `deadline_exceeded`，无已尝试的 WAL 序号。
 

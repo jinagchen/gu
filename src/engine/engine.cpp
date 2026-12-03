@@ -2,9 +2,11 @@
 #include "agent_io/optimized_storage.hpp"
 #include "agent_io/storage.hpp"
 
+#include "maintenance_test_hook.hpp"
 #include "../index/delta.hpp"
 #include "../index/digest.hpp"
 #include "../index/graph.hpp"
+#include "../index/maintenance_cancellation.hpp"
 #include "../index/publish.hpp"
 #include "../index/reader.hpp"
 #include "../index/search_scratch.hpp"
@@ -32,6 +34,16 @@ Error Failure(ErrorCode code, std::string message) {
     return Error{code, std::move(message)};
 }
 
+using MaintenanceClock = MaintenanceCancellation::Clock;
+
+MaintenanceClock::time_point MaintenanceDeadline(
+    MaintenanceClock::time_point start, std::chrono::milliseconds timeout) {
+    const auto latest = (MaintenanceClock::time_point::max)();
+    if (timeout > std::chrono::duration_cast<std::chrono::milliseconds>(latest - start))
+        return latest;
+    return start + timeout;
+}
+
 class StaticLifetime final : public ReadViewLifetime {};
 
 class ViewMutex {
@@ -56,6 +68,11 @@ public:
     bool try_lock_shared_until(Deadline deadline) {
         const std::unique_lock gate(admission_, deadline);
         return gate.owns_lock() && view_.try_lock_shared_until(deadline);
+    }
+
+    bool try_lock_shared() {
+        const std::unique_lock gate(admission_, std::try_to_lock);
+        return gate.owns_lock() && view_.try_lock_shared();
     }
 
     void unlock() { view_.unlock(); }
@@ -201,7 +218,7 @@ struct Engine::Impl {
     // --- stage 7: checkpoint, compaction and reclamation ---------------
     // One checkpoint or compaction at a time; the writer path is serialised by
     // publication_mutex, and this lock keeps the two maintenance shapes apart.
-    std::mutex maintenance_mutex;
+    std::timed_mutex maintenance_mutex;
     std::mutex maintenance_wait_mutex;
     std::condition_variable_any maintenance_cv;
     std::thread maintenance;
@@ -250,6 +267,7 @@ struct Engine::Impl {
         }
         write_admission_cv.notify_all();
         maintenance_cv.notify_all();
+        maintenance_test::Observe(maintenance_test::Event::stop_requested);
     }
 
     void Shutdown() {
@@ -347,18 +365,20 @@ struct Engine::Impl {
     }
     // Flushes the published delta prefix into a new segment and switches the
     // generation. Safe to call concurrently with readers; writers wait.
-    Result<CheckpointReceipt> RunCheckpoint(std::chrono::milliseconds timeout);
+    Result<CheckpointReceipt> RunCheckpoint(MaintenanceClock::time_point deadline);
     // Rewrites an eligible set of immutable segments through the publish path.
-    Result<Success> RunCompaction(std::chrono::milliseconds timeout);
-    Result<CheckpointReceipt> RunCheckpointLocked();
+    Result<Success> RunCompaction(MaintenanceClock::time_point deadline);
+    Result<CheckpointReceipt> RunCheckpointLocked(const MaintenanceCancellation& cancellation);
+    Result<Success> RunCompactionLocked(const MaintenanceCancellation& cancellation);
     Result<Success> RotateWalAfter(Sequence sequence);
     Result<Success> AdoptPublished(OpenedIndex&& opened);
     Result<Success> PublishAndAdopt(const Manifest& next,
-                                  const std::filesystem::path& staged_segment);
+                                  const std::filesystem::path& staged_segment,
+                                  const MaintenanceCancellation& cancellation);
     // Reads every row of every segment, keeping the newest version per ID.
     Result<std::vector<SegmentRecord>> ReadAllRows(
         VectorAccess& source, const ReadView& source_view, Sequence snapshot,
-        std::uint64_t byte_budget, std::chrono::steady_clock::time_point deadline);
+        std::uint64_t byte_budget, const MaintenanceCancellation& cancellation);
     void RecycleWalUpTo(Sequence target);
     void RecordMaintenanceFailure(const Error& error);
     void RecycleDue(std::size_t limit);
@@ -401,7 +421,7 @@ Result<Success> Engine::Impl::RotateWalAfter(Sequence sequence) {
 
 Result<std::vector<SegmentRecord>> Engine::Impl::ReadAllRows(
     VectorAccess& source, const ReadView& source_view, Sequence snapshot,
-    std::uint64_t byte_budget, std::chrono::steady_clock::time_point deadline) {
+    std::uint64_t byte_budget, const MaintenanceCancellation& cancellation) {
     std::vector<SegmentRecord> rows;
     std::unordered_map<VectorId, std::size_t> position;
     std::uint64_t bytes = 0;
@@ -410,9 +430,9 @@ Result<std::vector<SegmentRecord>> Engine::Impl::ReadAllRows(
         const auto segment = source_view.segments[segment_index].id;
         const auto nodes = source_view.segments[segment_index].node_count;
         for (std::uint64_t node = 0; node < nodes; ++node) {
-            if (stopping.load()) return Failure(ErrorCode::closed, "Compaction is stopping");
+            if (auto error = cancellation.Check()) return *error;
             auto stored = source.ReadVector(segment, static_cast<NativeNodeId>(node), snapshot,
-                                           BlockReadOptions{ReadPriority::background, deadline});
+                BlockReadOptions{ReadPriority::background, cancellation.deadline});
             if (const auto* error = std::get_if<Error>(&stored)) {
                 if (error->code == ErrorCode::not_found) continue;
                 return *error;
@@ -476,19 +496,22 @@ Result<Success> Engine::Impl::AdoptPublished(OpenedIndex&& opened) {
 }
 
 Result<Success> Engine::Impl::PublishAndAdopt(const Manifest& next,
-                                            const std::filesystem::path& staged_segment) {
+                                            const std::filesystem::path& staged_segment,
+                                            const MaintenanceCancellation& cancellation) {
     const auto stop_for_recovery = [this, &next](const Error& error) {
         recovery_required = true;
         recovery_message = "Cannot adopt generation " + std::to_string(next.generation) +
                            ": " + error.message;
         return Error{ErrorCode::recovery_required, recovery_message, error.system_error};
     };
-    const auto published = PublishManifest(directory, next);
+    const auto published = PublishManifest(directory, next, cancellation);
     if (const auto* error = std::get_if<Error>(&published)) {
         if (error->code == ErrorCode::recovery_required) return stop_for_recovery(*error);
         QueueRecycle(staged_segment);
         return *error;
     }
+    // CURRENT already names this generation. Finish adoption despite expiry or shutdown.
+    maintenance_test::Observe(maintenance_test::Event::current_replaced, cancellation.deadline);
     const PriorGeneration previous{manifest, *adapter};
     auto opened = OpenIndexDirectory(directory, reader, registry, options.block_bytes,
                                      options.max_inflight_reads,
@@ -675,22 +698,29 @@ void Engine::Impl::RecycleDue(std::size_t limit) {
         std::rotate(recycle_queue.begin(), item, recycle_queue.end());
 }
 
-Result<CheckpointReceipt> Engine::Impl::RunCheckpoint(std::chrono::milliseconds timeout) {
-    if (timeout.count() <= 0)
-        return Failure(ErrorCode::invalid_argument, "Checkpoint timeout must be positive");
-    std::lock_guard<std::mutex> maintenance_guard(maintenance_mutex);
-    if (stopping.load()) return Failure(ErrorCode::closed, "Engine is closing");
+Result<CheckpointReceipt> Engine::Impl::RunCheckpoint(MaintenanceClock::time_point deadline) {
+    const MaintenanceCancellation cancellation{deadline, stopping};
+    constexpr auto waiting = "Checkpoint timed out waiting for maintenance";
+    if (auto error = cancellation.Check(waiting)) return *error;
+    const std::unique_lock maintenance_guard(maintenance_mutex, deadline);
+    if (auto error = cancellation.Check(waiting)) return *error;
+    if (!maintenance_guard.owns_lock()) return Failure(ErrorCode::deadline_exceeded, waiting);
+    maintenance_test::Observe(maintenance_test::Event::checkpoint_started, deadline);
     RecycleDue(4);
+    if (auto error = cancellation.Check()) return *error;
     const auto restored = SwitchMaintenanceBudget(BudgetMode::query);
     if (const auto* error = std::get_if<Error>(&restored)) return *error;
     const RestoreQueryBudget restore{*this};
-    auto result = RunCheckpointLocked();
-    if (const auto* error = std::get_if<Error>(&result)) RecordMaintenanceFailure(*error);
+    auto result = RunCheckpointLocked(cancellation);
+    if (const auto* error = std::get_if<Error>(&result); error && error->code != ErrorCode::closed)
+        RecordMaintenanceFailure(*error);
     RecycleDue(4);
     return result;
 }
 
-Result<CheckpointReceipt> Engine::Impl::RunCheckpointLocked() {
+Result<CheckpointReceipt> Engine::Impl::RunCheckpointLocked(
+    const MaintenanceCancellation& cancellation) {
+    std::shared_ptr<const BudgetReservation> workspace;
     std::vector<SegmentRecord> records;
     Sequence target = 0;
     std::uint32_t frozen = 0;
@@ -700,10 +730,11 @@ Result<CheckpointReceipt> Engine::Impl::RunCheckpointLocked() {
     NodeRecordLayout layout;
     std::string builder_name;
     std::string builder_parameters;
-    std::shared_ptr<const BudgetReservation> workspace;
     {
-        std::unique_lock guard(mutex);
-        if (stopping.load()) return Failure(ErrorCode::closed, "Engine is closed");
+        constexpr auto waiting = "Checkpoint timed out waiting for the view";
+        std::unique_lock guard(mutex, cancellation.deadline);
+        if (auto error = cancellation.Check(waiting)) return *error;
+        if (!guard.owns_lock()) return Failure(ErrorCode::deadline_exceeded, waiting);
         if (recovery_required) return Error{ErrorCode::recovery_required, recovery_message};
         if (!delta)
             return Failure(ErrorCode::unsupported,
@@ -727,6 +758,7 @@ Result<CheckpointReceipt> Engine::Impl::RunCheckpointLocked() {
         auto reserved = ReserveMaintenance(frozen);
         if (const auto* error = std::get_if<Error>(&reserved)) return *error;
         workspace = std::get<std::shared_ptr<const BudgetReservation>>(std::move(reserved));
+        if (auto error = cancellation.Check()) return *error;
         dimension = manifest.dimension;
         block_bytes = manifest.block_bytes;
         layout = manifest.layout;
@@ -737,6 +769,7 @@ Result<CheckpointReceipt> Engine::Impl::RunCheckpointLocked() {
         std::unordered_map<VectorId, std::uint32_t> newest;
         newest.reserve(frozen);
         for (std::uint32_t index = 0; index < frozen; ++index) {
+            if (auto error = cancellation.Check()) return *error;
             const auto id = delta->IdAt(index);
             const auto found = newest.find(id);
             if (found == newest.end())
@@ -746,6 +779,7 @@ Result<CheckpointReceipt> Engine::Impl::RunCheckpointLocked() {
         }
         records.reserve(newest.size());
         for (const auto& item : newest) {
+            if (auto error = cancellation.Check()) return *error;
             SegmentRecord record;
             record.id = item.first;
             record.version = delta->VersionAt(item.second);
@@ -756,6 +790,7 @@ Result<CheckpointReceipt> Engine::Impl::RunCheckpointLocked() {
         // Close the WAL epoch here: everything up to the target is now in a
         // file nothing will append to, so the publish below may reclaim it
         // without touching a byte written afterwards.
+        if (auto error = cancellation.Check()) return *error;
         const auto rotated = RotateWalAfter(target);
         if (const auto* error = std::get_if<Error>(&rotated)) return *error;
     }
@@ -772,12 +807,17 @@ Result<CheckpointReceipt> Engine::Impl::RunCheckpointLocked() {
     request.builder = builder_name;
     request.builder_version = "1.0.0";
     request.parameters = builder_parameters;
-    auto written = WriteSegment(request);
+    auto written = WriteSegment(request, cancellation);
     if (const auto* error = std::get_if<Error>(&written)) {
         DiscardStaging(staging);
         return *error;
     }
     const auto artifact = std::get<SegmentArtifact>(std::move(written));
+    maintenance_test::Observe(maintenance_test::Event::checkpoint_staged, cancellation.deadline);
+    if (auto error = cancellation.Check()) {
+        DiscardStaging(staging);
+        return *error;
+    }
 
     std::error_code path_error;
     const auto segments_directory = directory / "segments";
@@ -787,24 +827,37 @@ Result<CheckpointReceipt> Engine::Impl::RunCheckpointLocked() {
         return Failure(ErrorCode::io_error, "Cannot create the segments directory");
     }
     const auto segment_directory = segments_directory / FormatUuid(artifact.uuid);
+    if (auto error = cancellation.Check()) {
+        DiscardStaging(staging);
+        return *error;
+    }
     if (!SegmentRename()(staging.c_str(), segment_directory.c_str(), MOVEFILE_WRITE_THROUGH)) {
         const auto code = static_cast<int>(GetLastError());
         DiscardStaging(staging);
         return Error{ErrorCode::io_error, "Cannot move the segment into place", code};
     }
 
-    std::unique_lock guard(mutex);
-    std::lock_guard<std::mutex> publication(publication_mutex);
-    if (stopping.load()) {
-        QueueRecycle(segment_directory);
-        return Failure(ErrorCode::closed, "Engine closed while the checkpoint was staged");
+    constexpr auto waiting = "Checkpoint timed out waiting to publish";
+    if (auto error = cancellation.Check(waiting)) {
+        DiscardStaging(segment_directory);
+        return *error;
     }
+    std::unique_lock guard(mutex, cancellation.deadline);
+    if (auto error = cancellation.Check(waiting)) {
+        QueueRecycle(segment_directory);
+        return *error;
+    }
+    if (!guard.owns_lock()) {
+        QueueRecycle(segment_directory);
+        return Failure(ErrorCode::deadline_exceeded, waiting);
+    }
+    std::lock_guard<std::mutex> publication(publication_mutex);
     if (recovery_required) {
         QueueRecycle(segment_directory);
         return Error{ErrorCode::recovery_required, recovery_message};
     }
     Manifest next = manifest;
-    const auto generation = NextManifestGeneration(directory, manifest.generation);
+    const auto generation = NextManifestGeneration(directory, manifest.generation, cancellation);
     if (const auto* error = std::get_if<Error>(&generation)) {
         QueueRecycle(segment_directory);
         return *error;
@@ -841,7 +894,7 @@ Result<CheckpointReceipt> Engine::Impl::RunCheckpointLocked() {
     entry.metadata.sha256 = artifact.metadata_sha256;
     next.segment_count = manifest.segment_count + 1;
 
-    const auto adopted = PublishAndAdopt(next, segment_directory);
+    const auto adopted = PublishAndAdopt(next, segment_directory, cancellation);
     if (const auto* error = std::get_if<Error>(&adopted)) return *error;
     static_cast<void>(delta->RetirePrefix(frozen));
     pending_new_ids -= pending_new_ids > captured_new ? captured_new : pending_new_ids;
@@ -858,17 +911,26 @@ Result<CheckpointReceipt> Engine::Impl::RunCheckpointLocked() {
     return receipt;
 }
 
-Result<Success> Engine::Impl::RunCompaction(std::chrono::milliseconds timeout) {
-    if (timeout.count() <= 0)
-        return Failure(ErrorCode::invalid_argument, "Compaction timeout must be positive");
-
-    std::lock_guard<std::mutex> maintenance_guard(maintenance_mutex);
+Result<Success> Engine::Impl::RunCompaction(MaintenanceClock::time_point deadline) {
+    const MaintenanceCancellation cancellation{deadline, stopping};
+    constexpr auto waiting = "Compaction timed out waiting for maintenance";
+    if (auto error = cancellation.Check(waiting)) return *error;
+    const std::unique_lock maintenance_guard(maintenance_mutex, deadline);
+    if (auto error = cancellation.Check(waiting)) return *error;
+    if (!maintenance_guard.owns_lock()) return Failure(ErrorCode::deadline_exceeded, waiting);
+    maintenance_test::Observe(maintenance_test::Event::compaction_started, deadline);
     RecycleDue(4);
-    if (stopping.load()) return Failure(ErrorCode::closed, "Engine is closing");
+    if (auto error = cancellation.Check()) return *error;
     const auto restored = SwitchMaintenanceBudget(BudgetMode::query);
     if (const auto* error = std::get_if<Error>(&restored)) return *error;
     const RestoreQueryBudget restore{*this};
+    auto result = RunCompactionLocked(cancellation);
+    RecycleDue(4);
+    return result;
+}
 
+Result<Success> Engine::Impl::RunCompactionLocked(const MaintenanceCancellation& cancellation) {
+    std::shared_ptr<const BudgetReservation> workspace;
     Sequence materialized = 0;
     std::uint32_t dimension = 0;
     std::uint32_t block_bytes = 0;
@@ -877,13 +939,14 @@ Result<Success> Engine::Impl::RunCompaction(std::chrono::milliseconds timeout) {
     std::string builder_parameters;
     ReadView source_view;
     VectorAccess* source = nullptr;
-    std::shared_ptr<const BudgetReservation> workspace;
     std::vector<std::filesystem::path> superseded;
     std::vector<FileId> superseded_files;
     std::unordered_set<SegmentId> compacted;
     {
-        std::shared_lock guard(mutex);
-        if (stopping.load()) return Failure(ErrorCode::closed, "Engine is closed");
+        constexpr auto waiting = "Compaction timed out waiting for the view";
+        std::shared_lock guard(mutex, cancellation.deadline);
+        if (auto error = cancellation.Check(waiting)) return *error;
+        if (!guard.owns_lock()) return Failure(ErrorCode::deadline_exceeded, waiting);
         if (recovery_required) return Error{ErrorCode::recovery_required, recovery_message};
         if (manifest.segment_count < 2) return Success{};
         const auto retiring = recycle_pending.load();
@@ -920,6 +983,7 @@ Result<Success> Engine::Impl::RunCompaction(std::chrono::milliseconds timeout) {
         std::size_t last = eligible.size();
         using Reservation = std::shared_ptr<const BudgetReservation>;
         const auto reserve_group = [&]() -> Result<Reservation> {
+            if (auto error = cancellation.Check()) return *error;
             std::uint64_t rows = 0;
             for (auto index = first; index < last; ++index)
                 rows += manifest.segments[eligible[index]].node_count;
@@ -968,7 +1032,7 @@ Result<Success> Engine::Impl::RunCompaction(std::chrono::milliseconds timeout) {
     // The maintenance lock prevents another publication from dropping the
     // source adapter and its file leases while this scan runs.
     auto read = ReadAllRows(*source, source_view, materialized, workspace->Charge().bytes,
-                           std::chrono::steady_clock::now() + timeout);
+                           cancellation);
     if (const auto* error = std::get_if<Error>(&read)) return *error;
     auto rows = std::get<std::vector<SegmentRecord>>(std::move(read));
     if (rows.empty())
@@ -984,12 +1048,16 @@ Result<Success> Engine::Impl::RunCompaction(std::chrono::milliseconds timeout) {
     request.builder = builder_name;
     request.builder_version = "1.0.0";
     request.parameters = builder_parameters;
-    auto written = WriteSegment(request);
+    auto written = WriteSegment(request, cancellation);
     if (const auto* error = std::get_if<Error>(&written)) {
         DiscardStaging(staging);
         return *error;
     }
     const auto artifact = std::get<SegmentArtifact>(std::move(written));
+    if (auto error = cancellation.Check()) {
+        DiscardStaging(staging);
+        return *error;
+    }
     std::error_code path_error;
     const auto segments_directory = directory / "segments";
     std::filesystem::create_directories(segments_directory, path_error);
@@ -998,24 +1066,37 @@ Result<Success> Engine::Impl::RunCompaction(std::chrono::milliseconds timeout) {
         return Failure(ErrorCode::io_error, "Cannot create the segments directory");
     }
     const auto segment_directory = segments_directory / FormatUuid(artifact.uuid);
+    if (auto error = cancellation.Check()) {
+        DiscardStaging(staging);
+        return *error;
+    }
     if (!SegmentRename()(staging.c_str(), segment_directory.c_str(), MOVEFILE_WRITE_THROUGH)) {
         const auto code = static_cast<int>(GetLastError());
         DiscardStaging(staging);
         return Error{ErrorCode::io_error, "Cannot move the merged segment into place", code};
     }
 
-    std::unique_lock guard(mutex);
-    std::lock_guard<std::mutex> publication(publication_mutex);
-    if (stopping.load()) {
-        QueueRecycle(segment_directory);
-        return Failure(ErrorCode::closed, "Engine closed while the merge was staged");
+    constexpr auto waiting = "Compaction timed out waiting to publish";
+    if (auto error = cancellation.Check(waiting)) {
+        DiscardStaging(segment_directory);
+        return *error;
     }
+    std::unique_lock guard(mutex, cancellation.deadline);
+    if (auto error = cancellation.Check(waiting)) {
+        QueueRecycle(segment_directory);
+        return *error;
+    }
+    if (!guard.owns_lock()) {
+        QueueRecycle(segment_directory);
+        return Failure(ErrorCode::deadline_exceeded, waiting);
+    }
+    std::lock_guard<std::mutex> publication(publication_mutex);
     if (recovery_required) {
         QueueRecycle(segment_directory);
         return Error{ErrorCode::recovery_required, recovery_message};
     }
     Manifest next = manifest;
-    const auto generation = NextManifestGeneration(directory, manifest.generation);
+    const auto generation = NextManifestGeneration(directory, manifest.generation, cancellation);
     if (const auto* error = std::get_if<Error>(&generation)) {
         QueueRecycle(segment_directory);
         return *error;
@@ -1055,7 +1136,7 @@ Result<Success> Engine::Impl::RunCompaction(std::chrono::milliseconds timeout) {
     entry.metadata.sha256 = artifact.metadata_sha256;
     next.segment_count = remaining + 1;
 
-    const auto adopted = PublishAndAdopt(next, segment_directory);
+    const auto adopted = PublishAndAdopt(next, segment_directory, cancellation);
     if (const auto* error = std::get_if<Error>(&adopted)) return *error;
     PublishView();
     merge_bytes_written += artifact.staged_bytes;
@@ -1096,8 +1177,10 @@ void Engine::Impl::MaintenanceLoop() {
         std::uint32_t capacity = 0;
         std::uint32_t segments = 0;
         {
-            std::shared_lock guard(mutex);
-            if (stopping.load() || recovery_required || !delta) continue;
+            const std::shared_lock guard(mutex, std::try_to_lock);
+            if (!guard.owns_lock()) continue;
+            if (stopping.load()) break;
+            if (recovery_required || !delta) continue;
             committed = delta->CommittedCount();
             capacity = delta->SlotCapacity();
             segments = manifest.segment_count;
@@ -1113,24 +1196,29 @@ void Engine::Impl::MaintenanceLoop() {
         const bool checkpoint_due = committed >= trigger || settled;
         const bool needs_slot = checkpoint_due && CheckpointNeedsMerge(segments);
         if (checkpoint_due && !needs_slot) {
-            static_cast<void>(RunCheckpoint(std::chrono::seconds(60)));
+            static_cast<void>(RunCheckpoint(MaintenanceClock::now() + std::chrono::seconds(60)));
+            maintenance_test::Observe(maintenance_test::Event::background_checkpoint_finished);
+            if (stopping.load()) break;
             previous_committed = 0;
             if (governor->Mode() == BudgetMode::rebuild) continue;
-            std::shared_lock guard(mutex);
+            const std::shared_lock guard(mutex, std::try_to_lock);
+            if (!guard.owns_lock()) continue;
             segments = manifest.segment_count;
         }
+        if (stopping.load()) break;
         if (needs_slot || segments > options.max_delta_segments ||
             (segments >= 2 && CheckpointNeedsMerge(segments))) {
-            const auto done = RunCompaction(std::chrono::seconds(120));
+            const auto done = RunCompaction(MaintenanceClock::now() + std::chrono::seconds(120));
+            if (stopping.load()) break;
             if (const auto* error = std::get_if<Error>(&done)) {
                 RecordMaintenanceFailure(*error);
             } else if (needs_slot && governor->Mode() == BudgetMode::query) {
-                static_cast<void>(RunCheckpoint(std::chrono::seconds(60)));
+                static_cast<void>(RunCheckpoint(MaintenanceClock::now() + std::chrono::seconds(60)));
                 previous_committed = 0;
             }
         }
-        std::lock_guard<std::mutex> maintenance_guard(maintenance_mutex);
-        RecycleDue(4);
+        const std::unique_lock maintenance_guard(maintenance_mutex, std::try_to_lock);
+        if (maintenance_guard.owns_lock() && !stopping.load()) RecycleDue(4);
     }
 }
 
@@ -1805,12 +1893,13 @@ Result<WriteReceipt> Engine::Upsert(VectorId id, std::span<const float> values,
 }
 
 Result<CheckpointReceipt> Engine::Checkpoint(std::chrono::milliseconds timeout) {
+    const auto started = MaintenanceClock::now();
     if (!impl_) return Failure(ErrorCode::closed, "Engine is closed");
     const auto admitted = impl_->AdmitOperation();
     if (!admitted) return Failure(ErrorCode::closed, "Engine is closed");
     if (timeout.count() <= 0)
         return Failure(ErrorCode::invalid_argument, "Checkpoint timeout must be positive");
-    return impl_->RunCheckpoint(timeout);
+    return impl_->RunCheckpoint(MaintenanceDeadline(started, timeout));
 }
 
 Result<EngineStats> Engine::Stats() const {

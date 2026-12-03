@@ -1,5 +1,6 @@
 #include "graph.hpp"
 #include "format.hpp"
+#include "maintenance_cancellation.hpp"
 
 #include <algorithm>
 #include <fstream>
@@ -20,7 +21,8 @@ double SquaredL2(const float* left, const float* right, std::uint32_t dimension)
 
 Result<GraphAdjacency> BuildAdjacency(
     std::span<const float> vectors, std::uint64_t count, std::uint32_t dimension,
-    std::uint32_t max_degree) {
+    std::uint32_t max_degree, const MaintenanceCancellation* cancellation) {
+    if (auto error = CheckCancellation(cancellation)) return *error;
     if (count < 2)
         return std::vector<std::vector<GraphEdge>>(static_cast<std::size_t>(count));
     if (dimension == 0)
@@ -46,6 +48,9 @@ Result<GraphAdjacency> BuildAdjacency(
         best.clear();
         const float* base = vectors.data() + node * dimension;
         for (std::uint64_t other = 0; other < count; ++other) {
+            if (other % 256 == 0) {
+                if (auto error = CheckCancellation(cancellation)) return *error;
+            }
             if (other == node) continue;
             const auto distance = static_cast<float>(
                 SquaredL2(base, vectors.data() + other * dimension, dimension));
@@ -65,6 +70,7 @@ Result<GraphAdjacency> BuildAdjacency(
     // Reverse edges keep the graph strongly connected for nodes that no one
     // selected; duplicates are removed and each list is re-trimmed by distance.
     for (std::uint64_t node = 0; node < count; ++node) {
+        if (auto error = CheckCancellation(cancellation)) return *error;
         for (const auto& edge : graph[static_cast<std::size_t>(node)]) {
             auto& reverse = graph[edge.node];
             const auto duplicate = std::find_if(reverse.begin(), reverse.end(),
@@ -77,6 +83,7 @@ Result<GraphAdjacency> BuildAdjacency(
         }
     }
     for (std::uint64_t node = 0; node < count; ++node) {
+        if (auto error = CheckCancellation(cancellation)) return *error;
         auto& edges = graph[static_cast<std::size_t>(node)];
         std::sort(edges.begin(), edges.end(), [](const GraphEdge& left, const GraphEdge& right) {
             if (left.distance != right.distance) return left.distance < right.distance;
@@ -93,6 +100,7 @@ Result<GraphAdjacency> BuildAdjacency(
     // node ids, so every node is reachable in O(log count) hops from the entry
     // point without pretending to be Vamana pruning.
     for (std::uint64_t node = 0; node < count; ++node) {
+        if (auto error = CheckCancellation(cancellation)) return *error;
         auto& edges = graph[static_cast<std::size_t>(node)];
         for (std::uint64_t offset = 1; offset < count && edges.size() < max_degree;
              offset <<= 1) {
@@ -114,7 +122,8 @@ Result<GraphAdjacency> BuildAdjacency(
 Result<std::uint64_t> WriteGraphRows(
     const std::filesystem::path& path, const NodeRecordLayout& layout,
     std::span<const float> vectors, const GraphAdjacency& adjacency,
-    const std::function<std::pair<VectorId, Sequence>(std::size_t)>& identity) {
+    const std::function<std::pair<VectorId, Sequence>(std::size_t)>& identity,
+    const MaintenanceCancellation* cancellation) {
     if (!layout.dimension || vectors.size() % layout.dimension ||
         adjacency.size() != vectors.size() / layout.dimension)
         return Error{ErrorCode::invalid_argument, "Graph rows disagree with vector data"};
@@ -123,6 +132,7 @@ Result<std::uint64_t> WriteGraphRows(
     std::vector<std::byte> row(layout.row_bytes);
     NodeRow record;
     for (std::size_t node = 0; node < adjacency.size(); ++node) {
+        if (auto error = CheckCancellation(cancellation)) return *error;
         const auto [id, version] = identity(node);
         record.id = id;
         record.version = version;

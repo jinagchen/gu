@@ -18,6 +18,8 @@
 
 namespace agent_io {
 
+struct MaintenanceCancellation;
+
 struct GraphEdge {
     float distance = 0.0f;
     std::uint32_t node = 0;
@@ -31,11 +33,12 @@ inline constexpr std::uint64_t kMaxAdjacencyWork = 4'000'000'000ull;
 
 Result<GraphAdjacency> BuildAdjacency(
     std::span<const float> vectors, std::uint64_t count, std::uint32_t dimension,
-    std::uint32_t max_degree);
+    std::uint32_t max_degree, const MaintenanceCancellation* cancellation = nullptr);
 
 Result<std::uint64_t> WriteGraphRows(
     const std::filesystem::path& path, const NodeRecordLayout& layout,
     std::span<const float> vectors, const GraphAdjacency& adjacency,
-    const std::function<std::pair<VectorId, Sequence>(std::size_t)>& identity);
+    const std::function<std::pair<VectorId, Sequence>(std::size_t)>& identity,
+    const MaintenanceCancellation* cancellation = nullptr);
 
 }  // namespace agent_io
