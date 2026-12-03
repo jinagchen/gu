@@ -18,6 +18,7 @@
 #include <fstream>
 #include <limits>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <vector>
 
@@ -228,7 +229,7 @@ struct Fixture {
     std::uint32_t count = 256;
 };
 
-Fixture Prepare(const std::string& name, std::uint64_t seed) {
+Fixture PreparePaths(const std::string& name) {
     Fixture fixture;
     fixture.root = std::filesystem::temp_directory_path() /
         ("agent_io_index_test_" + name + "_" + std::to_string(GetCurrentProcessId()));
@@ -239,6 +240,11 @@ Fixture Prepare(const std::string& name, std::uint64_t seed) {
     fixture.ids = fixture.root / "ids.u64";
     fixture.index = fixture.root / "index";
     fixture.staging = fixture.root / "index.staging";
+    return fixture;
+}
+
+Fixture Prepare(const std::string& name, std::uint64_t seed) {
+    auto fixture = PreparePaths(name);
     MakeFixture(fixture.vectors, fixture.ids, fixture.count, fixture.dimension, seed,
                 fixture.values, fixture.identifiers);
     return fixture;
@@ -529,6 +535,91 @@ void TestSmallSearchBoundaries() {
     std::filesystem::remove_all(fixture.root, error);
 }
 
+void TestSearchGraphRowLayouts() {
+    struct Case {
+        std::uint32_t dimension;
+        std::uint32_t row_blocks;
+        std::uint32_t batch_limit;
+    };
+    for (const auto layout : {Case{8, 1, 16}, Case{1024, 2, 16}, Case{4096, 5, 4}}) {
+        auto fixture = PreparePaths("row-layout-" + std::to_string(layout.dimension));
+        fixture.dimension = layout.dimension;
+        fixture.count = 64;
+        fixture.values.resize(static_cast<std::size_t>(fixture.count) * fixture.dimension);
+        fixture.identifiers.resize(fixture.count);
+        for (std::uint32_t node = 0; node < fixture.count; ++node) {
+            fixture.identifiers[node] = 3000u + node;
+            fixture.values[static_cast<std::size_t>(node + 1) * fixture.dimension - 1] =
+                static_cast<float>(node * 10);
+        }
+        {
+            std::ofstream vectors(fixture.vectors, std::ios::binary);
+            const auto bytes = std::as_bytes(std::span(fixture.values));
+            vectors.write(reinterpret_cast<const char*>(bytes.data()),
+                          static_cast<std::streamsize>(bytes.size()));
+            std::ofstream ids(fixture.ids, std::ios::binary);
+            const auto id_bytes = std::as_bytes(std::span(fixture.identifiers));
+            ids.write(reinterpret_cast<const char*>(id_bytes.data()),
+                      static_cast<std::streamsize>(id_bytes.size()));
+            Require(vectors.good() && ids.good(), "write the graph row fixture");
+        }
+        const auto built = RunFirstBuild(BuildRequestFor(fixture));
+        const auto* outcome = std::get_if<BuildOutcome>(&built);
+        Require(outcome && outcome->published && outcome->artifacts.file_bytes ==
+                    static_cast<std::uint64_t>(fixture.count) * layout.row_blocks * 4096,
+                "first build publishes the requested row layout");
+        if (outcome && outcome->published) {
+            for (const auto backend : {IoBackend::synchronous, IoBackend::windows_iocp}) {
+                EngineOptions options;
+                options.memory = TestBudget();
+                options.max_inflight_reads = layout.batch_limit;
+                options.io_backend = backend;
+                options.max_prefetch_reads = 2;
+                options.read_scheduling.demand_reserve = 1;
+                auto opened = Engine::Open(fixture.index, options);
+                auto* engine = std::get_if<std::unique_ptr<Engine>>(&opened);
+                Require(engine != nullptr, "open the row layout with the selected backend");
+                if (!engine) continue;
+
+                SearchOptions search;
+                search.k = 1;
+                search.candidate_limit = 8;
+                search.prefetch_blocks = backend == IoBackend::windows_iocp ? 2 : 0;
+                std::vector<float> query(fixture.dimension);
+                // The 32 seeds for 64 nodes are the even IDs. Row 1 can only
+                // enter the results through a neighbour of a visited row.
+                for (const std::uint32_t node : {0u, 1u}) {
+                    query.back() = static_cast<float>(node * 10 + 1);
+                    const auto result = (*engine)->Search(query, search);
+                    if (const auto* error = std::get_if<Error>(&result))
+                        std::fprintf(stderr, "  graph row search: %s\n", error->message.c_str());
+                    const auto* found = std::get_if<SearchResult>(&result);
+                    Require(found && found->neighbors.size() == 1 &&
+                                found->neighbors[0].id == fixture.identifiers[node] &&
+                                found->neighbors[0].version == 0 &&
+                                found->neighbors[0].squared_distance == 1.0,
+                            node == 0 ? "search scores the complete entry row" :
+                                        "search scores a complete unseeded neighbour row");
+                    // The single base segment makes every query demand a graph block.
+                    // Even the minimum path reads 32 seeds, one expansion row and
+                    // one refinement row.
+                    Require(found && found->metrics.logical_block_demands >= 34u * layout.row_blocks &&
+                                found->metrics.logical_block_demands % layout.row_blocks == 0,
+                            "block demands include whole rows for seeds, traversal and refinement");
+                }
+                if (backend == IoBackend::windows_iocp && layout.row_blocks > 1) {
+                    const auto result = (*engine)->Stats();
+                    const auto* stats = std::get_if<EngineStats>(&result);
+                    Require(stats && stats->prefetch_submitted > 0 && stats->prefetch_consumed > 0,
+                            "IOCP prefetches blocks for a subsequent multi-block neighbour");
+                }
+            }
+        }
+        std::error_code error;
+        std::filesystem::remove_all(fixture.root, error);
+    }
+}
+
 void TestBuildRejections() {
     auto fixture = Prepare("reject", 7);
     auto request = BuildRequestFor(fixture, 32);
@@ -572,7 +663,12 @@ void TestBuildRejections() {
 
 }  // namespace
 
-int main() {
+int main(int argc, char** argv) {
+    if (argc == 2 && std::string_view(argv[1]) == "--graph-row-layouts") {
+        TestSearchGraphRowLayouts();
+        std::printf("checks=%d failures=%d\n", g_checks, g_failures);
+        return g_failures == 0 ? 0 : 1;
+    }
     TestManifest();
     TestScratch();
     auto fixture = Prepare("build", 20261121);
@@ -580,6 +676,7 @@ int main() {
     std::error_code error;
     std::filesystem::remove_all(fixture.root, error);
     TestSmallSearchBoundaries();
+    TestSearchGraphRowLayouts();
     TestBuildRejections();
     std::printf("checks=%d failures=%d\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;

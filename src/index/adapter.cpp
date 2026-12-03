@@ -1,10 +1,14 @@
 #include "reader.hpp"
 
 #include "digest.hpp"
+#include "search_scratch.hpp"
+
+#include "agent_io/synchronous_storage.hpp"
 
 #include <windows.h>
 
 #include <algorithm>
+#include <array>
 #include <cstring>
 #include <fstream>
 #include <limits>
@@ -17,7 +21,6 @@ namespace agent_io {
 namespace {
 
 constexpr std::uint32_t kPageEntries = 128;  // 4096 / 32
-constexpr std::uint32_t kEntrySeeds = 32;
 constexpr const char* kAdapterName = "agent_io_native_graph";
 constexpr std::uint64_t kMaxMetadataBytes = 1u << 20;
 
@@ -169,6 +172,12 @@ struct FrontierEntry {
     }
 };
 
+struct NodeReadScratch {
+    std::vector<float> values;
+    std::vector<std::byte> row;
+    std::vector<BlockLocation> locations;
+};
+
 class GraphAdapter final : public IndexAdapter, public VectorAccess {
 public:
     GraphAdapter(IndexGeometry geometry, std::vector<SegmentState> segments,
@@ -280,21 +289,21 @@ public:
             SegmentId segment;
         };
         std::map<VectorId, Refined> best;
+        NodeReadScratch scratch;
         for (const auto& candidate : request.candidates) {
             if (std::chrono::steady_clock::now() > deadline)
                 return Error{ErrorCode::deadline_exceeded, "Refine deadline exceeded"};
             const auto* state = FindSegment(candidate.segment);
             if (state == nullptr) return Corrupt("Candidate segment is unknown");
-            std::vector<float> values;
             const auto row = ReadNode(*state, candidate.node,
-                                      BlockReadOptions{ReadPriority::demand, deadline}, values);
+                                      BlockReadOptions{ReadPriority::demand, deadline}, scratch);
             if (const auto* error = std::get_if<Error>(&row)) return *error;
             const auto& node_row = std::get<NodeRow>(row);
             if (node_row.id != candidate.id)
                 return Corrupt("Node row id disagrees with the version directory");
             if (node_row.version > request.view.view.snapshot_sequence)
                 continue;
-            const double distance = SquaredL2(request.query.data(), values.data(),
+            const double distance = SquaredL2(request.query.data(), scratch.values.data(),
                                               geometry_.dimension);
             const auto existing = best.find(node_row.id);
             if (existing == best.end() || existing->second.version < node_row.version)
@@ -328,9 +337,9 @@ public:
         if (state == nullptr) return Error{ErrorCode::not_found, "Unknown segment"};
         const auto deadline = (std::min)(options.deadline,
             std::chrono::steady_clock::now() + std::chrono::seconds(30));
-        std::vector<float> values;
+        NodeReadScratch scratch;
         const auto row = ReadNode(*state, node, BlockReadOptions{options.priority, deadline},
-                                  values);
+                                  scratch);
         if (const auto* error = std::get_if<Error>(&row)) return *error;
         const auto& node_row = std::get<NodeRow>(row);
         if (node_row.version > snapshot)
@@ -339,7 +348,7 @@ public:
         stored.id = node_row.id;
         stored.version = node_row.version;
         stored.snapshot_sequence = snapshot;
-        stored.values = values;
+        stored.values = std::move(scratch.values);
         return stored;
     }
 
@@ -375,41 +384,90 @@ private:
         return nullptr;
     }
 
-    Result<NodeRow> ReadNode(const SegmentState& state, NativeNodeId node,
-                             const BlockReadOptions& options,
-                             std::vector<float>& scratch) const {
+    Result<std::uint32_t> BlocksPerNode(const SegmentState& state) const {
         const auto& layout = state.descriptor.layout;
-        const std::uint32_t block_bytes = state.descriptor.block_bytes;
+        const auto block_bytes = state.descriptor.block_bytes;
         if (block_bytes == 0 || layout.row_bytes == 0 || layout.row_bytes % block_bytes != 0)
             return Corrupt("Segment layout cannot be read in whole blocks");
-        const std::uint64_t offset = static_cast<std::uint64_t>(node) * layout.row_bytes;
+        return layout.row_bytes / block_bytes;
+    }
+
+    Result<std::uint64_t> NodeOffset(const SegmentState& state, NativeNodeId node) const {
+        if (node >= state.descriptor.node_count) return Invalid("Node id is outside the segment");
+        const auto row_bytes = state.descriptor.layout.row_bytes;
+        const auto offset = static_cast<std::uint64_t>(node) * row_bytes;
         if (state.graph->SizeBytes() < offset ||
-            layout.row_bytes > state.graph->SizeBytes() - offset)
-            return Invalid("Node row is outside the segment file");
-        const std::uint32_t blocks = layout.row_bytes / block_bytes;
-        std::vector<BlockLocation> locations;
-        locations.reserve(blocks);
-        for (std::uint32_t index = 0; index < blocks; ++index) {
-            BlockKey key{state.graph->Id(), offset + static_cast<std::uint64_t>(index) * block_bytes,
-                         block_bytes};
-            locations.push_back(BlockLocation{key, state.graph});
+            row_bytes > state.graph->SizeBytes() - offset)
+            return Corrupt("Node row is outside the segment file");
+        return offset;
+    }
+
+    BlockLocation GraphBlock(const SegmentState& state, std::uint64_t offset) const {
+        return {{state.graph->Id(), offset, state.descriptor.block_bytes}, state.graph};
+    }
+
+    Result<std::vector<BlockLeasePtr>> ReadGraphBatch(
+        std::span<const BlockLocation> locations, const BlockReadOptions& options,
+        ExpansionResult* counters) const {
+        if (std::chrono::steady_clock::now() >= options.deadline)
+            return Error{ErrorCode::deadline_exceeded, "Graph read deadline exceeded"};
+        auto leases = reader_->ReadBatch(locations, options);
+        if (const auto* error = std::get_if<Error>(&leases)) return *error;
+        const auto& batch = std::get<std::vector<BlockLeasePtr>>(leases);
+        if (batch.size() != locations.size()) return Corrupt("Short graph batch from the reader");
+        for (std::size_t index = 0; index < batch.size(); ++index) {
+            const auto& key = locations[index].key;
+            if (!batch[index] || batch[index]->Key() != key ||
+                batch[index]->Bytes().size() < key.byte_count)
+                return Corrupt("Graph block lease does not match the request");
         }
-        std::vector<std::byte> row(layout.row_bytes);
-        for (std::size_t begin = 0; begin < blocks; begin += max_batch_blocks_) {
-            const auto count = (std::min)(static_cast<std::size_t>(max_batch_blocks_), blocks - begin);
-            auto leases = reader_->ReadBatch(
-                std::span<const BlockLocation>(locations).subspan(begin, count), options);
+        if (counters) {
+            counters->logical_blocks_read += batch.size();
+            for (const auto& location : locations)
+                counters->logical_bytes_read += location.key.byte_count;
+        }
+        return leases;
+    }
+
+    Result<NodeRow> ReadNode(const SegmentState& state, NativeNodeId node,
+                             const BlockReadOptions& options, NodeReadScratch& scratch,
+                             ExpansionResult* counters = nullptr) const {
+        const auto blocks_per_node = BlocksPerNode(state);
+        if (const auto* error = std::get_if<Error>(&blocks_per_node)) return *error;
+        const auto start = NodeOffset(state, node);
+        if (const auto* error = std::get_if<Error>(&start)) return *error;
+        const auto offset = std::get<std::uint64_t>(start);
+        const auto blocks = std::get<std::uint32_t>(blocks_per_node);
+        const auto block_bytes = state.descriptor.block_bytes;
+        const auto& layout = state.descriptor.layout;
+        if (blocks == 1) {
+            const auto location = GraphBlock(state, offset);
+            const auto leases = ReadGraphBatch(std::span(&location, 1), options, counters);
+            if (const auto* error = std::get_if<Error>(&leases)) return *error;
+            return DecodeNodeRow(std::get<std::vector<BlockLeasePtr>>(leases).front()->Bytes(),
+                                 layout, geometry_.dimension, scratch.values);
+        }
+
+        const auto width = (std::min)(max_batch_blocks_, blocks);
+        scratch.row.resize(layout.row_bytes);
+        scratch.locations.reserve(width);
+        for (std::uint32_t begin = 0; begin < blocks;) {
+            const auto count = (std::min)(width, blocks - begin);
+            scratch.locations.clear();
+            for (std::uint32_t index = 0; index < count; ++index)
+                scratch.locations.push_back(GraphBlock(state,
+                    offset + static_cast<std::uint64_t>(begin + index) * block_bytes));
+            auto leases = ReadGraphBatch(scratch.locations, options, counters);
             if (const auto* error = std::get_if<Error>(&leases)) return *error;
             const auto& batch = std::get<std::vector<BlockLeasePtr>>(leases);
-            if (batch.size() != count) return Corrupt("Short batch from the block reader");
-            for (std::size_t index = 0; index < count; ++index) {
+            for (std::uint32_t index = 0; index < count; ++index) {
                 const auto bytes = batch[index]->Bytes();
-                if (bytes.size() < block_bytes) return Corrupt("Block lease is smaller than a block");
-                std::memcpy(row.data() + (begin + index) * block_bytes, bytes.data(), block_bytes);
+                std::memcpy(scratch.row.data() + static_cast<std::size_t>(begin + index) * block_bytes,
+                            bytes.data(), block_bytes);
             }
+            begin += count;
         }
-        return DecodeNodeRow(std::span<const std::byte>(row), layout, geometry_.dimension,
-                             scratch);
+        return DecodeNodeRow(scratch.row, layout, geometry_.dimension, scratch.values);
     }
 
     Result<std::vector<Scored>> SearchSegment(const SegmentState& state, const float* query,
@@ -420,13 +478,18 @@ private:
         const std::uint32_t per_segment = request.budget.per_segment_limit;
         const std::uint32_t working = (std::max)(per_segment, request.k);
         std::vector<Scored> results;
+        results.reserve(working);
         std::priority_queue<FrontierEntry> frontier;
         std::unordered_map<std::uint32_t, float> visited;
-        const std::size_t visited_cap =
-            static_cast<std::size_t>(limit) * layout.max_degree + layout.max_degree + 1;
-        visited.reserve(visited_cap);
-        std::vector<float> scratch;
+        const auto visited_cap = static_cast<std::size_t>(SearchVisitedLimit(limit, layout.max_degree));
+        visited.reserve((std::max)(visited_cap, std::size_t{kSearchEntrySeeds + 1}));
+        NodeReadScratch scratch;
         if (state.descriptor.node_count == 0) return std::vector<Scored>{};
+        const auto blocks_per_node = BlocksPerNode(state);
+        if (const auto* error = std::get_if<Error>(&blocks_per_node)) return *error;
+        const auto row_blocks = std::get<std::uint32_t>(blocks_per_node);
+        const auto block_bytes = state.descriptor.block_bytes;
+        const BlockReadOptions read_options{ReadPriority::demand, request.deadline};
 
         // Best-first search prunes every frontier node whose distance exceeds the
         // working set's worst entry. With tight clusters that dead-ends inside the
@@ -441,11 +504,11 @@ private:
         // unseeded clusters then answers from the wrong region. Even spacing
         // does not care how the data is clustered.
         std::vector<NativeNodeId> seeds;
-        seeds.reserve(kEntrySeeds);
+        seeds.reserve(kSearchEntrySeeds + 1);
         const std::uint64_t count = state.descriptor.node_count;
-        for (std::uint32_t index = 0; index < kEntrySeeds && seeds.size() < count; ++index) {
+        for (std::uint32_t index = 0; index < kSearchEntrySeeds && seeds.size() < count; ++index) {
             const auto candidate = static_cast<NativeNodeId>(
-                static_cast<std::uint64_t>(index) * count / kEntrySeeds);
+                static_cast<std::uint64_t>(index) * count / kSearchEntrySeeds);
             if (std::find(seeds.begin(), seeds.end(), candidate) != seeds.end()) continue;
             seeds.push_back(candidate);
         }
@@ -454,27 +517,10 @@ private:
             std::find(seeds.begin(), seeds.end(), geometry_.entry_point) == seeds.end())
             seeds.push_back(geometry_.entry_point);
 
-        std::vector<BlockLocation> seed_locations;
-        seed_locations.reserve(seeds.size());
-        for (const NativeNodeId seed : seeds) {
-            const std::uint64_t offset = static_cast<std::uint64_t>(seed) * layout.row_bytes;
-            if (state.graph->SizeBytes() < offset ||
-                layout.row_bytes > state.graph->SizeBytes() - offset)
-                return Invalid("Entry seed row is outside the segment file");
-            seed_locations.push_back(BlockLocation{
-                BlockKey{state.graph->Id(), offset, state.descriptor.block_bytes}, state.graph});
-        }
-        const auto score = [&](const BlockLease& block, NativeNodeId node) -> Result<Success> {
-            const auto bytes = block.Bytes();
-            if (bytes.size() < layout.row_bytes)
-                return Corrupt("Graph block is smaller than a row");
-            const auto decoded = DecodeNodeRow(bytes.first(layout.row_bytes), layout,
-                                               geometry_.dimension, scratch);
-            if (const auto* error = std::get_if<Error>(&decoded)) return *error;
-            const auto& row = std::get<NodeRow>(decoded);
-            const double distance = SquaredL2(query, scratch.data(), geometry_.dimension);
+        const auto score = [&](const NodeRow& row, NativeNodeId node) {
+            const double distance = SquaredL2(query, scratch.values.data(), geometry_.dimension);
             const Scored candidate{distance, row.id, row.version, node};
-            visited.emplace(node, static_cast<float>(distance));
+            if (!visited.emplace(node, static_cast<float>(distance)).second) return;
             frontier.push(FrontierEntry{distance, node});
             if (results.size() < working) {
                 results.push_back(candidate);
@@ -485,46 +531,75 @@ private:
                     });
                 if (distance < worst_iterator->distance) *worst_iterator = candidate;
             }
-            return Success{};
         };
 
-        const auto read_and_score = [&](std::span<const BlockLocation> locations,
-                                        std::span<const NativeNodeId> nodes,
+        const auto hint_block = [&](const BlockLocation& location) {
+            const auto hint = reader_->TryPrefetch(location, request.deadline);
+            const auto* disposition = std::get_if<PrefetchDisposition>(&hint);
+            if (!disposition || *disposition != PrefetchDisposition::admitted) return false;
+            ++counters.prefetch_admitted;
+            return true;
+        };
+        const auto read_and_score = [&](std::span<const NativeNodeId> nodes,
                                         bool lookahead) -> Result<Success> {
-            const auto width = (std::min)(std::size_t{8}, static_cast<std::size_t>(max_batch_blocks_));
+            const std::uint32_t prefetch = lookahead ? request.prefetch_blocks : 0;
             std::size_t admitted_for_batch = 0;
-            for (std::size_t begin = 0; begin < locations.size(); begin += width) {
-                const auto count = (std::min)(width, locations.size() - begin);
-                auto leases = reader_->ReadBatch(locations.subspan(begin, count),
-                    BlockReadOptions{ReadPriority::demand, request.deadline});
+            if (row_blocks > 1) {
+                for (std::size_t index = 0; index < nodes.size(); ++index) {
+                    const auto row = ReadNode(state, nodes[index], read_options, scratch, &counters);
+                    if (const auto* error = std::get_if<Error>(&row)) return *error;
+                    counters.prefetched_keys_used += admitted_for_batch;
+                    admitted_for_batch = 0;
+                    // Speculate only on the next row's first demand batch.
+                    if (prefetch && index + 1 < nodes.size()) {
+                        const auto start = NodeOffset(state, nodes[index + 1]);
+                        if (const auto* error = std::get_if<Error>(&start)) return *error;
+                        const auto offset = std::get<std::uint64_t>(start);
+                        const auto window = (std::min)({row_blocks, max_batch_blocks_, prefetch});
+                        for (std::uint32_t block = 0; block < window; ++block)
+                            admitted_for_batch += hint_block(GraphBlock(state,
+                                offset + static_cast<std::uint64_t>(block) * block_bytes));
+                    }
+                    score(std::get<NodeRow>(row), nodes[index]);
+                }
+                return Success{};
+            }
+
+            // A single block holds each row, so score several rows per read batch.
+            std::array<BlockLocation, 8> locations;
+            const auto width = (std::min)(locations.size(), static_cast<std::size_t>(max_batch_blocks_));
+            for (std::size_t begin = 0; begin < nodes.size(); begin += width) {
+                const auto count = (std::min)(width, nodes.size() - begin);
+                for (std::size_t index = 0; index < count; ++index) {
+                    const auto start = NodeOffset(state, nodes[begin + index]);
+                    if (const auto* error = std::get_if<Error>(&start)) return *error;
+                    locations[index] = GraphBlock(state, std::get<std::uint64_t>(start));
+                }
+                auto leases = ReadGraphBatch(std::span(locations).first(count), read_options, &counters);
                 if (const auto* error = std::get_if<Error>(&leases)) return *error;
                 const auto& blocks = std::get<std::vector<BlockLeasePtr>>(leases);
-                if (blocks.size() != count) return Corrupt("Short graph batch from the reader");
                 counters.prefetched_keys_used += admitted_for_batch;
                 admitted_for_batch = 0;
                 // Start I/O for the next adjacent-neighbour batch before scoring this one.
                 const auto next = begin + count;
-                const auto window = (std::min)({width, locations.size() - next,
-                    static_cast<std::size_t>(request.prefetch_blocks)});
-                if (lookahead) {
-                    for (const auto& location : locations.subspan(next, window)) {
-                        auto hint = reader_->TryPrefetch(location, request.deadline);
-                        const auto* disposition = std::get_if<PrefetchDisposition>(&hint);
-                        if (disposition && *disposition == PrefetchDisposition::admitted)
-                            ++admitted_for_batch;
-                    }
-                    counters.prefetch_admitted += admitted_for_batch;
+                const auto window = (std::min)({width, nodes.size() - next,
+                                                static_cast<std::size_t>(prefetch)});
+                for (std::size_t index = 0; index < window; ++index) {
+                    const auto start = NodeOffset(state, nodes[next + index]);
+                    if (const auto* error = std::get_if<Error>(&start)) return *error;
+                    admitted_for_batch += hint_block(
+                        GraphBlock(state, std::get<std::uint64_t>(start)));
                 }
-                counters.logical_blocks_read += blocks.size();
                 for (std::size_t index = 0; index < count; ++index) {
-                    counters.logical_bytes_read += blocks[index]->Key().byte_count;
-                    auto scored = score(*blocks[index], nodes[begin + index]);
-                    if (const auto* error = std::get_if<Error>(&scored)) return *error;
+                    const auto row = DecodeNodeRow(blocks[index]->Bytes(), layout,
+                                                   geometry_.dimension, scratch.values);
+                    if (const auto* error = std::get_if<Error>(&row)) return *error;
+                    score(std::get<NodeRow>(row), nodes[begin + index]);
                 }
             }
             return Success{};
         };
-        auto seeded = read_and_score(seed_locations, seeds, false);
+        auto seeded = read_and_score(seeds, false);
         if (const auto* error = std::get_if<Error>(&seeded)) return *error;
 
         while (!frontier.empty()) {
@@ -544,17 +619,12 @@ private:
                     })->distance;
             if (results.size() >= working && current.distance > worst) break;
             frontier.pop();
-            auto row = ReadNode(state, current.node,
-                                BlockReadOptions{ReadPriority::demand, request.deadline}, scratch);
+            auto row = ReadNode(state, current.node, read_options, scratch, &counters);
             if (const auto* error = std::get_if<Error>(&row)) return *error;
-            counters.logical_blocks_read += layout.row_bytes / state.descriptor.block_bytes;
-            counters.logical_bytes_read += layout.row_bytes;
             const auto& node_row = std::get<NodeRow>(row);
-            const auto neighbours = node_row.neighbors;
+            const auto& neighbours = node_row.neighbors;
             if (neighbours.empty()) continue;
 
-            std::vector<BlockLocation> locations;
-            locations.reserve(neighbours.size());
             std::vector<NativeNodeId> pending;
             pending.reserve(neighbours.size());
             for (const NativeNodeId neighbour : neighbours) {
@@ -565,14 +635,9 @@ private:
                     break;
                 }
                 pending.push_back(neighbour);
-                const std::uint64_t offset =
-                    static_cast<std::uint64_t>(neighbour) * layout.row_bytes;
-                locations.push_back(BlockLocation{
-                    BlockKey{state.graph->Id(), offset, state.descriptor.block_bytes},
-                    state.graph});
             }
             if (pending.empty()) continue;
-            auto scored = read_and_score(locations, pending, request.prefetch_blocks > 0);
+            auto scored = read_and_score(pending, true);
             if (const auto* error = std::get_if<Error>(&scored)) return *error;
         }
         std::sort(results.begin(), results.end(), [](const Scored& left, const Scored& right) {

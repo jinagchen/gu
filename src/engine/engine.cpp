@@ -7,6 +7,7 @@
 #include "../index/graph.hpp"
 #include "../index/publish.hpp"
 #include "../index/reader.hpp"
+#include "../index/search_scratch.hpp"
 #include "../index/recovery.hpp"
 #include "../index/segment_writer.hpp"
 
@@ -1531,8 +1532,8 @@ Result<SearchResult> Engine::Search(std::span<const float> query,
 
     const auto layout = impl.manifest.layout;
     const std::uint32_t blocks_per_row = BlocksPerRow(layout, impl.manifest.block_bytes);
-    const std::uint64_t visited_cap =
-        static_cast<std::uint64_t>(budget.total_limit) * layout.max_degree;
+    const auto visited_cap = (std::max)(SearchVisitedLimit(budget.total_limit, layout.max_degree),
+                                        std::uint64_t{kSearchEntrySeeds + 1});
     ScratchRequest scratch;
     scratch.dimension = impl.manifest.dimension;
     scratch.budget = budget;
@@ -1546,6 +1547,9 @@ Result<SearchResult> Engine::Search(std::span<const float> query,
     scratch.pq_scratch_bytes = std::uint64_t{0};
     scratch.navigation_scratch_bytes = visited_cap * 32 + layout.max_degree * 16 +
         static_cast<std::uint64_t>(budget.total_limit) * 32 + 4096;
+    if (blocks_per_row > 1)
+        *scratch.navigation_scratch_bytes += static_cast<std::uint64_t>(
+            (std::min)(blocks_per_row, impl.options.max_inflight_reads)) * sizeof(BlockLocation);
     const auto plan = ComputeScratchPlan(scratch);
     if (const auto* error = std::get_if<Error>(&plan)) return *error;
 
