@@ -4,6 +4,7 @@
 
 #include "maintenance_test_hook.hpp"
 #include "query_test_hook.hpp"
+#include "shutdown_test_hook.hpp"
 #include "../index/delta.hpp"
 #include "../index/digest.hpp"
 #include "../index/graph.hpp"
@@ -25,6 +26,7 @@
 #include <mutex>
 #include <new>
 #include <shared_mutex>
+#include <system_error>
 #include <thread>
 #include <unordered_map>
 #include <unordered_set>
@@ -192,6 +194,7 @@ struct Engine::Impl {
     std::shared_mutex operations_mutex;
     std::atomic<bool> stopping{false};
     std::once_flag shutdown_once;
+    Result<Success> shutdown_result{Success{}};
 
     // --- stage 6: durable writes ---------------------------------------
     std::filesystem::path wal_directory;
@@ -304,11 +307,12 @@ struct Engine::Impl {
         maintenance_test::Observe(maintenance_test::Event::stop_requested);
     }
 
-    void Shutdown() {
-        std::call_once(shutdown_once, [this] { ShutdownOnce(); });
+    const Result<Success>& Shutdown() {
+        std::call_once(shutdown_once, [this] { shutdown_result = ShutdownOnce(); });
+        return shutdown_result;
     }
 
-    void ShutdownOnce() {
+    Result<Success> ShutdownOnce() {
         RequestStop();
         // The worker may be waiting for the view or maintenance lock. Join it
         // without holding either, so work already in progress can finish.
@@ -318,20 +322,46 @@ struct Engine::Impl {
             const std::unique_lock drained(operations_mutex);
         }
 
-        if (wal) static_cast<void>(wal->Close());
+        Result<Success> first_result{Success{}};
+        const auto finish_step = [&](const auto& step) noexcept {
+            Result<Success> outcome{Success{}};
+            try {
+                outcome = step();
+            } catch (const std::bad_alloc&) {
+                outcome = Error{ErrorCode::resource_exhausted, {}};
+            } catch (const std::system_error& error) {
+                outcome = Error{ErrorCode::io_error, {}, error.code().value()};
+            } catch (...) {
+                outcome = Error{ErrorCode::io_error, {}};
+            }
+            if (std::holds_alternative<Success>(first_result) &&
+                std::holds_alternative<Error>(outcome))
+                first_result = std::move(outcome);
+        };
+
+        if (wal) finish_step([&] {
+            return shutdown_test::Report(shutdown_test::Step::wal_close, wal->Close());
+        });
         wal.reset();
         delta.reset();
-        if (reader) static_cast<void>(reader->Drain());
+        if (reader) finish_step([&] {
+            return shutdown_test::Report(shutdown_test::Step::reader_drain, reader->Drain());
+        });
         access = nullptr;
         adapter.reset();
         reader.reset();
         backend.reset();
         registry.reset();
         governor.reset();
-        if (lock != INVALID_HANDLE_VALUE) {
-            CloseHandle(lock);
-            lock = INVALID_HANDLE_VALUE;
-        }
+        if (lock != INVALID_HANDLE_VALUE) finish_step([&]() -> Result<Success> {
+            const auto handle = std::exchange(lock, INVALID_HANDLE_VALUE);
+            if (!CloseHandle(handle)) {
+                const auto code = static_cast<int>(GetLastError());
+                return Error{ErrorCode::io_error, "Cannot release the index lock", code};
+            }
+            return Success{};
+        });
+        return first_result;
     }
 
     // Rebuilds the snapshot the readers see. Called under the publication lock
@@ -2025,8 +2055,7 @@ Result<Success> Engine::QuiesceReads(std::chrono::steady_clock::time_point deadl
 
 Result<Success> Engine::Close() {
     if (!impl_) return Failure(ErrorCode::closed, "Engine is closed");
-    impl_->Shutdown();
-    return Success{};
+    return impl_->Shutdown();
 }
 
 }  // namespace agent_io

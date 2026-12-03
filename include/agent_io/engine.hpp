@@ -226,6 +226,7 @@ public:
     Result<EngineStats> Stats() const;
     // Wait for reads from already joined query workers before taking a snapshot.
     Result<Success> QuiesceReads(std::chrono::steady_clock::time_point deadline);
+    // Shutdown runs once. Concurrent and later calls receive the same result.
     Result<Success> Close();
 
 private:

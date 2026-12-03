@@ -9,6 +9,7 @@
 #include "agent_io/storage.hpp"
 
 #include "../../src/engine/query_test_hook.hpp"
+#include "../../src/engine/shutdown_test_hook.hpp"
 #include "../../src/index/builder.hpp"
 #include "../../src/index/format.hpp"
 #include "../../src/index/recovery.hpp"
@@ -989,7 +990,94 @@ void TestWriteFaultsAtEngineBoundary() {
     }
 }
 
-void TestWriteAdmissionTimeoutAndClose(bool background_maintenance) {
+const Error kWalCloseError{ErrorCode::io_error, "injected WAL close error", ERROR_WRITE_FAULT,
+                          WriteEffect::may_have_applied, Sequence{2}};
+const Error kReaderDrainError{ErrorCode::io_error, "injected reader drain error", ERROR_READ_FAULT};
+
+bool MatchesCloseResult(const Result<Success>& result, const Error* expected) {
+    if (!expected) return std::holds_alternative<Success>(result);
+    const auto* error = AsError(result);
+    return error && error->code == expected->code && error->message == expected->message &&
+           error->system_error == expected->system_error &&
+           error->write_effect == expected->write_effect &&
+           error->attempted_sequence == expected->attempted_sequence;
+}
+
+class CloseFaultScope {
+public:
+    CloseFaultScope(const Error* wal, const Error* reader) : wal_error_(wal), reader_error_(reader) {
+        active_ = this;
+        shutdown_test::after_step = &Report;
+    }
+
+    ~CloseFaultScope() {
+        shutdown_test::after_step = nullptr;
+        active_ = nullptr;
+    }
+
+    unsigned wal_calls = 0;
+    unsigned reader_calls = 0;
+
+private:
+    static Result<Success> Report(shutdown_test::Step step, Result<Success> actual) {
+        const Error* injected = nullptr;
+        if (step == shutdown_test::Step::wal_close) {
+            ++active_->wal_calls;
+            injected = active_->wal_error_;
+        } else {
+            ++active_->reader_calls;
+            injected = active_->reader_error_;
+        }
+        if (injected && std::holds_alternative<Success>(actual)) return *injected;
+        return actual;
+    }
+
+    const Error* wal_error_;
+    const Error* reader_error_;
+    static inline thread_local CloseFaultScope* active_ = nullptr;
+};
+
+void TestCloseResults() {
+    struct Case {
+        const Error* wal;
+        const Error* reader;
+        bool destructor_only = false;
+    };
+    const Case cases[] = {{}, {nullptr, &kReaderDrainError}, {&kWalCloseError, nullptr},
+                          {&kWalCloseError, &kReaderDrainError},
+                          {&kWalCloseError, &kReaderDrainError, true}};
+    for (const auto& test : cases) {
+        const auto fixture = Prepare("close-result");
+        if (auto engine = OpenFixture(fixture, Options())) {
+            Require(HasReceipt(engine->Insert(kTailConfirmed, kFirstValues, {}),
+                               kTailConfirmed, 1), "fixture has an open WAL with a confirmed write");
+            std::unique_ptr<Engine> reopened;
+            {
+                CloseFaultScope fault(test.wal, test.reader);
+                if (test.destructor_only) {
+                    engine.reset();
+                } else {
+                    const Error* expected = test.wal ? test.wal : test.reader;
+                    Require(MatchesCloseResult(engine->Close(), expected),
+                            "Close reports the first cleanup failure with all error fields");
+                    Require(MatchesCloseResult(engine->Close(), expected),
+                            "repeated Close returns the stored terminal result");
+                }
+                reopened = OpenFixture(fixture, Options());
+                engine.reset();
+                Require(fault.wal_calls == 1 && fault.reader_calls == 1,
+                        "WAL close and reader drain each run once, even after an error");
+            }
+            Require(reopened && HasVector(*reopened, kTailConfirmed, 1, kFirstValues),
+                    "shutdown releases the instance lock and preserves the confirmed write");
+        }
+        std::error_code error;
+        std::filesystem::remove_all(fixture.root, error);
+    }
+}
+
+void TestWriteAdmissionTimeoutAndClose(bool background_maintenance,
+                                       const Error* drain_error = nullptr) {
     using namespace std::chrono_literals;
     auto fixture = Prepare(background_maintenance ? "admission-close-worker" : "admission-close");
     auto options = Options();
@@ -1022,7 +1110,10 @@ void TestWriteAdmissionTimeoutAndClose(bool background_maintenance) {
     auto queued = std::async(std::launch::async, [&] {
         return engine->Insert(kTailContinued, kNextValues, WriteOptions{30s});
     });
-    auto closing = std::async(std::launch::async, [&] { return engine->Close(); });
+    auto closing = std::async(std::launch::async, [&] {
+        CloseFaultScope fault(nullptr, drain_error);
+        return engine->Close();
+    });
     const bool woke = queued.wait_for(5s) == std::future_status::ready;
     // Once the queued writer sees the stop request, Close is running and the
     // stalled writer still owns the view. Start a second Close in that window.
@@ -1056,8 +1147,9 @@ void TestWriteAdmissionTimeoutAndClose(bool background_maintenance) {
             "an already active write can finish before close");
     const auto first_close = closing.get();
     const auto second_close = closing_again.get();
-    Require(!AsError(first_close) && !AsError(second_close),
-            "both concurrent Close calls complete after the active writer");
+    Require(MatchesCloseResult(first_close, drain_error) &&
+                MatchesCloseResult(second_close, drain_error),
+            "both concurrent Close calls report the same shutdown result");
     auto reopened = OpenFixture(fixture, Options());
     Require(reopened && HasVector(*reopened, kTailConfirmed, 1, kFirstValues),
             "close releases the index lock and preserves the active write for reopen");
@@ -1754,8 +1846,10 @@ int main(int argc, char** argv) {
         return g_failures == 0 ? 0 : 1;
     }
     if (argc == 2 && std::string_view(argv[1]) == "--close-only") {
+        TestCloseResults();
         TestWriteAdmissionTimeoutAndClose(false);
         TestWriteAdmissionTimeoutAndClose(true);
+        TestWriteAdmissionTimeoutAndClose(false, &kReaderDrainError);
         std::printf("close: %d checks, %d failures\n", g_checks, g_failures);
         return g_failures == 0 ? 0 : 1;
     }
@@ -1786,8 +1880,10 @@ int main(int argc, char** argv) {
     TestWalRotationLimits();
     TestRotatedEmptyWalIsAdopted();
     TestWriteFaultsAtEngineBoundary();
+    TestCloseResults();
     TestWriteAdmissionTimeoutAndClose(false);
     TestWriteAdmissionTimeoutAndClose(true);
+    TestWriteAdmissionTimeoutAndClose(false, &kReaderDrainError);
     TestViewAdmissionHonorsDeadlines();
     TestRecoveryIoFailuresAndRetry();
     TestCompleteUnrepliedFrameReplays();

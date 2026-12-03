@@ -40,7 +40,7 @@ write_effect 默认 none。只有写入可能进入 WAL 后的不可确定错误
 | Checkpoint(timeout) | Result<CheckpointReceipt> | 捕获目标 T，成功表示持久化段覆盖至 T，可报告更高已完成切点 |
 | Stats() | Result<EngineStats> | 有界计量快照；多计数非原子一致，不能代替查询视图 |
 | QuiesceReads(deadline) | Result<Success> | 等待块读器的调用及挂起读取归零，使用 `steady_clock` 的绝对截止时间 |
-| Close() | Result<Success> | 停新请求、排空、报告错误；重复成功关闭幂等 |
+| Close() | Result<Success> | 停止接收新请求并排空，重复调用返回同一个关闭结果 |
 
 `Checkpoint(timeout)` 从进入 API 起用 `steady_clock` 计算一个截止时间，覆盖维护锁、视图锁、增量扫描、构段和发布准备。替换 `CURRENT` 前到期返回 `deadline_exceeded`，原视图和可恢复的 WAL 保留，未发布的段按暂存回收策略处理。同步 I/O 只能在返回后检查期限。一旦开始尝试替换 `CURRENT`，引擎继续核实发布结果并接管已发布的视图。如果无法确认活动代次或接管新视图，返回 `recovery_required`。
 
@@ -87,6 +87,7 @@ Ready 状态支持多个线程并发 Search/Get/Insert/Upsert/Stats。Checkpoint
 
 Close 可以与普通调用重叠，关闭过程只执行一次。停止新准入后，尚未尝试替换 `CURRENT` 的维护在安全检查点退出，已经开始替换的维护完成结果核实和必要的接管。Close 等待后台线程、已准入调用和 I/O 结束。析构与任何成员调用不得并发，对象生命周期由调用方负责。
 
+Close 按顺序关闭 WAL、排空读取并释放实例锁，某一步失败后仍尝试完成剩余清理。返回遇到的首个错误并保留错误码、消息和系统错误码。并发调用等待清理完成，之后与重复调用一样取得该次关闭的结果。
 
 查询和写入等待视图锁时使用调用的原始截止时间。独占等待者进入视图锁准入后，后续查询要等该等待者取得锁。写入在此阶段到期返回 `deadline_exceeded`，无已尝试的 WAL 序号。
 
