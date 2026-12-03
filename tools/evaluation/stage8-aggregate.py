@@ -227,12 +227,14 @@ def main(argv=None):
             return "—"
         return f"{stat[field] / scale:.{digits}f}"
 
+    columns = (
+        "配置", "次数", "判定", "Recall@10", "门槛", "σ(Recall)", "查询 QPS", "写入 QPS",
+        "总 ops/s", "P50 ms", "P95 ms", "P99 ms", "峰值提交 MiB", "读取 MiB", "增量写放大",
+        "压实放大", "合并 MiB", "合并积压 KiB", "维护失败", "错误率",
+    )
     with (output / "table.md").open("w", encoding="utf-8", newline="\n") as handle:
-        handle.write("| 配置 | 次数 | 判定 | Recall@10 | 门槛 | σ(Recall) | 查询 QPS | 写入 QPS | "
-                     "总 ops/s | P50 ms | P95 ms | P99 ms | 峰值提交 MiB | 读取 MiB | 增量写放大 | "
-                     "压实放大 | 合并 MiB | 合并积压 KiB | 维护失败 | 错误率 |\n")
-        handle.write("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | "
-                     "--- | --- | --- | --- | --- | --- | --- | --- |\n")
+        handle.write("| " + " | ".join(columns) + " |\n")
+        handle.write("| " + " | ".join(["---"] * len(columns)) + " |\n")
         for entry in report["configurations"]:
             metrics = entry["metrics"]
             p99 = metrics.get("p99_ms")
