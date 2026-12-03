@@ -7,11 +7,13 @@
 #include "agent_io/engine.hpp"
 #include "agent_io/index.hpp"
 #include "agent_io/storage.hpp"
+#include "agent_io/synchronous_storage.hpp"
 
 #include "../../src/engine/maintenance_test_hook.hpp"
 #include "../../src/index/builder.hpp"
 #include "../../src/index/delta.hpp"
 #include "../../src/index/digest.hpp"
+#include "../../src/index/digest_test_hook.hpp"
 #include "../../src/index/maintenance_cancellation.hpp"
 #include "../../src/index/publish.hpp"
 #include "../../src/index/reader.hpp"
@@ -565,15 +567,21 @@ void TestCheckpointRetriesAfterFailedCurrentWrite() {
     }
 }
 
+thread_local HANDLE held_new_metadata = INVALID_HANDLE_VALUE;
+
+BOOL WINAPI RenameWithLockedMetadata(LPCWSTR source, LPCWSTR destination, DWORD flags) {
+    if (!MoveFileExW(source, destination, flags)) return FALSE;
+    const auto metadata = std::filesystem::path(destination) / "segment.json";
+    held_new_metadata = CreateFileW(metadata.c_str(), GENERIC_READ, 0, nullptr,
+                                   OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    return TRUE;
+}
+
 void TestCheckpointPublicationFailureBoundaries() {
     using namespace std::chrono_literals;
     auto fixture = Prepare("publish-faults");
     auto engine = OpenFixture(fixture, Options());
     if (!engine) return;
-    const auto segment = std::filesystem::directory_iterator(fixture.index / "segments");
-    Require(segment != std::filesystem::directory_iterator{}, "base segment exists");
-    if (segment == std::filesystem::directory_iterator{}) return;
-    const auto metadata = segment->path() / "segment.json";
     const VectorId id = 900002;
     const auto values = FarVector(fixture, 0);
     Require(std::holds_alternative<WriteReceipt>(engine->Insert(id, values, WriteOptions{})),
@@ -612,14 +620,14 @@ void TestCheckpointPublicationFailureBoundaries() {
             "CURRENT replacement failure leaves the old generation available");
     RequirePublished(fixture, 1, 0);
 
-    // The adapter already opened the base and does not keep segment.json open.
-    // Deny metadata reads to fail reopening only after CURRENT switches.
-    held = CreateFileW(metadata.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING,
-                       FILE_ATTRIBUTE_NORMAL, nullptr);
-    Require(held != INVALID_HANDLE_VALUE, "base segment metadata is held exclusively");
-    if (held == INVALID_HANDLE_VALUE) return;
+    // Deny reads of the new segment metadata after it moves into place.
+    // Adoption still has to verify that segment after CURRENT switches.
+    SegmentRename() = RenameWithLockedMetadata;
     const auto reopen_failure = engine->Checkpoint(5s);
-    CloseHandle(held);
+    SegmentRename() = native_rename;
+    Require(held_new_metadata != INVALID_HANDLE_VALUE, "new segment metadata is held exclusively");
+    if (held_new_metadata != INVALID_HANDLE_VALUE) CloseHandle(held_new_metadata);
+    held_new_metadata = INVALID_HANDLE_VALUE;
     const auto* reopen_error = std::get_if<Error>(&reopen_failure);
     Require(reopen_error && reopen_error->code == ErrorCode::recovery_required,
             "new generation reopen failure requires recovery");
@@ -835,6 +843,202 @@ void TestCheckpointPublishesWithoutChangingAnswers() {
     const auto* error = std::get_if<Error>(&after_close);
     Require(error && error->code == ErrorCode::closed,
             "checkpoint after close refuses before touching the file registry");
+}
+
+class HashTrace {
+public:
+    HashTrace() : previous_(active_), previous_hook_(digest_test::on_hash) {
+        active_ = this;
+        digest_test::on_hash = &Observe;
+    }
+    ~HashTrace() {
+        digest_test::on_hash = previous_hook_;
+        active_ = previous_;
+    }
+
+    HashTrace(const HashTrace&) = delete;
+    HashTrace& operator=(const HashTrace&) = delete;
+
+    auto Count(const std::filesystem::path& path) const {
+        return std::count(paths_.begin(), paths_.end(), path.lexically_normal());
+    }
+
+private:
+    static void Observe(const std::filesystem::path& path) {
+        active_->paths_.push_back(path.lexically_normal());
+    }
+
+    static inline thread_local HashTrace* active_ = nullptr;
+    HashTrace* previous_;
+    decltype(digest_test::on_hash) previous_hook_;
+    std::vector<std::filesystem::path> paths_;
+};
+
+std::vector<std::filesystem::path> ActiveSegmentPaths(const Fixture& fixture) {
+    std::vector<std::filesystem::path> paths;
+    for (const auto& item : std::filesystem::directory_iterator(fixture.index / "segments"))
+        if (item.is_directory()) paths.push_back(item.path());
+    return paths;
+}
+
+void RequireSegmentHashes(const HashTrace& trace, const std::filesystem::path& path,
+                          bool verified) {
+    const auto count = verified ? 1 : 0;
+    Require(trace.Count(path / "segment.json") == count &&
+                trace.Count(path / "graph.bin") == count &&
+                trace.Count(path / "versions.bin") == count,
+            verified ? "segment metadata, graph and versions are hashed once" :
+                       "retained segment metadata, graph and versions are not hashed");
+}
+
+void RequireCheckpointedVersion(Engine& engine, VectorId id, Sequence sequence,
+                                const std::vector<float>& values) {
+    const auto found = engine.Get(id);
+    const auto* stored = std::get_if<StoredVector>(&found);
+    Require(stored && stored->version == sequence && stored->values == values,
+            "Get returns the latest checkpointed version and values");
+    SearchOptions options;
+    options.k = 1;
+    const auto searched = engine.Search(values, options);
+    const auto* result = std::get_if<SearchResult>(&searched);
+    Require(result && result->snapshot_sequence == sequence && result->neighbors.size() == 1 &&
+                result->neighbors.front().id == id && result->neighbors.front().version == sequence &&
+                result->neighbors.front().squared_distance == 0.0 &&
+                result->metrics.delta_records_scanned == 0,
+            "Search returns the latest checkpointed version from the immutable segments");
+}
+
+void TestCheckpointReusesVerifiedSegments() {
+    using namespace std::chrono_literals;
+    for (const bool preserve : {false, true}) {
+        auto fixture = Prepare(preserve ? "reuse-preserve-base" : "reuse-default", 48);
+        auto options = Options();
+        options.preserve_base_on_merge = preserve;
+        auto engine = OpenFixture(fixture, options);
+        if (!engine) return;
+        constexpr VectorId id = 910002;
+        const auto initial = engine->Insert(id, FarVector(fixture, 0), WriteOptions{});
+        Require(std::holds_alternative<WriteReceipt>(initial), "first delta write succeeds");
+        const auto first = engine->Checkpoint(5s);
+        Require(std::holds_alternative<CheckpointReceipt>(first), "first checkpoint succeeds");
+        const auto retained = ActiveSegmentPaths(fixture);
+        Require(retained.size() == 2, "base and first delta are active");
+
+        const auto values = FarVector(fixture, 1);
+        const auto updated = engine->Upsert(id, values, WriteOptions{});
+        const auto* write = std::get_if<WriteReceipt>(&updated);
+        Require(write && write->sequence == 2, "the update has a new version");
+        if (!write) return;
+
+        std::vector<std::filesystem::path> active;
+        {
+            HashTrace trace;
+            const auto checkpoint = engine->Checkpoint(5s);
+            const auto* receipt = std::get_if<CheckpointReceipt>(&checkpoint);
+            Require(receipt && receipt->checkpoint_sequence == write->sequence &&
+                        receipt->manifest_generation == 3,
+                    "the next checkpoint publishes the update");
+            for (const auto& path : retained) RequireSegmentHashes(trace, path, false);
+            active = ActiveSegmentPaths(fixture);
+            Require(active.size() == 3, "the second checkpoint adds exactly one segment");
+            std::size_t new_segments = 0;
+            for (const auto& path : active) {
+                if (std::find(retained.begin(), retained.end(), path) == retained.end()) {
+                    RequireSegmentHashes(trace, path, true);
+                    ++new_segments;
+                }
+            }
+            Require(new_segments == 1, "only one segment was introduced by the checkpoint");
+        }
+        RequireCheckpointedVersion(*engine, id, write->sequence, values);
+        const auto base = engine->Get(fixture.identifiers[0]);
+        const auto* base_vector = std::get_if<StoredVector>(&base);
+        Require(base_vector && base_vector->values == VectorFor(fixture, 0),
+                "the retained base can still serve point reads");
+        Require(!AsError(engine->Close()), "the engine closes before a fresh open");
+        {
+            HashTrace trace;
+            engine = OpenFixture(fixture, options);
+            for (const auto& path : active) RequireSegmentHashes(trace, path, true);
+        }
+        if (engine) RequireCheckpointedVersion(*engine, id, write->sequence, values);
+    }
+}
+
+void TestSegmentReuseRequiresIdentityAndFingerprints() {
+    auto fixture = Prepare("reuse-mismatch", 48);
+    auto created = CreateResourceGovernor(Options().memory);
+    const auto* governor = std::get_if<std::shared_ptr<ResourceGovernor>>(&created);
+    Require(governor != nullptr, "reader fixture has a resource governor");
+    if (!governor) return;
+    SynchronousStorageOptions storage;
+    storage.direct_reads = false;
+    auto made_registry = CreateSynchronousFileRegistry(*governor, storage);
+    auto made_backend = CreateSynchronousReadBackend(*governor, storage);
+    Require(!std::holds_alternative<Error>(made_registry) &&
+                !std::holds_alternative<Error>(made_backend), "reader fixture has native storage");
+    if (std::holds_alternative<Error>(made_registry) || std::holds_alternative<Error>(made_backend))
+        return;
+    std::shared_ptr<FileRegistry> registry = std::get<std::unique_ptr<FileRegistry>>(
+        std::move(made_registry));
+    std::shared_ptr<SynchronousReadBackend> backend =
+        std::get<std::unique_ptr<SynchronousReadBackend>>(std::move(made_backend));
+    auto made_reader = CreateSynchronousBlockReader(*governor, backend);
+    Require(!std::holds_alternative<Error>(made_reader), "reader fixture has a block reader");
+    if (std::holds_alternative<Error>(made_reader)) return;
+    std::shared_ptr<BlockReader> reader = std::get<std::unique_ptr<BlockReader>>(
+        std::move(made_reader));
+    auto opened = OpenIndexDirectory(fixture.index, reader, registry, 4096);
+    const auto* original = std::get_if<OpenedIndex>(&opened);
+    Require(original != nullptr, "first open verifies the original segment");
+    if (!original) return;
+    const PriorGeneration previous{original->manifest, *original->adapter};
+    const auto path = fixture.index / "segments" / FormatUuid(original->manifest.segments[0].uuid);
+    const std::atomic<bool> stopping{false};
+    const MaintenanceCancellation cancellation{(MaintenanceCancellation::Clock::time_point::max)(),
+                                               stopping};
+    Generation generation = original->manifest.generation;
+    for (const auto change : {"id", "content", "metadata", "retired"}) {
+        Manifest next = original->manifest;
+        next.generation = ++generation;
+        auto& entry = next.segments[0];
+        const std::string_view field(change);
+        if (field == "id") ++entry.id;
+        if (field == "content") entry.content_sha256[0] ^= std::byte{1};
+        if (field == "metadata") entry.metadata.sha256[0] ^= std::byte{1};
+        if (field == "retired") {
+            const auto* access = dynamic_cast<const VectorAccess*>(original->adapter.get());
+            const auto files = access ? access->SegmentFiles(entry.id) : std::vector<FileId>{};
+            Require(files.size() == 2, "the original adapter holds two file leases");
+            if (files.size() != 2) return;
+            const auto retired = registry->Retire(files.front());
+            Require(!AsError(retired), "the original graph lease is retired");
+            if (AsError(retired)) return;
+        }
+        const auto published = PublishManifest(fixture.index, next, cancellation);
+        Require(std::holds_alternative<PublishedManifest>(published), "modified manifest publishes");
+        if (std::holds_alternative<Error>(published)) return;
+
+        HashTrace trace;
+        auto reopened = OpenIndexDirectory(fixture.index, reader, registry, 4096, 64, &previous);
+        if (field == "id") {
+            RequireSegmentHashes(trace, path, true);
+            const auto* index = std::get_if<OpenedIndex>(&reopened);
+            const auto* access = index ?
+                dynamic_cast<const VectorAccess*>(index->adapter.get()) : nullptr;
+            Require(access && access->SegmentFiles(entry.id).size() == 2,
+                    "the verified segment uses its new ID");
+        } else {
+            const auto* rejected = std::get_if<Error>(&reopened);
+            const auto expected = field == "retired" ? ErrorCode::closed : ErrorCode::corruption;
+            Require(rejected && rejected->code == expected, "full validation rejects the segment");
+            Require(trace.Count(path / "segment.json") == 1,
+                    "the incompatible segment's metadata is checked");
+            if (field == "content")
+                Require(trace.Count(path / "graph.bin") == 1,
+                        "the changed graph fingerprint is checked");
+        }
+    }
 }
 
 void TestCheckpointHidesUnrecalledReplacement() {
@@ -2237,6 +2441,13 @@ int main(int argc, char** argv) {
         std::printf("case %-46s checks=%d failures=%d\n", name, g_checks - before,
                     g_failures - failed_before);
     };
+    if (argc == 2 && std::string_view(argv[1]) == "--segment-reuse") {
+        run("CheckpointReusesVerifiedSegments", &TestCheckpointReusesVerifiedSegments);
+        run("SegmentReuseRequiresIdentityAndFingerprints", &TestSegmentReuseRequiresIdentityAndFingerprints);
+        run("CheckpointPublicationFailureBoundaries", &TestCheckpointPublicationFailureBoundaries);
+        std::printf("maintenance: %d checks, %d failures\n", g_checks, g_failures);
+        return g_failures == 0 ? 0 : 1;
+    }
     run("CheckpointTimesOutWaitingForMaintenance", &TestCheckpointTimesOutWaitingForMaintenance);
     run("CheckpointTimesOutWhileStaged", &TestCheckpointTimesOutWhileStaged);
     run("CheckpointFinishesAfterCurrentReplacement", &TestCheckpointFinishesAfterCurrentReplacement);
@@ -2247,6 +2458,8 @@ int main(int argc, char** argv) {
     }
     run("CheckpointPublishesWithoutChangingAnswers",
         &TestCheckpointPublishesWithoutChangingAnswers);
+    run("CheckpointReusesVerifiedSegments", &TestCheckpointReusesVerifiedSegments);
+    run("SegmentReuseRequiresIdentityAndFingerprints", &TestSegmentReuseRequiresIdentityAndFingerprints);
     run("CheckpointHidesUnrecalledReplacement", &TestCheckpointHidesUnrecalledReplacement);
     run("CheckpointRetriesAfterFailedCurrentWrite", &TestCheckpointRetriesAfterFailedCurrentWrite);
     run("CheckpointPublicationFailureBoundaries", &TestCheckpointPublicationFailureBoundaries);

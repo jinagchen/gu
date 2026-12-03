@@ -157,6 +157,16 @@ struct SegmentState {
     std::shared_ptr<PagedVersionDirectory> directory;
 };
 
+bool SameSegment(const ManifestEntry& a, const ManifestEntry& b) {
+    return a.id == b.id && a.uuid == b.uuid && a.generation == b.generation &&
+        a.kind == b.kind && a.covered_sequence == b.covered_sequence &&
+        a.node_count == b.node_count && a.file_bytes == b.file_bytes &&
+        a.content_sha256 == b.content_sha256 && a.metadata.sha256 == b.metadata.sha256 &&
+        a.metadata.logical_bytes == b.metadata.logical_bytes &&
+        a.metadata.physical_bytes == b.metadata.physical_bytes &&
+        ManifestTextView(a.metadata.path) == ManifestTextView(b.metadata.path);
+}
+
 struct Scored {
     double distance = 0.0;
     VectorId id = 0;
@@ -181,9 +191,11 @@ struct NodeReadScratch {
 class GraphAdapter final : public IndexAdapter, public VectorAccess {
 public:
     GraphAdapter(IndexGeometry geometry, std::vector<SegmentState> segments,
-                 std::shared_ptr<BlockReader> reader, std::uint32_t max_batch_blocks)
+                 std::shared_ptr<BlockReader> reader, std::uint32_t max_batch_blocks,
+                 std::filesystem::path source_directory, std::weak_ptr<FileRegistry> registry)
         : geometry_(geometry), segments_(std::move(segments)), reader_(std::move(reader)),
-          max_batch_blocks_(max_batch_blocks) {}
+          max_batch_blocks_(max_batch_blocks), source_directory_(std::move(source_directory)),
+          registry_(std::move(registry)) {}
 
     Result<IndexGeometry> Geometry() const override { return geometry_; }
 
@@ -375,7 +387,21 @@ public:
         return files;
     }
 
-    const SegmentState* Reuse(SegmentId id) const { return FindSegment(id); }
+    bool SharesSource(const std::filesystem::path& directory, const BlockReader& reader,
+                      const FileRegistry& registry) const {
+        return !directory.empty() && source_directory_ == directory &&
+            reader_.get() == &reader && registry_.lock().get() == &registry;
+    }
+
+    const SegmentState* Reuse(SegmentId id) const {
+        const auto* state = FindSegment(id);
+        if (!state || !state->graph || !state->versions || !state->directory ||
+            ReadFileRetired(*state->graph) || ReadFileRetired(*state->versions))
+            return nullptr;
+        // Only the graph and version file have leases. Recheck any other files.
+        if (state->metadata.files.size() != 2) return nullptr;
+        return state;
+    }
 
 private:
     const SegmentState* FindSegment(SegmentId id) const {
@@ -651,6 +677,8 @@ private:
     std::vector<SegmentState> segments_;
     std::shared_ptr<BlockReader> reader_;
     const std::uint32_t max_batch_blocks_;
+    std::filesystem::path source_directory_;
+    std::weak_ptr<FileRegistry> registry_;
 };
 
 }  // namespace
@@ -663,6 +691,10 @@ Result<OpenedIndex> OpenIndexDirectory(const std::filesystem::path& directory,
                                        const PriorGeneration* previous) {
     if (!reader || !registry || !max_batch_blocks)
         return Invalid("Open needs a block reader, file registry and nonzero batch capacity");
+    std::error_code path_error;
+    auto source_directory = std::filesystem::absolute(directory, path_error);
+    if (path_error) source_directory.clear();
+    else source_directory = source_directory.lexically_normal();
     auto current_text = ReadSmallFile(directory / "CURRENT", kMaxCurrentBytes);
     if (const auto* error = std::get_if<Error>(&current_text)) return *error;
     const auto current = DecodeCurrent(std::get<std::string>(current_text));
@@ -710,25 +742,27 @@ Result<OpenedIndex> OpenIndexDirectory(const std::filesystem::path& directory,
     };
     const GraphAdapter* reusable = nullptr;
     if (previous && previous->manifest.instance_id == decoded.instance_id &&
+        previous->manifest.format_version == decoded.format_version &&
+        previous->manifest.dimension == decoded.dimension &&
+        previous->manifest.metric == decoded.metric &&
         previous->manifest.block_bytes == decoded.block_bytes &&
-        same_layout(previous->manifest.layout, decoded.layout))
-        reusable = dynamic_cast<const GraphAdapter*>(&previous->adapter);
+        same_layout(previous->manifest.layout, decoded.layout)) {
+        const auto* old = dynamic_cast<const GraphAdapter*>(&previous->adapter);
+        if (old && old->SharesSource(source_directory, *reader, *registry)) reusable = old;
+    }
     for (std::uint32_t index = 0; index < decoded.segment_count; ++index) {
         const auto& entry = decoded.segments[index];
         if (reusable) {
-            for (std::uint32_t slot = 0; slot < previous->manifest.segment_count; ++slot) {
-                const auto& old = previous->manifest.segments[slot];
-                if (old.id != entry.id || old.uuid != entry.uuid ||
-                    old.generation != entry.generation || old.kind != entry.kind ||
-                    old.covered_sequence != entry.covered_sequence || old.node_count != entry.node_count ||
-                    old.file_bytes != entry.file_bytes || old.content_sha256 != entry.content_sha256 ||
-                    old.metadata.sha256 != entry.metadata.sha256 ||
-                    old.metadata.logical_bytes != entry.metadata.logical_bytes ||
-                    old.metadata.physical_bytes != entry.metadata.physical_bytes) continue;
-                if (const auto* state = reusable->Reuse(entry.id)) segments.push_back(*state);
-                break;
+            const auto begin = previous->manifest.segments.begin();
+            const auto end = begin + previous->manifest.segment_count;
+            if (std::find_if(begin, end, [&entry](const auto& old) {
+                    return SameSegment(old, entry);
+                }) != end) {
+                if (const auto* state = reusable->Reuse(entry.id)) {
+                    segments.push_back(*state);
+                    continue;
+                }
             }
-            if (segments.size() == index + 1) continue;
         }
         const auto segment_directory = directory / "segments" / FormatUuid(entry.uuid);
         const auto metadata_path = directory / std::string(ManifestTextView(entry.metadata.path));
@@ -769,27 +803,31 @@ Result<OpenedIndex> OpenIndexDirectory(const std::filesystem::path& directory,
 
         for (const auto& file : state.metadata.files) {
             const auto path = segment_directory / file.path;
-            std::error_code size_error;
-            const auto size = std::filesystem::file_size(path, size_error);
-            if (size_error) return Error{ErrorCode::io_error, "Missing segment file: " + file.path};
+            std::shared_ptr<const FileLease>* lease = nullptr;
+            if (file.path == "graph.bin") lease = &state.graph;
+            else if (file.path == state.metadata.version_directory_file) lease = &state.versions;
+            std::uintmax_t size = 0;
+            // Pin the file before hashing so its bytes stay immutable from validation onward.
+            if (lease) {
+                auto opened = registry->Open(path);
+                if (const auto* error = std::get_if<Error>(&opened)) return *error;
+                *lease = std::get<std::shared_ptr<const FileLease>>(std::move(opened));
+                size = (*lease)->SizeBytes();
+            } else {
+                std::error_code size_error;
+                size = std::filesystem::file_size(path, size_error);
+                if (size_error)
+                    return Error{ErrorCode::io_error, "Missing segment file: " + file.path};
+            }
             if (size != file.physical_bytes)
                 return Corrupt("Segment file length differs from segment.json: " + file.path);
             const auto hashed = HashFile(path);
             if (const auto* error = std::get_if<Error>(&hashed)) return *error;
             if (std::get<Digest>(hashed) != file.sha256)
                 return Corrupt("Segment file hash mismatch: " + file.path);
-            if (file.path == "graph.bin") {
-                if (file.logical_bytes != entry.file_bytes ||
-                    file.sha256 != entry.content_sha256)
-                    return Corrupt("Manifest content hash disagrees with segment.json");
-                const auto opened = registry->Open(path);
-                if (const auto* error = std::get_if<Error>(&opened)) return *error;
-                state.graph = std::get<std::shared_ptr<const FileLease>>(opened);
-            } else if (file.path == state.metadata.version_directory_file) {
-                const auto opened = registry->Open(path);
-                if (const auto* error = std::get_if<Error>(&opened)) return *error;
-                state.versions = std::get<std::shared_ptr<const FileLease>>(opened);
-            }
+            if (file.path == "graph.bin" &&
+                (file.logical_bytes != entry.file_bytes || file.sha256 != entry.content_sha256))
+                return Corrupt("Manifest content hash disagrees with segment.json");
         }
         if (!state.graph || !state.versions)
             return Corrupt("Segment is missing its graph or version directory file");
@@ -810,7 +848,8 @@ Result<OpenedIndex> OpenIndexDirectory(const std::filesystem::path& directory,
             metadata_bytes += file.path.size() + sizeof(SegmentFileRecord);
     }
     auto adapter = std::make_unique<GraphAdapter>(geometry, std::move(segments), reader,
-                                                   max_batch_blocks);
+                                                  max_batch_blocks, std::move(source_directory),
+                                                  registry);
     OpenedIndex opened;
     opened.registered_metadata_bytes = directory_bytes;
     opened.unbudgeted_metadata_bytes = metadata_bytes;

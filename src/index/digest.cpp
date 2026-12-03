@@ -1,4 +1,5 @@
 #include "digest.hpp"
+#include "digest_test_hook.hpp"
 #include "maintenance_cancellation.hpp"
 
 #include <windows.h>
@@ -42,6 +43,7 @@ struct Handle {
 Result<Digest> HashFile(const std::filesystem::path& path,
                         const MaintenanceCancellation* cancellation) {
     if (auto error = CheckCancellation(cancellation)) return *error;
+    if (digest_test::on_hash) digest_test::on_hash(path);
     Handle file;
     file.value = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
                              OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, nullptr);

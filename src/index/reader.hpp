@@ -60,8 +60,9 @@ struct PriorGeneration {
 
 Result<IndexDescription> DescribeIndex(const std::filesystem::path& directory);
 
-// On process startup verifies every file hash. In-process publication may
-// reuse unchanged segments and their already verified, pinned handles.
+// On process startup verifies every file hash. The previous manifest and
+// adapter must come from the same open result. Publication can reuse verified
+// segments while their original reader, registry and file leases are active.
 Result<OpenedIndex> OpenIndexDirectory(
     const std::filesystem::path& directory,
     std::shared_ptr<BlockReader> reader,

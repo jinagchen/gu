@@ -563,8 +563,7 @@ Result<Success> Engine::Impl::PublishAndAdopt(const Manifest& next,
     maintenance_test::Observe(maintenance_test::Event::current_replaced, cancellation.deadline);
     const PriorGeneration previous{manifest, *adapter};
     auto opened = OpenIndexDirectory(directory, reader, registry, options.block_bytes,
-                                     options.max_inflight_reads,
-                                     options.preserve_base_on_merge ? &previous : nullptr);
+                                     options.max_inflight_reads, &previous);
     if (const auto* error = std::get_if<Error>(&opened)) return stop_for_recovery(*error);
     const auto adopted = AdoptPublished(std::get<OpenedIndex>(std::move(opened)));
     if (const auto* error = std::get_if<Error>(&adopted)) return stop_for_recovery(*error);
