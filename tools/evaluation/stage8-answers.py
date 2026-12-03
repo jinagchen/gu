@@ -2,9 +2,9 @@
 
 The run records the snapshot each query actually saw. This script replays the
 successful write receipts up to that snapshot and computes top-K by brute force
-over the base vectors plus every write visible at that point. It never calls the
-engine, and it is allowed to run after the measurement window closes: the
-answers cost CPU time that must not compete with the measured process.
+over the current vector for each visible ID. It never calls the engine and can
+run after the measurement window closes to keep this work out of the measured
+process.
 
 The checker recomputes the same answers from the artifacts, so a wrong or
 fabricated file is rejected rather than trusted.
@@ -31,8 +31,7 @@ except ImportError:  # pragma: no cover - the pinned environment has numpy
 
 def read_matrix(path, rows, dimension):
     raw = path.read_bytes()
-    values = np.frombuffer(raw, dtype="<f4").astype(np.float64)
-    return values.reshape(rows, dimension)
+    return np.frombuffer(raw, dtype="<f4").reshape(rows, dimension)
 
 
 def main(argv=None):
@@ -50,10 +49,9 @@ def main(argv=None):
 
     base_ids = np.frombuffer((run / config["dataset"]["ids"]).read_bytes(),
                              dtype="<u8").astype(np.uint64)
-    base = read_matrix(run / config["dataset"]["vectors"], vectors, dimension)
-    payload = read_matrix(run / config["dataset"]["updates"],
-                          (run / config["dataset"]["updates"]).stat().st_size
-                          // (dimension * 4), dimension)
+    payload_path = run / config["dataset"]["updates"]
+    payload = read_matrix(payload_path, payload_path.stat().st_size // (dimension * 4),
+                          dimension)
     query_rows = int(config["dataset"]["query_count"])
     queries = read_matrix(run / config["dataset"]["queries"], query_rows, dimension)
 
@@ -64,7 +62,7 @@ def main(argv=None):
             continue
         writes.append((int(row["sequence"]), row["operation"], int(row["id"]),
                        int(row["payload"]["row"])))
-    writes.sort()
+    writes.sort(key=lambda write: write[0])
 
     observed = {}
     for line in (run / "queries.jsonl").read_text(encoding="utf-8").splitlines():
@@ -74,7 +72,27 @@ def main(argv=None):
         snapshot = int(row["snapshot_sequence"])
         observed.setdefault(snapshot, []).append(row)
 
-    base_positions = {int(identifier): index for index, identifier in enumerate(base_ids.tolist())}
+    positions = {identifier: index for index, identifier in enumerate(base_ids.tolist())}
+    if len(base_ids) != vectors or len(positions) != vectors:
+        raise SystemExit("Base ID file must contain one unique ID per vector")
+
+    # Assign new IDs a row in write sequence order, and validate the full ledger.
+    # Each snapshot then uses only the prefix of rows initialized by that point.
+    previous_sequence = None
+    for sequence, operation, identifier, _ in writes:
+        if sequence == previous_sequence:
+            raise SystemExit(f"Multiple successful writes at sequence {sequence}")
+        previous_sequence = sequence
+        if operation not in ("insert", "upsert"):
+            raise SystemExit(f"Unexpected successful write operation {operation!r} at sequence {sequence}")
+        if identifier not in positions:
+            positions[identifier] = len(positions)
+        elif operation == "insert":
+            raise SystemExit(f"Successful insert repeats existing ID {identifier} at sequence {sequence}")
+
+    state_ids = np.fromiter(positions, dtype=np.uint64, count=len(positions))
+    state = np.empty((len(positions), dimension), dtype=np.float64)
+    state[:vectors] = read_matrix(run / config["dataset"]["vectors"], vectors, dimension)
 
     # The query vector is addressed by the query ID file, not by row order.
     query_ids = np.frombuffer((run / config["dataset"]["query_ids"]).read_bytes(),
@@ -82,27 +100,19 @@ def main(argv=None):
     query_positions = {int(identifier): index for index, identifier in enumerate(query_ids.tolist())}
 
     answers = []
+    cursor = 0
+    live = vectors
     for snapshot in sorted(observed):
-        state_ids = base_ids.copy()
-        state = base.copy()
-        appended_ids, appended_vectors = [], []
-        for sequence, operation, identifier, row in writes:
-            if sequence > snapshot:
-                break
-            index = base_positions.get(identifier)
-            if index is not None and operation == "upsert":
-                state[index] = payload[row]
-            elif index is None:
-                appended_ids.append(identifier)
-                appended_vectors.append(payload[row])
-        if appended_ids:
-            state_ids = np.concatenate([state_ids, np.array(appended_ids, dtype=np.uint64)])
-            state = np.concatenate([state, np.array(appended_vectors, dtype=np.float64)])
-        live = len(state_ids)
+        while cursor < len(writes) and writes[cursor][0] <= snapshot:
+            _, _, identifier, row = writes[cursor]
+            index = positions[identifier]
+            state[index] = payload[row]
+            live = max(live, index + 1)
+            cursor += 1
         for query in observed[snapshot]:
             position = query_positions[int(query["query_id"])]
-            distance = ((state - queries[position]) ** 2).sum(axis=1)
-            order = np.lexsort((state_ids, distance))
+            distance = ((state[:live] - queries[position]) ** 2).sum(axis=1)
+            order = np.lexsort((state_ids[:live], distance))
             chosen = order[:min(k, live)]
             answers.append({
                 "schema_version": 1,
