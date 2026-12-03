@@ -23,12 +23,13 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-RELEASE = ROOT / "build/release"
+DEFAULT_BINARY_DIR = Path("build/windows/Release")
 BUILD_LIMIT_MIB = 512
 
 
 def launch(command, log_path):
-    completed = subprocess.run(command, capture_output=True, text=True, errors="replace")
+    completed = subprocess.run(command, capture_output=True, text=True, errors="replace",
+                               cwd=ROOT)
     log_path.write_text((completed.stdout or "") + (completed.stderr or ""),
                         encoding="utf-8", newline="\n")
     return completed.returncode, (completed.stdout or "")
@@ -48,6 +49,12 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True,
                         help="ASCII output directory for this sweep")
+    parser.add_argument(
+        "--binary-dir", type=Path, default=ROOT / DEFAULT_BINARY_DIR,
+        help=f'executable directory (default: {DEFAULT_BINARY_DIR.as_posix()} under the repository root). '
+             'Custom relative paths use the current working directory. '
+             'For example, --binary-dir "D:/RecallFlow Build/Release".',
+    )
     parser.add_argument("--vectors", type=int, default=4096)
     parser.add_argument("--dimension", type=int, default=16)
     parser.add_argument("--write-counts", type=int, nargs="+", default=[50, 200, 800])
@@ -59,6 +66,15 @@ def main(argv=None):
     output = args.output.resolve()
     if output.exists() and any(output.iterdir()):
         raise SystemExit(f"refusing to reuse a non-empty output directory: {output}")
+
+    binary_dir = args.binary_dir.resolve()
+    job_runner = binary_dir / "job_runner.exe"
+    vector_build = binary_dir / "vector_build.exe"
+    write_probe = binary_dir / "write_probe.exe"
+    missing = [path.name for path in (job_runner, vector_build, write_probe) if not path.is_file()]
+    if missing:
+        raise SystemExit(f"missing required executables in {binary_dir}: {', '.join(missing)}")
+
     output.mkdir(parents=True, exist_ok=True)
 
     summary = {
@@ -97,8 +113,8 @@ def main(argv=None):
             continue
 
         build = [
-            str(RELEASE / "job_runner.exe"), str(BUILD_LIMIT_MIB), "300",
-            str(run / "build-job.json"), str(RELEASE / "vector_build.exe"),
+            str(job_runner), str(BUILD_LIMIT_MIB), "300",
+            str(run / "build-job.json"), str(vector_build),
             "--config", str(run / "build.json"),
             "--report", str(run / "build-report.json"),
         ]
@@ -108,7 +124,7 @@ def main(argv=None):
             continue
 
         probe_command = [
-            str(RELEASE / "write_probe.exe"),
+            str(write_probe),
             "--index", str(run / "index"),
             "--dimension", str(args.dimension),
             "--writes", str(count),
@@ -125,7 +141,7 @@ def main(argv=None):
                                         encoding="utf-8", newline="\n")
 
         reopen_command = [
-            str(RELEASE / "write_probe.exe"),
+            str(write_probe),
             "--index", str(run / "index"),
             "--dimension", str(args.dimension),
             "--reopen-only",

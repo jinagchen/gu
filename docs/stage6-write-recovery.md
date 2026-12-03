@@ -238,7 +238,7 @@ ctest --test-dir build/release -R dynamic_engine --output-on-failure
 
 # 三档写入量测量（输出目录必须是 ASCII）
 .\.venv\Scripts\python.exe tools/dynamic/run-stage6-b.py `
-    --output D:/agent-io-stage6/sweep --vectors 4096 --dimension 16 `
+    --binary-dir build/release --output D:/agent-io-stage6/sweep --vectors 4096 --dimension 16 `
     --write-counts 50 200 800
 
 # 证据图
@@ -247,3 +247,5 @@ ctest --test-dir build/release -R dynamic_engine --output-on-failure
 ```
 
 索引与 WAL 仍受 FORMAT-1 的 ASCII 路径约束，因此运行目录放在 `D:/agent-io-stage6/` 而非仓库内。脚本拒绝复用非空输出目录：证据若能被静默重写就不算证据，重跑请换新目录。
+
+`--binary-dir` 默认指向仓库根目录下的 `build/windows/Release`。上例使用 Ninja 构建目录 `build/release`。自定义相对路径以启动脚本时的工作目录为准。
