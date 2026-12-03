@@ -26,6 +26,8 @@ from pathlib import Path, PureWindowsPath
 
 UINT64_MAX = (1 << 64) - 1
 UINT32_MAX = (1 << 32) - 1
+WAL_FILE_HEADER_BYTES = 64
+MAX_WAL_FILE_BYTES = 1 << 32
 PROTOCOL = "EVAL-1.1"
 ERROR_CODES = (
     "invalid_argument", "not_found", "already_exists", "resource_exhausted",
@@ -246,6 +248,12 @@ def memory_budget(value):
     return numbers
 
 
+def valid_wal_limits(dimension, rotation_bytes, max_frame_bytes):
+    frame_bytes = (64 + dimension * 4 + 4 + 7) // 8 * 8
+    return (frame_bytes <= max_frame_bytes
+            and WAL_FILE_HEADER_BYTES + max_frame_bytes <= rotation_bytes <= MAX_WAL_FILE_BYTES)
+
+
 def validate_engine(engine, dimension):
     optional = ("preserve_base_on_merge", "checkpoint_trigger_vectors",
                 "maintenance_settle_flush", "merge_min_bytes")
@@ -302,11 +310,9 @@ def validate_engine(engine, dimension):
     require(engine["max_prefetch_reads"] <= available - scheduling["background_reserve"],
             "Prefetch consumes reserved slots")
     shape(engine["wal"], ("rotation_bytes", "max_frame_bytes"), " (wal)")
-    frame = (64 + dimension * 4 + 4 + 7) // 8 * 8
     frame_cap = u64(engine["wal"]["max_frame_bytes"], positive=True)
-    require(frame <= frame_cap <= UINT32_MAX, "WAL frame cannot fit")
-    require(u64(engine["wal"]["rotation_bytes"], positive=True) >= frame_cap + 64,
-            "WAL rotation cannot fit maximum frame")
+    rotation = u64(engine["wal"]["rotation_bytes"], positive=True)
+    require(valid_wal_limits(dimension, rotation, frame_cap), "Invalid WAL frame or rotation bound")
 
 
 def load_config(run_dir):

@@ -1082,6 +1082,8 @@ void Engine::Impl::MaintenanceLoop() {
 
 Result<std::unique_ptr<Engine>> Engine::Open(const std::filesystem::path& directory,
                                              const EngineOptions& options) {
+    if (!ValidWalSizeLimits(options.wal))
+        return Failure(ErrorCode::invalid_argument, "Invalid WAL frame or rotation bound");
     if (options.memory.total_bytes == 0)
         return Failure(ErrorCode::invalid_argument, "Engine memory budget is empty");
     if (options.block_bytes == 0 || (options.block_bytes & (options.block_bytes - 1)) != 0)
@@ -1411,7 +1413,7 @@ Result<WriteReceipt> Engine::Impl::ApplyWrite(WalOperation operation, VectorId i
         }
         wal = std::get<std::unique_ptr<WalWriter>>(std::move(created));
         wal_file_bytes = wal_detail::kWalHeaderBytes;
-    } else if (wal_file_bytes + frame_bytes > options.wal.rotation_bytes) {
+    } else if (!WalFileHasRoom(wal_file_bytes, frame_bytes, options.wal.rotation_bytes)) {
         WalFileHeader next{};
         next.instance_id = manifest.instance_id;
         next.start_sequence = sequence;

@@ -11,7 +11,6 @@ namespace agent_io::wal_detail {
 namespace {
 
 constexpr auto kHeaderBytes = kWalHeaderBytes;
-constexpr std::uint64_t kMaxWalFileBytes = std::uint64_t{1} << 32;
 
 struct Failure {
     ErrorCode code;
@@ -22,6 +21,12 @@ struct Failure {
 
     Error AsError() const { return {code, message, system_error, effect, sequence}; }
 };
+
+std::optional<Failure> CheckWalFileSize(std::uint64_t size) {
+    if (size < kHeaderBytes || size > kMaxWalFileBytes)
+        return Failure{ErrorCode::corruption, "WAL file size is outside the supported range"};
+    return {};
+}
 
 Failure NativeFailure(const char* message, DWORD system_error) {
     return {ErrorCode::io_error, message, static_cast<int>(system_error)};
@@ -105,7 +110,7 @@ std::optional<Failure> ValidateWriter(const std::filesystem::path& directory,
     const auto size = WalFrameBytes(dimension);
     const auto* frame = std::get_if<std::uint64_t>(&size);
     if (directory.empty() || !frame || *frame > options.max_frame_bytes ||
-        options.rotation_bytes < kHeaderBytes + static_cast<std::uint64_t>(options.max_frame_bytes) ||
+        !ValidWalSizeLimits(options) ||
         !io.write || !io.flush || !io.seek || !io.truncate || !io.publish || !io.open)
         return Failure{ErrorCode::invalid_argument, "Invalid WAL directory, dimension, or limits"};
     return {};
@@ -164,7 +169,7 @@ public:
         if (next_ == 0 || frame.sequence != next_)
             return Failure{ErrorCode::invalid_argument, "WAL sequence is not the next sequence",
                            0, WriteEffect::none, frame.sequence}.AsError();
-        if (frame.consumed_bytes > options_.rotation_bytes - file_bytes_)
+        if (!WalFileHasRoom(file_bytes_, frame.consumed_bytes, options_.rotation_bytes))
             return Failure{ErrorCode::resource_exhausted, "WAL file rotation is required",
                            0, WriteEffect::none, frame.sequence}.AsError();
 
@@ -313,9 +318,7 @@ Result<WalFileSnapshot> ReadWalHeaderForRecovery(const std::filesystem::path& pa
     auto inspected = InspectFile(file.handle, path);
     if (const auto* error = std::get_if<Error>(&inspected)) return *error;
     auto snapshot = std::get<WalFileSnapshot>(std::move(inspected));
-    const auto size = snapshot.scanned_bytes;
-    if (size < kHeaderBytes || size > kMaxWalFileBytes)
-        return Failure{ErrorCode::corruption, "WAL file size is outside the supported range"}.AsError();
+    if (const auto failure = CheckWalFileSize(snapshot.scanned_bytes)) return failure->AsError();
     if (auto failure = ReadExact(file.handle, snapshot.encoded_header)) return failure->AsError();
     return snapshot;
 }
@@ -325,6 +328,7 @@ Result<Success> ScanWalFrames(const WalFileSnapshot& snapshot, std::span<std::by
                                  std::span<const std::byte>)>& visit) {
     if (buffer.empty())
         return Error{ErrorCode::invalid_argument, "WAL scan needs a frame buffer"};
+    if (const auto failure = CheckWalFileSize(snapshot.scanned_bytes)) return failure->AsError();
     NativeFile file;
     file.handle = CreateFileW(snapshot.path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
                               OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
@@ -348,6 +352,9 @@ Result<std::unique_ptr<WalWriter>> FinishWalRecovery(
     const WalFileSnapshot& snapshot, std::uint64_t valid_bytes,
     const WalFileHeader& header, std::uint32_t dimension, const WalOptions& options) {
     const auto io = CurrentNativeIo();
+    if (!ValidWalSizeLimits(options))
+        return Failure{ErrorCode::invalid_argument, "Invalid WAL size limits"}.AsError();
+    if (const auto failure = CheckWalFileSize(snapshot.scanned_bytes)) return failure->AsError();
     if (valid_bytes < kHeaderBytes || valid_bytes > snapshot.scanned_bytes)
         return Failure{ErrorCode::invalid_argument, "Invalid WAL recovery offset"}.AsError();
     std::unique_ptr<Writer> writer;

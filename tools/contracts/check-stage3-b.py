@@ -244,10 +244,8 @@ def validate_dynamic_config(value, config_path=None):
     wal = engine["wal"]
     shape(wal, ("rotation_bytes", "max_frame_bytes"), " (wal)")
     frame_cap = u64_string(wal["max_frame_bytes"], "max_frame_bytes")
-    frame = (64 + dimension * 4 + 4 + 7) // 8 * 8
-    require(frame <= frame_cap, "WAL frame cannot fit the configured dimension")
-    require(u64_string(wal["rotation_bytes"], "rotation_bytes") >= frame_cap + 64,
-            "WAL rotation cannot fit the maximum frame")
+    rotation = u64_string(wal["rotation_bytes"], "rotation_bytes")
+    require(check.valid_wal_limits(dimension, rotation, frame_cap), "Invalid WAL frame or rotation bound")
 
     search = value["search"]
     shape(search, ("k", "candidate_limit", "prefetch_blocks", "timeout_ms"), " (search)")

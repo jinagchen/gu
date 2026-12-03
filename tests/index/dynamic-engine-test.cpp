@@ -710,6 +710,42 @@ void TestEmptyLatestWalIsAdopted() {
     }
 }
 
+void TestWalRotationLimits() {
+    const auto fixture = Prepare("wal-rotation-limits");
+    constexpr std::uint64_t four_gib = 4294967296ull;
+    auto options = Options();
+    options.wal.rotation_bytes = four_gib + 1;
+    const auto above_limit = Engine::Open(fixture.index, options);
+    Require(AsError(above_limit) && AsError(above_limit)->code == ErrorCode::invalid_argument,
+            "open rejects rotation above 4 GiB");
+    options.wal.rotation_bytes = 64 + options.wal.max_frame_bytes - 1;
+    const auto below_minimum = Engine::Open(fixture.index, options);
+    Require(AsError(below_minimum) && AsError(below_minimum)->code == ErrorCode::invalid_argument,
+            "open rejects rotation below a header plus a maximum frame");
+    Require(!std::filesystem::exists(fixture.index / "wal"),
+            "invalid rotation options are rejected before creating WAL artifacts");
+
+    options.wal.rotation_bytes = four_gib;
+    auto engine = OpenFixture(fixture, options);
+    if (!engine) return;
+    Require(HasReceipt(engine->Insert(kTailConfirmed, kFirstValues, {}), kTailConfirmed, 1),
+            "the maximum rotation setting allows a confirmed write");
+    Require(HasReceipt(engine->Insert(kTailContinued, kNextValues, {}), kTailContinued, 2),
+            "two records share a small WAL");
+    engine.reset();
+
+    // A future rotation threshold need not cover every historical file.
+    options.wal = {168, 104};
+    engine = OpenFixture(fixture, options);
+    if (!engine) return;
+    Require(HasVector(*engine, kTailConfirmed, 1, kFirstValues) &&
+                HasVector(*engine, kTailContinued, 2, kNextValues),
+            "legal historical WAL replays above the new rotation threshold");
+    Require(HasReceipt(engine->Insert(kTailTorn, kFirstValues, {}), kTailTorn, 3) &&
+                WalFiles(fixture).size() == 2,
+            "the next write uses a new file under the lower rotation threshold");
+}
+
 void TestRotatedEmptyWalIsAdopted() {
     auto fixture = Prepare("rotated-torn");
     auto options = Options();
@@ -1598,6 +1634,7 @@ int main(int argc, char** argv) {
     TestRecoveryRejectsConflictingInserts();
     TestTornTailThenConfirmedWriteSurvivesAnotherOpen();
     TestEmptyLatestWalIsAdopted();
+    TestWalRotationLimits();
     TestRotatedEmptyWalIsAdopted();
     TestWriteFaultsAtEngineBoundary();
     TestWriteAdmissionTimeoutAndClose(false);

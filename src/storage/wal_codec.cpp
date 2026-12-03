@@ -101,12 +101,12 @@ Result<std::uint64_t> WalFrameBytes(std::uint32_t dimension) {
 }
 
 Result<Success> EncodeWalFileHeader(const WalFileHeader& header, Output output) {
-    if (output.size() != kHeaderBytes || header.start_sequence == 0 || AllZero(header.instance_id))
+    if (output.size() != kWalFileHeaderBytes || header.start_sequence == 0 || AllZero(header.instance_id))
         return Invalid("Invalid WAL file header or buffer size");
     std::fill(output.begin(), output.end(), std::byte{});
     PutMagic(output, kFileMagic);
     Put(output, 8, 4, 1);
-    Put(output, 12, 4, kHeaderBytes);
+    Put(output, 12, 4, kWalFileHeaderBytes);
     std::copy(header.instance_id.begin(), header.instance_id.end(), output.begin() + 16);
     Put(output, 32, 8, header.start_sequence);
     Put(output, 60, 4, Crc32c(output.first(60)));
@@ -114,8 +114,8 @@ Result<Success> EncodeWalFileHeader(const WalFileHeader& header, Output output) 
 }
 
 Result<WalFileHeader> DecodeWalFileHeader(Bytes input) {
-    if (input.size() != kHeaderBytes || !MatchesMagic(input, kFileMagic) ||
-        Get(input, 8, 4) != 1 || Get(input, 12, 4) != kHeaderBytes ||
+    if (input.size() != kWalFileHeaderBytes || !MatchesMagic(input, kFileMagic) ||
+        Get(input, 8, 4) != 1 || Get(input, 12, 4) != kWalFileHeaderBytes ||
         AllZero(input.subspan(16, 16)) || Get(input, 32, 8) == 0 ||
         !AllZero(input.subspan(40, 20)) || Get(input, 60, 4) != Crc32c(input.first(60)))
         return Corrupt("Invalid FORMAT-1 WAL file header");

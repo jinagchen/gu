@@ -7,6 +7,10 @@ import re
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
+
+from evaluation.check import valid_wal_limits  # noqa: E402
+
 UINT64_MAX = (1 << 64) - 1
 UINT32_MAX = (1 << 32) - 1
 COUNT_FIELDS = (
@@ -175,11 +179,9 @@ def run_config(value):
     require(engine["max_prefetch_reads"] <= available - scheduling["background_reserve"],
             "Prefetch consumes reserved demand/background slots")
     shape(engine["wal"], ("rotation_bytes", "max_frame_bytes"))
-    frame = (64 + dimension * 4 + 4 + 7) // 8 * 8
     frame_cap = u64(engine["wal"]["max_frame_bytes"], positive=True)
-    require(frame <= frame_cap <= UINT32_MAX, "WAL frame cannot fit")
-    require(u64(engine["wal"]["rotation_bytes"], positive=True) >= frame_cap + 64,
-            "WAL rotation cannot fit maximum frame")
+    rotation = u64(engine["wal"]["rotation_bytes"], positive=True)
+    require(valid_wal_limits(dimension, rotation, frame_cap), "Invalid WAL frame or rotation bound")
     search = value["search"]
     shape(search, ("k", "candidate_limit", "prefetch_blocks", "timeout_ms"))
     u32(search["k"], positive=True)

@@ -133,6 +133,21 @@ public:
 
 enum class WalOperation : std::uint16_t { insert = 1, upsert = 2 };
 
+inline constexpr std::size_t kWalFileHeaderBytes = 64;
+// FORMAT-1 supports this physical file size even if rotation is configured lower.
+inline constexpr std::uint64_t kMaxWalFileBytes = std::uint64_t{1} << 32;
+
+constexpr bool WalFileHasRoom(std::uint64_t file_bytes, std::uint64_t append_bytes,
+                             std::uint64_t limit) noexcept {
+    return limit <= kMaxWalFileBytes && file_bytes <= limit &&
+           append_bytes <= limit - file_bytes;
+}
+
+constexpr bool ValidWalSizeLimits(const WalOptions& options) noexcept {
+    return options.max_frame_bytes != 0 &&
+           WalFileHasRoom(kWalFileHeaderBytes, options.max_frame_bytes, options.rotation_bytes);
+}
+
 struct WalFileHeader {
     std::array<std::byte, 16> instance_id;
     Sequence start_sequence;

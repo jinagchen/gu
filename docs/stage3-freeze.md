@@ -224,7 +224,7 @@ DecodeWalFrame 对不足 64 字节的合法头前缀或已校验头之后的不�
 
 解码 payload 是借用原输入的字节 span，不是本机 float 指针；B 必须按小端读取，不能 reinterpret_cast 未对齐数据。编码函数在写输出前完成参数与容量校验；CRC 范围只含头和载荷，头 CRC/帧 CRC 不混用。
 
-WalOptions 初值：rotation_bytes=67108864，max_frame_bytes=1048576。两者须满足 rotation_bytes≥64+max_frame_bytes，当前维度的帧≤max_frame_bytes。达到文件阈值前 B 在组边界轮换，单帧/提交组不跨文件；组装组时不得超出当前文件剩余量，必要时先轮换。无记录的新文件不推进序号。
+WalOptions 默认值为 rotation_bytes=67108864，max_frame_bytes=1048576。两者须满足 64+max_frame_bytes≤rotation_bytes≤4294967296，当前维度的帧≤max_frame_bytes。达到文件阈值前 B 在组边界轮换，单帧/提交组不跨文件；组装组时不得超出当前文件剩余量，必要时先轮换。无记录的新文件不推进序号。
 
 Append 一旦已尝试系统写入后失败，即使无法判断落盘长度，也按 may_have_applied 返回并永久停止本 writer 的后续追加；完全未开始写入的校验/准入错误为 none。Sync 失败使此前未确认组都不可确定。B 将状态切到 recovery_required，未开始追加的队列项返回 none；不能轮换新文件后继续报告成功。原生系统错误应立即保存。
 

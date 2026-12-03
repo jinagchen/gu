@@ -1,5 +1,7 @@
 #include "wal_native.hpp"
 
+#include <winioctl.h>
+
 #include <algorithm>
 #include <cstdio>
 #include <fstream>
@@ -218,6 +220,46 @@ void CheckWriter() {
     Take(writer->Close());
 }
 
+void CheckWalSizeLimits() {
+    Fixture fixture;
+    constexpr std::uint64_t four_gib = 4294967296ull;
+    Expect(CreateWalWriter(fixture.path, {kUuid, 1}, 2, {four_gib + 1, 80}),
+           ErrorCode::invalid_argument);
+    Expect(CreateWalWriter(fixture.path, {kUuid, 1}, 2, {143, 80}),
+           ErrorCode::invalid_argument);
+    Require(std::filesystem::is_empty(fixture.path), "invalid limits leave no log or pending file");
+
+    auto writer = Take(CreateWalWriter(fixture.path, {kUuid, 1}, 2, {four_gib, 80}));
+    Take(writer->Append(Frame(1)));
+    Take(writer->Sync());
+    Take(writer->Close());
+    const auto path = std::filesystem::directory_iterator(fixture.path)->path();
+    Require(Take(wal_detail::ReadWalHeaderForRecovery(path)).scanned_bytes == 144,
+            "a small log written with the maximum setting opens for recovery");
+
+    // Change only the logical size, so the boundary check needs no 4 GiB allocation.
+    const auto resize_sparse = [&](std::uint64_t bytes) {
+        const HANDLE file = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, OPEN_EXISTING,
+                                       FILE_ATTRIBUTE_NORMAL, nullptr);
+        Require(file != INVALID_HANDLE_VALUE, "open WAL size fixture");
+        DWORD returned = 0;
+        LARGE_INTEGER end{};
+        end.QuadPart = static_cast<LONGLONG>(bytes);
+        const bool resized = DeviceIoControl(file, FSCTL_SET_SPARSE, nullptr, 0, nullptr, 0,
+                                             &returned, nullptr) &&
+                             SetFilePointerEx(file, end, nullptr, FILE_BEGIN) && SetEndOfFile(file);
+        CloseHandle(file);
+        Require(resized, "set WAL size on a volume that supports sparse files");
+    };
+    resize_sparse(four_gib);
+    const auto snapshot = Take(wal_detail::ReadWalHeaderForRecovery(path));
+    Require(snapshot.scanned_bytes == four_gib &&
+            Take(DecodeWalFileHeader(snapshot.encoded_header)).start_sequence == 1,
+            "recovery reads the header of a WAL exactly 4 GiB long");
+    resize_sparse(four_gib + 1);
+    Expect(wal_detail::ReadWalHeaderForRecovery(path), ErrorCode::corruption);
+}
+
 enum class Fault { none, short_write, partial_then_fail, zero_write, kill_after_partial };
 Fault fault{};
 unsigned writes = 0, flushes = 0, fail_flush_at = 0;
@@ -416,6 +458,7 @@ int wmain(int argc, wchar_t** argv) {
         if (argc == 3 && std::wstring_view(argv[1]) == L"--header-crash") HeaderCrashChild(argv[2]);
         CheckCodec();
         CheckWriter();
+        CheckWalSizeLimits();
         CheckFaults();
         CheckPublishDoesNotReplace();
         CheckProcessExit();

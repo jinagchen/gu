@@ -7,7 +7,7 @@
 
 namespace agent_io::wal_detail {
 
-inline constexpr std::size_t kWalHeaderBytes = 64;
+inline constexpr auto kWalHeaderBytes = kWalFileHeaderBytes;
 
 struct NativeIo {
     decltype(&::WriteFile) write = ::WriteFile;

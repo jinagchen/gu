@@ -256,6 +256,18 @@ def main():
     for name, config in cases:
         run_case(name, config, expected=2)
 
+    config = deepcopy(template)
+    config["engine"]["wal"]["rotation_bytes"] = "4294967296"
+    run_case("wal-rotation-at-limit", config)
+    for name, rotation in (("wal-rotation-above-limit", "4294967297"),
+                           ("wal-rotation-below-minimum", "1048639")):
+        config = deepcopy(template)
+        config["engine"]["wal"]["rotation_bytes"] = rotation
+        run, _ = run_case(name, config, expected=2)
+        process_log = (run.parent / "process.log").read_text(encoding="utf-8")
+        require("Invalid WAL frame or rotation bound" in process_log and not run.exists(),
+                f"{name}: expected a WAL configuration error before output creation")
+
     raw = json.dumps(template, separators=(",", ":"))
     malformed = {
         "duplicate-key": raw.replace('"schema_version":1', '"schema_version":1,"schema_version":1'),

@@ -46,6 +46,8 @@ Result<RecoveryReport> ScanWalDirectory(const std::filesystem::path& wal_directo
                                         Sequence checkpoint_sequence,
                                         const WalOptions& options,
                                         WalRecoveryLimits limits) {
+    if (!ValidWalSizeLimits(options))
+        return Error{ErrorCode::invalid_argument, "Invalid WAL size limits"};
     if (dimension == 0) return Error{ErrorCode::invalid_argument, "Recovery needs a dimension"};
     if (AllZero(instance_id))
         return Error{ErrorCode::invalid_argument, "Recovery needs an instance identity"};

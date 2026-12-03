@@ -1,4 +1,5 @@
 #include "config.hpp"
+#include "agent_io/storage.hpp"
 
 #include <boost/json/basic_parser_impl.hpp>
 
@@ -269,9 +270,13 @@ Config ReadConfig(const std::filesystem::path& path) {
             background_max <= inflight - demand &&
             prefetch <= inflight - demand - background_reserve, "Invalid I/O reservations");
     const auto& wal = Object(engine.at("wal"), {"rotation_bytes", "max_frame_bytes"});
-    const auto frame = U64(wal.at("max_frame_bytes"), true);
-    Require(frame <= UINT32_MAX && frame >= ((64 + config.dimension * std::uint64_t{4} +
-            4 + 7) / 8 * 8) && U64(wal.at("rotation_bytes"), true) >= frame + 64,
+    const auto frame_cap = U64(wal.at("max_frame_bytes"), true);
+    Require(frame_cap <= UINT32_MAX, "Invalid WAL frame or rotation bound");
+    const WalOptions wal_options{U64(wal.at("rotation_bytes"), true),
+                                 static_cast<std::uint32_t>(frame_cap)};
+    const auto frame_size = WalFrameBytes(config.dimension);
+    const auto* frame = std::get_if<std::uint64_t>(&frame_size);
+    Require(ValidWalSizeLimits(wal_options) && frame && *frame <= frame_cap,
             "Invalid WAL frame or rotation bound");
     const auto& search = Object(root.at("search"), {"k", "candidate_limit",
         "prefetch_blocks", "timeout_ms"});
@@ -334,8 +339,7 @@ Config ReadConfig(const std::filesystem::path& path) {
         target.read_scheduling.max_background_reads = background_max;
         target.read_scheduling.demand_burst_before_background =
             U32(scheduling.at("demand_burst_before_background"), true);
-        target.wal.rotation_bytes = U64(wal.at("rotation_bytes"), true);
-        target.wal.max_frame_bytes = static_cast<std::uint32_t>(frame);
+        target.wal = wal_options;
         target.max_queries = U32(engine.at("max_queries"), true);
         target.max_pending_writes = U32(engine.at("max_pending_writes"), true);
         target.max_inflight_reads = inflight;
