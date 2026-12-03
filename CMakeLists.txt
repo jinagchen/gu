@@ -54,6 +54,9 @@ target_link_libraries(benchmark_runner_test PRIVATE agent_io_benchmark)
 add_executable(index_engine_test tests/index/index-engine-test.cpp)
 target_link_libraries(index_engine_test PRIVATE agent_io_engine)
 
+add_executable(index_json_test tests/index/json-test.cpp)
+target_link_libraries(index_json_test PRIVATE agent_io_index)
+
 add_executable(dynamic_engine_test tests/index/dynamic-engine-test.cpp)
 add_executable(maintenance_test tests/index/maintenance-test.cpp)
 target_link_libraries(maintenance_test PRIVATE agent_io_engine)
@@ -90,7 +93,7 @@ target_link_libraries(job_runner PRIVATE psapi)
 if(MSVC)
     foreach(target agent_io_contracts agent_io_index_contracts
                    agent_io_storage agent_io_index agent_io_engine
-                   agent_io_benchmark benchmark_runner_test index_engine_test
+                   agent_io_benchmark benchmark_runner_test index_engine_test index_json_test
                    dynamic_engine_test maintenance_test
                    synchronous_storage_test wal_test vector_build write_probe query_probe
                    windows_environment_probe job_runner)
@@ -212,6 +215,13 @@ if(TARGET vector_service AND EXISTS "${AGENT_IO_TEST_PYTHON}")
 endif()
 add_test(NAME index_engine COMMAND index_engine_test)
 set_tests_properties(index_engine PROPERTIES TIMEOUT 120)
+if(EXISTS "${AGENT_IO_TEST_PYTHON}")
+    add_test(NAME index_json_numbers COMMAND "${AGENT_IO_TEST_PYTHON}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tools/contracts/test-index-json.py" $<TARGET_FILE:index_json_test>)
+else()
+    add_test(NAME index_json_numbers COMMAND index_json_test)
+endif()
+set_tests_properties(index_json_numbers PROPERTIES TIMEOUT 30)
 add_test(NAME dynamic_engine COMMAND dynamic_engine_test)
 set_tests_properties(dynamic_engine PROPERTIES TIMEOUT 180)
 add_test(NAME maintenance COMMAND maintenance_test)

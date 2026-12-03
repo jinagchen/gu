@@ -1,8 +1,9 @@
 #include "json.hpp"
 
+#include <charconv>
 #include <cmath>
-#include <cstdlib>
 #include <limits>
+#include <system_error>
 
 namespace agent_io::index_json {
 namespace {
@@ -174,27 +175,30 @@ private:
             if (AtEnd() || !IsDigit(Peek())) return Fail("Missing exponent digits");
             while (!AtEnd() && IsDigit(Peek())) ++position_;
         }
-        const std::string_view literal = text_.substr(start, position_ - start);
+        const char* const first = text_.data() + start;
+        const char* const last = text_.data() + position_;
         if (!integral) {
-            const std::string copy(literal);
-            const double parsed = std::strtod(copy.c_str(), nullptr);
-            if (!std::isfinite(parsed)) return Fail("Nonfinite number");
+            double parsed = 0.0;
+            const auto conversion = std::from_chars(first, last, parsed, std::chars_format::general);
+            if (conversion.ec == std::errc::result_out_of_range)
+                return Fail("Real number out of range");
+            if (conversion.ec != std::errc{} || conversion.ptr != last || !std::isfinite(parsed))
+                return Fail("Invalid real number");
             value = Value::Real(parsed);
             return true;
         }
-        std::uint64_t magnitude = 0;
-        for (std::size_t index = negative ? 1u : 0u; index < literal.size(); ++index) {
-            const auto digit = static_cast<std::uint64_t>(literal[index] - '0');
-            if (magnitude > (std::numeric_limits<std::uint64_t>::max() - digit) / 10)
-                return Fail("Integer out of range");
-            magnitude = magnitude * 10 + digit;
-        }
         if (negative) {
-            if (magnitude > static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max()))
+            std::int64_t parsed = 0;
+            const auto conversion = std::from_chars(first, last, parsed);
+            if (conversion.ec != std::errc{} || conversion.ptr != last)
                 return Fail("Integer out of range");
-            value = Value::Signed(-static_cast<std::int64_t>(magnitude));
+            value = Value::Signed(parsed);
         } else {
-            value = Value::Unsigned(magnitude);
+            std::uint64_t parsed = 0;
+            const auto conversion = std::from_chars(first, last, parsed);
+            if (conversion.ec != std::errc{} || conversion.ptr != last)
+                return Fail("Integer out of range");
+            value = Value::Unsigned(parsed);
         }
         return true;
     }
@@ -311,14 +315,12 @@ Value Value::Unsigned(std::uint64_t value) {
 }
 
 Value Value::Signed(std::int64_t value) {
+    if (value >= 0) return Unsigned(static_cast<std::uint64_t>(value));
     Value result;
     result.kind_ = Kind::integer;
-    if (value < 0) {
-        result.negative_ = true;
-        result.magnitude_ = static_cast<std::uint64_t>(-(value + 1)) + 1;
-    } else {
-        result.magnitude_ = static_cast<std::uint64_t>(value);
-    }
+    result.negative_ = true;
+    // Move one step toward zero before negating so INT64_MIN is representable.
+    result.magnitude_ = static_cast<std::uint64_t>(-(value + 1)) + 1;
     return result;
 }
 
@@ -400,18 +402,17 @@ void AppendInteger(const Value& value, std::string& output) {
     }
 }
 
-void AppendReal(double value, std::string& output) {
-    char buffer[64]{};
-    const int written = std::snprintf(buffer, sizeof(buffer), "%.17g", value);
-    if (written <= 0 || static_cast<std::size_t>(written) >= sizeof(buffer)) {
-        output += "0";
-        return;
-    }
-    std::string text(buffer, static_cast<std::size_t>(written));
-    // Keep the literal recognisably a real number; consumers reject integers
-    // where a real is required only when the kind differs, so preserve '.', 'e'.
-    if (text.find_first_of(".eE") == std::string::npos) text += ".0";
-    output += text;
+bool AppendReal(double value, std::string& output) {
+    if (!std::isfinite(value)) return false;
+    char buffer[64];
+    const auto conversion = std::to_chars(buffer, buffer + sizeof(buffer), value,
+        std::chars_format::general, std::numeric_limits<double>::max_digits10);
+    if (conversion.ec != std::errc{}) return false;
+    const std::string_view text(buffer, static_cast<std::size_t>(conversion.ptr - buffer));
+    output.append(text);
+    // Preserve the real kind even for mathematically integral values.
+    if (text.find_first_of(".eE") == std::string_view::npos) output += ".0";
+    return true;
 }
 
 bool Append(const Value& value, std::string& output) {
@@ -419,7 +420,7 @@ bool Append(const Value& value, std::string& output) {
     case Value::Kind::null: output += "null"; return true;
     case Value::Kind::boolean: output += value.AsBool() ? "true" : "false"; return true;
     case Value::Kind::integer: AppendInteger(value, output); return true;
-    case Value::Kind::real: AppendReal(value.AsReal(), output); return true;
+    case Value::Kind::real: return AppendReal(value.AsReal(), output);
     case Value::Kind::string:
         output.push_back('"');
         AppendEscaped(value.AsString(), output);
