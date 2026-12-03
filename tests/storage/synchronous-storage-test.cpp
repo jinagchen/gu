@@ -98,6 +98,15 @@ void CheckBudgets() {
     Take(governor->TrySwitchMode(BudgetMode::rebuild));
     token = Take(governor->TryReserve({MemoryRegion::workspace, rebuild.workspace_bytes}));
     Require(token->Charge().bytes == rebuild.workspace_bytes, "Wrong charge");
+    auto cache = Take(governor->TryReserve({MemoryRegion::cache, rebuild.cache_bytes}));
+    const auto occupied = MemoryAccountedBytes(*governor);
+    Expect(governor->TrySwitchMode(BudgetMode::query), ErrorCode::resource_exhausted);
+    Require(governor->Mode() == BudgetMode::rebuild &&
+                MemoryAccountedBytes(*governor) == occupied,
+            "A live rebuild reservation blocks the return to query without changing charges");
+    cache.reset();
+    Take(governor->TrySwitchMode(BudgetMode::query));
+    Require(governor->Mode() == BudgetMode::query, "Released cache permits query mode again");
     governor.reset();
     token.reset();
     governor = Take(CreateResourceGovernor(query));

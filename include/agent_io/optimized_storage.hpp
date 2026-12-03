@@ -55,6 +55,7 @@ class OptimizedBlockReader : public BlockReader {
 public:
     virtual BlockReaderStats Stats() const = 0;
     virtual void Retire(FileId file) = 0;
+    virtual void EvictUnpinnedCache() = 0;
     virtual Result<Success> Quiesce(std::chrono::steady_clock::time_point deadline) = 0;
 };
 

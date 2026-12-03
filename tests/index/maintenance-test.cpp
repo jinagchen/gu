@@ -28,6 +28,7 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <vector>
 
@@ -171,13 +172,10 @@ EngineOptions Options(std::uint64_t delta_bytes = 8u << 20, bool maintenance = f
     if (maintenance) {
         // A rebuild budget has to name the same total as the query budget; the
         // governor refuses anything else rather than shifting memory silently.
-        MemoryBudget rebuild;
-        rebuild.total_bytes = total;
-        rebuild.cache_bytes = 0;
-        rebuild.delta_bytes = 0;
-        rebuild.metadata_bytes = metadata;
-        rebuild.reserve_bytes = reserve;
-        rebuild.workspace_bytes = total - metadata - reserve;
+        auto rebuild = options.memory;
+        // The cache and delta slots can stay live throughout a rebuild.
+        rebuild.workspace_bytes += 1u << 20;
+        rebuild.reserve_bytes -= 1u << 20;
         options.rebuild_memory = rebuild;
         options.max_delta_segments = 2;
         options.checkpoint_trigger_vectors = 8;
@@ -928,6 +926,7 @@ void TestMaintenanceRejectsInsufficientResources() {
     auto options = Options(8u << 20, true);
     options.maintenance_interval = 1h;
     options.resources.background_workspace_bytes = 1;
+    options.resources.min_free_disk_bytes = 0;
     const auto check_failure = [&](const EngineOptions& constrained, const char* reason) {
         auto engine = OpenFixture(fixture, constrained);
         if (!engine) return;
@@ -953,7 +952,8 @@ void TestMaintenanceRejectsInsufficientResources() {
     const auto total_disk = std::filesystem::space(fixture.index).capacity;
     options.resources.min_free_disk_bytes = total_disk;
     check_failure(options, "staging disk");
-    auto engine = OpenFixture(fixture, Options());
+    options.resources.min_free_disk_bytes = 0;
+    auto engine = OpenFixture(fixture, options);
     if (!engine) return;
     Require(std::holds_alternative<CheckpointReceipt>(engine->Checkpoint(5s)),
             "reopening with sufficient resources checkpoints the confirmed write");
@@ -962,6 +962,90 @@ void TestMaintenanceRejectsInsufficientResources() {
                 after.maintenance_workspace_peak_bytes >= (2u << 20),
             "checkpoint exposes the workspace reservation and drains the tail");
     static_cast<void>(engine->Close());
+}
+
+void TestMaintenanceBudgetModes() {
+    using namespace std::chrono_literals;
+    auto fixture = Prepare("rebuild-mode", 32);
+    auto options = Options(8u << 20, true);
+    // The build's fixed reservation alone exceeds query workspace.
+    constexpr std::uint64_t query_workspace = 1u << 20;
+    options.memory.reserve_bytes += options.memory.workspace_bytes - query_workspace;
+    options.memory.workspace_bytes = query_workspace;
+    options.resources.background_workspace_bytes = 3u << 20;
+    options.resources.min_free_disk_bytes = 0;
+    options.maintenance_settle_flush = false;
+    options.maintenance_interval = 1h;
+    const auto values = FarVector(fixture, 0);
+    constexpr VectorId id = 970100;
+
+    std::unique_ptr<Engine> checkpoint_engine;
+    {
+        auto pinned = options;
+        // Delta slots take a permanent reservation even before checkpoint.
+        pinned.rebuild_memory->reserve_bytes += pinned.rebuild_memory->delta_bytes;
+        pinned.rebuild_memory->delta_bytes = 0;
+        auto engine = OpenFixture(fixture, pinned);
+        if (!engine) return;
+        Require(std::holds_alternative<WriteReceipt>(engine->Insert(id, values, WriteOptions{})),
+                "record a write before trying to switch with live delta slots");
+        const auto checkpoint = engine->Checkpoint(5s);
+        const auto* error = std::get_if<Error>(&checkpoint);
+        Require(error && error->code == ErrorCode::resource_exhausted &&
+                    error->message.find("Live reservations") != std::string::npos,
+                "live delta cannot be dropped to enter rebuild");
+        const auto stats = std::get<EngineStats>(engine->Stats());
+        Require(!stats.rebuild_budget_active && stats.maintenance_workspace_peak_bytes == 0 &&
+                    stats.checkpoint_sequence == 0 && WalFiles(fixture).size() == 1 &&
+                    SegmentDirectories(fixture) == 1,
+                "rejected mode switch leaves the WAL and published segment in place");
+        for (const auto& entry : std::filesystem::directory_iterator(fixture.index))
+            Require(!entry.path().filename().native().starts_with(L"checkpoint-"),
+                    "rejected mode switch created no staging directory");
+    }
+
+    {
+        checkpoint_engine = OpenFixture(fixture, options);
+        const auto& engine = checkpoint_engine;
+        if (!engine) return;
+        const auto obstructed = fixture.index / "manifests/manifest-2.json.tmp";
+        Require(std::filesystem::create_directory(obstructed), "obstruct checkpoint publication");
+        const auto failed = engine->Checkpoint(5s);
+        const auto* error = std::get_if<Error>(&failed);
+        Require(error && error->code == ErrorCode::io_error, "checkpoint reached publication");
+        auto stats = std::get<EngineStats>(engine->Stats());
+        Require(!stats.rebuild_budget_active && stats.checkpoint_sequence == 0 &&
+                    stats.maintenance_workspace_peak_bytes > query_workspace &&
+                    stats.maintenance_workspace_peak_bytes <= options.resources.background_workspace_bytes,
+                "failed publication released the rebuild reservation");
+        Require(std::filesystem::remove(obstructed), "remove checkpoint publication obstruction");
+        Require(std::holds_alternative<CheckpointReceipt>(engine->Checkpoint(5s)),
+                "manual checkpoint can build again after publication failure");
+        stats = std::get<EngineStats>(engine->Stats());
+        Require(!stats.rebuild_budget_active && stats.checkpoint_sequence == 1 &&
+                    QueryIds(*engine, values, 1) == std::vector<VectorId>{id},
+                "manual checkpoint returned to query mode with the expected result");
+        Require(std::holds_alternative<Success>(engine->Close()),
+                "close releases the index for reopening after maintenance");
+    }
+
+    {
+        options.maintenance_interval = 10ms;
+        options.max_delta_segments = 1;
+        auto engine = OpenFixture(fixture, options);
+        if (!engine) return;
+        Require(WaitFor([&] {
+            const auto stats = std::get<EngineStats>(engine->Stats());
+            return stats.compactions_completed > 0 && !stats.rebuild_budget_active;
+        }, 5s), "automatic compaction publishes and returns to query mode");
+        const auto stats = std::get<EngineStats>(engine->Stats());
+        Require(stats.maintenance_workspace_peak_bytes > query_workspace &&
+                    stats.maintenance_workspace_peak_bytes <= options.resources.background_workspace_bytes &&
+                    QueryIds(*engine, values, 1) == std::vector<VectorId>{id},
+                "automatic compaction fitted the rebuild cap and preserved the written vector");
+    }
+    std::error_code cleanup_error;
+    std::filesystem::remove_all(fixture.root, cleanup_error);
 }
 
 void TestReclamationRetriesAfterSharingViolation() {
@@ -1919,7 +2003,13 @@ void TestSettleRuleIsAblatable() {
 
 }  // namespace
 
-int main() {
+int main(int argc, char** argv) {
+    if (argc == 2 && std::string_view(argv[1]) == "--budget-modes") {
+        TestMaintenanceBudgetModes();
+        TestMaintenanceRejectsInsufficientResources();
+        std::printf("maintenance: %d checks, %d failures\n", g_checks, g_failures);
+        return g_failures == 0 ? 0 : 1;
+    }
     // Per-case counts are reported so a reviewer can tell which case a change
     // in the total belongs to.
     const auto run = [](const char* name, void (*body)()) {
@@ -1940,6 +2030,7 @@ int main() {
     run("MergesKeepSegmentsBounded", &TestMergesKeepSegmentsBounded);
     run("MergeSurvivesRestart", &TestMergeSurvivesRestart);
     run("MaintenanceRejectsInsufficientResources", &TestMaintenanceRejectsInsufficientResources);
+    run("MaintenanceBudgetModes", &TestMaintenanceBudgetModes);
     run("ReclamationRetriesAfterSharingViolation", &TestReclamationRetriesAfterSharingViolation);
     run("RestartRediscoversRetiredSegments", &TestRestartRediscoversRetiredSegments);
     run("DiskSegmentBudgetIncludesRetiredFiles", &TestDiskSegmentBudgetIncludesRetiredFiles);

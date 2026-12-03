@@ -168,7 +168,7 @@ MemoryRegion 分为 cache、delta、metadata、workspace；reserve 是不可供�
 | reserve | 30720000 | 33554432 | 未归属开销及峰值余量 |
 | 总额 | 614400000 | 614400000 | 外部 Job 与内部计费分别记录 |
 
-rebuild_memory 缺省为 null：允许静态读，需构建新段的 Checkpoint/自动维护返回 unsupported。提供时两个模式 total_bytes 必须相等，各分区和必须等于总额；metadata/workspace/reserve 必须为正，cache 可为 0，delta 必须能容纳配置的稳定槽。关闭缓存不自动增加其他分区。
+rebuild_memory 缺省为 null 时自动维护关闭，手动 Checkpoint 在 query 预算内构段。提供时两个模式 total_bytes 必须相等，各分区之和必须等于总额。metadata、workspace 和 reserve 必须为正，cache 可为 0，delta 必须能容纳仍驻留的稳定槽。
 
 维护状态机：
 
@@ -178,7 +178,7 @@ query -> preparing -> rebuild -> releasing -> query
        准入失败退回            旧引用未释放时保持 rebuild
 ```
 
-1. B 提供候选输出大小、PQ/目录、临时工作区及切点 C；A 检查段数/代次/空间，压缩未固定缓存，并 TrySwitchMode(rebuild)。准备阶段停止新增高开销查询/写入预约以防无限饥饿，已有调用继续。
+1. B 提供候选输出大小、PQ/目录、临时工作区及切点 C。检查段数、代次和磁盘空间后调用 TrySwitchMode(rebuild)。缓存分区缩小时可驱逐未固定的块。仍存活的预约必须装入目标分区，否则此次维护推迟或失败。
 2. 模式切换后先预约后台工作区，候选上限为 209715200 字节，剩余 workspace 为 35586048 字节；前台已预约/新准入及日志、I/O 必须共同装入剩余额度。不满足时不启动任务，尝试退回 query。
 3. 新旧 PQ 同时驻留也必须预约 metadata。最多一个维护任务；构建子进程纳入同一个 Job，不能只记 IPC 缓冲而遗漏其实际内存。无法有界预约第三方分配时拒绝任务并报告 unsupported。
 4. B 完成清单/视图切换后释放构建工作区；旧代次仍固定的内存、文件和增量继续收费。TrySwitchMode(query) 只有各占用已装入 query 上限时才成功，失败时保持 rebuild 并对新任务背压。

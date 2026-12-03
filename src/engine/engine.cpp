@@ -365,6 +365,11 @@ struct Engine::Impl {
     void QueueRecycle(const std::filesystem::path& path);
     void DiscardStaging(const std::filesystem::path& path);
     void ReclaimAfterOpen();
+    Result<Success> SwitchMaintenanceBudget(BudgetMode mode);
+    struct RestoreQueryBudget {
+        Impl& engine;
+        ~RestoreQueryBudget() noexcept;
+    };
     Result<std::shared_ptr<const BudgetReservation>> ReserveMaintenance(std::uint64_t rows);
     void MaintenanceLoop();
 };
@@ -416,7 +421,7 @@ Result<std::vector<SegmentRecord>> Engine::Impl::ReadAllRows(
             bytes += vector.values.size() * sizeof(float) + sizeof(SegmentRecord);
             if (byte_budget != 0 && bytes > byte_budget)
                 return Failure(ErrorCode::resource_exhausted,
-                               "Compaction needs more workspace than rebuild_memory allows");
+                               "Compaction exceeds its reserved workspace");
             const auto found = position.find(vector.id);
             if (found == position.end()) {
                 position.emplace(vector.id, rows.size());
@@ -581,6 +586,34 @@ void Engine::Impl::ReclaimAfterOpen() {
     RecycleDue(recycle_queue.size());
 }
 
+Result<Success> Engine::Impl::SwitchMaintenanceBudget(BudgetMode mode) {
+    const auto current = governor->Mode();
+    if (current == mode) return Success{};
+    const auto& target = mode == BudgetMode::query ? options.memory : *options.rebuild_memory;
+    auto switched = governor->TrySwitchMode(mode);
+    const auto& source = current == BudgetMode::query ? options.memory : *options.rebuild_memory;
+    if (std::holds_alternative<Error>(switched) && target.cache_bytes < source.cache_bytes) {
+        reader->EvictUnpinnedCache();
+        switched = governor->TrySwitchMode(mode);
+    }
+    if (std::holds_alternative<Error>(switched))
+        return Failure(ErrorCode::resource_exhausted, mode == BudgetMode::query
+            ? "Live reservations prevent restoring the query budget"
+            : "Live reservations do not fit the rebuild budget");
+    return Success{};
+}
+
+Engine::Impl::RestoreQueryBudget::~RestoreQueryBudget() noexcept {
+    // The task's locals are gone and the maintenance lock is still held.
+    try {
+        const auto restored = engine.SwitchMaintenanceBudget(BudgetMode::query);
+        if (const auto* error = std::get_if<Error>(&restored))
+            engine.RecordMaintenanceFailure(*error);
+    } catch (...) {
+        // A failed restore leaves the governor in rebuild. The next tick retries.
+    }
+}
+
 Result<std::shared_ptr<const BudgetReservation>> Engine::Impl::ReserveMaintenance(
     std::uint64_t rows) {
     if (!reclamation_scan_complete)
@@ -590,11 +623,9 @@ Result<std::shared_ptr<const BudgetReservation>> Engine::Impl::ReserveMaintenanc
         2 * std::uint64_t{manifest.dimension} * sizeof(float) +
         5 * std::uint64_t{manifest.layout.max_degree} * sizeof(GraphEdge) + 512;
     constexpr auto fixed_bytes = std::uint64_t{2} << 20;
-    auto limit = options.memory.workspace_bytes;
-    if (options.rebuild_memory) {
-        limit = (std::min)(limit, options.rebuild_memory->workspace_bytes);
-        limit = (std::min)(limit, options.resources.background_workspace_bytes);
-    }
+    const auto limit = options.rebuild_memory
+        ? (std::min)(options.rebuild_memory->workspace_bytes, options.resources.background_workspace_bytes)
+        : options.memory.workspace_bytes;
     if (limit < fixed_bytes || rows > (limit - fixed_bytes) / per_row)
         return Failure(ErrorCode::resource_exhausted,
                        "Maintenance output exceeds the configured workspace budget");
@@ -610,9 +641,15 @@ Result<std::shared_ptr<const BudgetReservation>> Engine::Impl::ReserveMaintenanc
         disk_bytes > disk.available - options.resources.min_free_disk_bytes)
         return Failure(ErrorCode::resource_exhausted,
                        "Maintenance would exceed the available staging disk budget");
+    if (options.rebuild_memory) {
+        const auto switched = SwitchMaintenanceBudget(BudgetMode::rebuild);
+        if (const auto* error = std::get_if<Error>(&switched)) return *error;
+    }
     auto reservation = governor->TryReserve({MemoryRegion::workspace, estimate});
-    if (std::holds_alternative<std::shared_ptr<const BudgetReservation>>(reservation))
-        maintenance_peak.store((std::max)(maintenance_peak.load(), estimate));
+    if (std::holds_alternative<Error>(reservation))
+        return Failure(ErrorCode::resource_exhausted,
+                       "Maintenance workspace is unavailable under the active budget");
+    maintenance_peak.store((std::max)(maintenance_peak.load(), estimate));
     return reservation;
 }
 
@@ -644,6 +681,9 @@ Result<CheckpointReceipt> Engine::Impl::RunCheckpoint(std::chrono::milliseconds 
     std::lock_guard<std::mutex> maintenance_guard(maintenance_mutex);
     if (stopping.load()) return Failure(ErrorCode::closed, "Engine is closing");
     RecycleDue(4);
+    const auto restored = SwitchMaintenanceBudget(BudgetMode::query);
+    if (const auto* error = std::get_if<Error>(&restored)) return *error;
+    const RestoreQueryBudget restore{*this};
     auto result = RunCheckpointLocked();
     if (const auto* error = std::get_if<Error>(&result)) RecordMaintenanceFailure(*error);
     RecycleDue(4);
@@ -824,6 +864,10 @@ Result<Success> Engine::Impl::RunCompaction(std::chrono::milliseconds timeout) {
 
     std::lock_guard<std::mutex> maintenance_guard(maintenance_mutex);
     RecycleDue(4);
+    if (stopping.load()) return Failure(ErrorCode::closed, "Engine is closing");
+    const auto restored = SwitchMaintenanceBudget(BudgetMode::query);
+    if (const auto* error = std::get_if<Error>(&restored)) return *error;
+    const RestoreQueryBudget restore{*this};
 
     Sequence materialized = 0;
     std::uint32_t dimension = 0;
@@ -833,7 +877,6 @@ Result<Success> Engine::Impl::RunCompaction(std::chrono::milliseconds timeout) {
     std::string builder_parameters;
     ReadView source_view;
     VectorAccess* source = nullptr;
-    std::uint64_t budget = 0;
     std::shared_ptr<const BudgetReservation> workspace;
     std::vector<std::filesystem::path> superseded;
     std::vector<FileId> superseded_files;
@@ -908,7 +951,6 @@ Result<Success> Engine::Impl::RunCompaction(std::chrono::milliseconds timeout) {
         layout = manifest.layout;
         builder_name = std::string(ManifestTextView(manifest.adapter.name));
         builder_parameters = std::string(ManifestTextView(manifest.adapter.parameters));
-        budget = options.rebuild_memory->workspace_bytes;
         source_view = view;
         source_view.segment_count = 0;
         source = access;
@@ -925,7 +967,7 @@ Result<Success> Engine::Impl::RunCompaction(std::chrono::milliseconds timeout) {
     }
     // The maintenance lock prevents another publication from dropping the
     // source adapter and its file leases while this scan runs.
-    auto read = ReadAllRows(*source, source_view, materialized, budget,
+    auto read = ReadAllRows(*source, source_view, materialized, workspace->Charge().bytes,
                            std::chrono::steady_clock::now() + timeout);
     if (const auto* error = std::get_if<Error>(&read)) return *error;
     auto rows = std::get<std::vector<SegmentRecord>>(std::move(read));
@@ -1040,6 +1082,16 @@ void Engine::Impl::MaintenanceLoop() {
                                     [this] { return stopping.load(); });
         }
         if (stopping.load()) break;
+        if (governor->Mode() == BudgetMode::rebuild) {
+            // Another task may still own rebuild. Otherwise retry once after
+            // collecting leases released since the previous attempt.
+            const std::unique_lock guard(maintenance_mutex, std::try_to_lock);
+            if (!guard.owns_lock()) continue;
+            if (stopping.load()) break;
+            RecycleDue(4);
+            const auto restored = SwitchMaintenanceBudget(BudgetMode::query);
+            if (std::holds_alternative<Error>(restored)) continue;
+        }
         std::uint32_t committed = 0;
         std::uint32_t capacity = 0;
         std::uint32_t segments = 0;
@@ -1063,6 +1115,7 @@ void Engine::Impl::MaintenanceLoop() {
         if (checkpoint_due && !needs_slot) {
             static_cast<void>(RunCheckpoint(std::chrono::seconds(60)));
             previous_committed = 0;
+            if (governor->Mode() == BudgetMode::rebuild) continue;
             std::shared_lock guard(mutex);
             segments = manifest.segment_count;
         }
@@ -1071,7 +1124,7 @@ void Engine::Impl::MaintenanceLoop() {
             const auto done = RunCompaction(std::chrono::seconds(120));
             if (const auto* error = std::get_if<Error>(&done)) {
                 RecordMaintenanceFailure(*error);
-            } else if (needs_slot) {
+            } else if (needs_slot && governor->Mode() == BudgetMode::query) {
                 static_cast<void>(RunCheckpoint(std::chrono::seconds(60)));
                 previous_committed = 0;
             }
@@ -1771,7 +1824,10 @@ Result<EngineStats> Engine::Stats() const {
     stats.checkpoint_sequence = impl.manifest.checkpoint_sequence;
     stats.view_generation = impl.view.view_generation;
     stats.live_vectors = impl.live_count;
-    if (impl.governor) stats.memory_accounted_bytes = MemoryAccountedBytes(*impl.governor);
+    if (impl.governor) {
+        stats.memory_accounted_bytes = MemoryAccountedBytes(*impl.governor);
+        stats.rebuild_budget_active = impl.governor->Mode() == BudgetMode::rebuild;
+    }
     stats.delta_resident_bytes = impl.delta_resident_bytes;
     stats.retired_pinned_bytes = 0;
     if (impl.backend) {

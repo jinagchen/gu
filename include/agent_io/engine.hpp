@@ -80,7 +80,8 @@ struct WalOptions {
 
 struct EngineOptions {
     MemoryBudget memory;
-    // Missing rebuild_memory disables maintenance that constructs new segments.
+    // Enables automatic maintenance and supplies the budget for segment builds.
+    // Without it a manual Checkpoint can still use the query budget.
     std::optional<MemoryBudget> rebuild_memory;
     ResourceLimits resources;
     ReadScheduling read_scheduling;
@@ -197,6 +198,7 @@ struct EngineStats {
     std::uint64_t maintenance_workspace_peak_bytes = 0;
     std::uint64_t segments_pending_reclamation = 0;
     std::string last_maintenance_error;
+    bool rebuild_budget_active = false;
 };
 
 // Declaration-only contract. No engine implementation is supplied here.

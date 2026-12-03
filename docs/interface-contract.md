@@ -54,6 +54,8 @@ MemoryBudget 各分区均以字节指定，总和必须等于 total_bytes。`tot
 
 API-1.2 新增 rebuild_memory（缺省 null）、ResourceLimits、ReadScheduling、WalOptions。查询和重建模式声明相同总限额。`rebuild_memory` 启用后台任务，缺省时仍可在查询预算内手动调用 `Checkpoint`。应在正式规模复核模式切换与新旧代次并存的峰值。预算定义见 [A 侧契约第 3 节](stage3-freeze.md#a-侧存储与基准契约)。
 
+配置了 `rebuild_memory` 时，手动检查点和自动维护都先切换同一个 governor，再按 rebuild 的 workspace 和 `background_workspace_bytes` 预约构段内存。仍驻留的增量槽、缓存、读租约和查询预约继续计费。资源装不下时返回 `resource_exhausted`，本次不创建暂存段。构段资源释放后尝试切回 query。如果仍有预约阻止恢复，继续按 rebuild 分区计费，并暂停新的维护。后台任务每个维护周期尝试恢复一次。`EngineStats.rebuild_budget_active` 表示当前生效的分区。
+
 `block_bytes=4096` 是配置初值，不是平台对齐保证。direct_reads 在 Windows 映射为 FILE_FLAG_NO_BUFFERING；后端探测逻辑/物理扇区并检查地址、偏移和长度。无法满足时返回 unsupported 或 invalid_argument，调用方显式改配置后才允许 buffered 路线。io_backend 可取 synchronous 或 windows_iocp。
 
 | 参数 | 校验和语义 |

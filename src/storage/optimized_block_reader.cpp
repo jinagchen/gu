@@ -594,6 +594,14 @@ public:
              it != cache_.end() && it->first.file_id == file;)
             it = Remove(it);
     }
+
+    void EvictUnpinnedCache() override {
+        std::lock_guard lock(mutex_);
+        for (auto it = cache_.begin(); it != cache_.end();) {
+            if (it->second.block.use_count() == 1) it = Remove(it);
+            else ++it;
+        }
+    }
 };
 
 }  // namespace
