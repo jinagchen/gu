@@ -72,7 +72,8 @@ def check_artifacts(directory):
                          int(counts["window_succeeded"]) * 1e9 / duration),
             "Window QPS denominator or numerator mismatch")
     require(math.isclose(summary["drained_qps"], int(counts["succeeded"]) * 1e9 /
-                         (duration + int(counters["drain_ns"]))),
+                         (duration + int(counters["drain_ns"]) +
+                          int(counters.get("cleanup_ns", "0")))),
             "Drained QPS denominator or numerator mismatch")
     for status in ("ok", "error", "rejected"):
         selected = [row for row in queries if row["status"] == status]

@@ -497,6 +497,11 @@ boost::json::object Counters(const BenchmarkOptions& options, const BenchmarkRep
     auto output = Header(options);
     output["duration_ns"] = std::to_string(report.duration_ns);
     output["drain_ns"] = std::to_string(report.drain_ns);
+    output["cleanup_ns"] = std::to_string(report.cleanup_ns);
+    output["pending_at_cutoff"] = json::object{
+        {"query", std::to_string(report.pending_at_cutoff[0])},
+        {"insert", std::to_string(report.pending_at_cutoff[1])},
+        {"upsert", std::to_string(report.pending_at_cutoff[2])}};
     output["run_incomplete"] = report.run_incomplete;
     output["requires_review"] = report.requires_review;
     output["measurement_start_sequence"] = std::to_string(report.start_stats.published_sequence);
@@ -523,8 +528,9 @@ boost::json::object Summary(const BenchmarkOptions& options, const BenchmarkRepo
         json::value(report.diagnostic);
     output["window_completed_qps"] = report.query.window_succeeded * 1e9 /
         static_cast<double>(report.duration_ns);
-    output["drained_qps"] = report.query.succeeded * 1e9 /
-        static_cast<double>(report.duration_ns + report.drain_ns);
+    const auto final_seconds = static_cast<double>(
+        report.duration_ns + report.drain_ns + report.cleanup_ns) / 1e9;
+    output["drained_qps"] = static_cast<double>(report.query.succeeded) / final_seconds;
     output["latency_histogram_encoding"] = "bin 0: 0 ns; bin i: [2^(i-1), 2^i-1] ns";
     json::object latencies;
     const char* statuses[] = {"ok", "error", "rejected"};
@@ -540,8 +546,8 @@ boost::json::object Summary(const BenchmarkOptions& options, const BenchmarkRepo
             writes[names[i]] = json::object{
                 {"window_confirmed_per_second", kinds[i].window_succeeded * 1e9 /
                                                static_cast<double>(report.duration_ns)},
-                {"drained_confirmed_per_second", kinds[i].succeeded * 1e9 /
-                    static_cast<double>(report.duration_ns + report.drain_ns)},
+                {"drained_confirmed_per_second",
+                    static_cast<double>(kinds[i].succeeded) / final_seconds},
                 {"end_to_end", Latency(report.write_end_to_end[i])},
                 {"queue", Latency(report.write_queue[i])},
                 {"service", Latency(report.write_service[i])}};

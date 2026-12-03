@@ -1,4 +1,4 @@
-#include "agent_io/benchmark_runner.hpp"
+#include "runner_test_hook.hpp"
 
 #include <windows.h>
 #include <psapi.h>
@@ -308,7 +308,9 @@ class Phase {
     BenchmarkReport& report_;
     const bool measured_;
     const std::uint64_t duration_;
+    const std::uint64_t cutoff_ns_;
     const BenchmarkTrace* trace_;
+    const benchmark_detail::BeforeWritePublication before_write_publication_;
     std::vector<Request> requests_;
     std::vector<Rejection> rejections_;
     std::vector<Slot> slots_;
@@ -326,16 +328,15 @@ class Phase {
     std::size_t rejection_head_ = 0, rejection_size_ = 0;
     std::size_t free_size_ = 0;
     std::uint32_t active_ = 0;
-    bool started_ = false, arrivals_done_ = false, frozen_ = false;
+    bool started_ = false, arrivals_done_ = false, dispatch_stopped_ = false;
     bool logger_busy_ = false;
     bool artifact_error_ = false;
     const char* diagnostic_ = "";
 
-    void Fail(const char* diagnostic) {
-        std::lock_guard lock(mutex_);
+    void FailLocked(const char* diagnostic) {
         artifact_error_ = true;
         if (!*diagnostic_) diagnostic_ = diagnostic;
-        frozen_ = true;
+        dispatch_stopped_ = true;
         changed_.notify_all();
     }
 
@@ -371,16 +372,18 @@ class Phase {
     }
 
     void Worker() noexcept {
+        std::uint32_t index = 0;
         try {
             std::unique_lock lock(mutex_);
-            changed_.wait(lock, [&] { return started_ || frozen_; });
+            changed_.wait(lock, [&] { return started_ || dispatch_stopped_; });
             while (true) {
                 changed_.wait(lock, [&] {
-                    return frozen_ || (request_size_ && free_size_) ||
+                    return dispatch_stopped_ || (request_size_ && free_size_) ||
                            (arrivals_done_ && !request_size_);
                 });
-                if (frozen_ || (arrivals_done_ && !request_size_)) return;
-                const auto index = free_[--free_size_];
+                if (dispatch_stopped_ || Clock::now() >= deadline_ ||
+                    (arrivals_done_ && !request_size_)) return;
+                index = free_[--free_size_];
                 const auto request = requests_[request_head_];
                 request_head_ = (request_head_ + 1) % requests_.size();
                 --request_size_;
@@ -394,51 +397,57 @@ class Phase {
                 lock.unlock();
                 if (slot.operation != BenchmarkOperation::query) {
                     ExecuteWrite(slot, request);
-                    lock.lock();
-                    --active_;
-                    if (!frozen_ && Clock::now() <= deadline_) PublishLocked(index);
-                    else free_[free_size_++] = index;
-                    changed_.notify_all();
-                    continue;
-                }
-                Result<BenchmarkSearchResult> result = Error{
-                    ErrorCode::io_error, "Target Search threw an exception"};
-                try {
-                    auto search = options_.search;
-                    const auto remaining = std::chrono::duration_cast<
-                        std::chrono::milliseconds>(deadline_ - Clock::now());
-                    search.timeout = (std::min)(search.timeout,
-                        (std::max)(remaining, std::chrono::milliseconds(1)));
-                    slot.timing.api_start_ns = Elapsed(origin_);
-                    result = target_.Search(request.row, search, slot.neighbors,
-                                            cancel_.get_token());
-                } catch (const std::exception& error) {
-                    result = Error{ErrorCode::io_error, error.what()};
-                } catch (...) {}
-                if (const auto* success = std::get_if<BenchmarkSearchResult>(&result)) {
-                    if (!ValidResult(*success, slot) || (measured_ && !trace_ &&
-                        success->snapshot_sequence != report_.start_stats.published_sequence))
-                        result = Error{ErrorCode::corruption, "Invalid target query result"};
+                    if (before_write_publication_)
+                        before_write_publication_(cancel_.get_token());
                 } else {
-                    const auto& error = std::get<Error>(result);
-                    if (error.write_effect != WriteEffect::none || error.attempted_sequence)
-                        result = Error{ErrorCode::corruption, "Query target returned write effect"};
+                    ExecuteQuery(slot, request);
                 }
-                slot.timing.completed_ns = Elapsed(origin_);
-                const auto* error = std::get_if<Error>(&result);
-                slot.status = error ? RequestStatus::error : RequestStatus::ok;
-                if (error) slot.error_code = error->code;
-                QueryLine(slot, options_, request, target_.QueryId(request.row),
-                          std::get_if<BenchmarkSearchResult>(&result), error);
                 lock.lock();
+                report_.requires_review |= slot.uncertain;
                 --active_;
-                if (!frozen_ && Clock::now() <= deadline_) PublishLocked(index);
-                else free_[free_size_++] = index;
-                changed_.notify_all();
+                PublishLocked(index);
+                index = 0;
             }
         } catch (...) {
-            Fail("Worker could not form a complete query record");
+            std::lock_guard lock(mutex_);
+            if (index) {
+                report_.requires_review |= slots_[index].uncertain;
+                --active_;
+                free_[free_size_++] = index;
+            }
+            FailLocked("Worker could not form a complete operation record");
         }
+    }
+
+    void ExecuteQuery(Slot& slot, const Request& request) {
+        Result<BenchmarkSearchResult> result = Error{
+            ErrorCode::io_error, "Target Search threw an exception"};
+        try {
+            auto search = options_.search;
+            const auto remaining = std::chrono::duration_cast<
+                std::chrono::milliseconds>(deadline_ - Clock::now());
+            search.timeout = (std::min)(search.timeout,
+                (std::max)(remaining, std::chrono::milliseconds(1)));
+            slot.timing.api_start_ns = Elapsed(origin_);
+            result = target_.Search(request.row, search, slot.neighbors, cancel_.get_token());
+        } catch (const std::exception& error) {
+            result = Error{ErrorCode::io_error, error.what()};
+        } catch (...) {}
+        if (const auto* success = std::get_if<BenchmarkSearchResult>(&result)) {
+            if (!ValidResult(*success, slot) || (measured_ && !trace_ &&
+                success->snapshot_sequence != report_.start_stats.published_sequence))
+                result = Error{ErrorCode::corruption, "Invalid target query result"};
+        } else {
+            const auto& error = std::get<Error>(result);
+            if (error.write_effect != WriteEffect::none || error.attempted_sequence)
+                result = Error{ErrorCode::corruption, "Query target returned write effect"};
+        }
+        slot.timing.completed_ns = Elapsed(origin_);
+        const auto* error = std::get_if<Error>(&result);
+        slot.status = error ? RequestStatus::error : RequestStatus::ok;
+        if (error) slot.error_code = error->code;
+        QueryLine(slot, options_, request, target_.QueryId(request.row),
+                  std::get_if<BenchmarkSearchResult>(&result), error);
     }
 
     bool Sample(std::uint64_t sampled_ns) {
@@ -474,8 +483,24 @@ class Phase {
         return true;
     }
 
+    void FormatRejection(Slot& slot, const Rejection& rejection) {
+        const auto& request = rejection.request;
+        slot.status = RequestStatus::rejected;
+        slot.timing = {request.scheduled_ns, std::nullopt, rejection.completed_ns};
+        slot.operation = request.event ? request.event->operation : BenchmarkOperation::query;
+        slot.receipt.reset();
+        slot.uncertain = false;
+        const Error error{ErrorCode::resource_exhausted, "Client queue is full"};
+        if (slot.operation == BenchmarkOperation::query)
+            QueryLine(slot, options_, request, target_.QueryId(request.row), nullptr, &error);
+        else
+            WriteLine(slot, options_, request, *trace_, &error);
+    }
+
     void Count(const Slot& slot) {
         auto& counts = CountsFor(report_, slot.operation);
+        if (slot.timing.completed_ns > cutoff_ns_)
+            ++report_.pending_at_cutoff[static_cast<std::size_t>(slot.operation)];
         if (slot.status == RequestStatus::ok) ++counts.succeeded;
         else if (slot.status == RequestStatus::error) ++counts.failed;
         else ++counts.rejected;
@@ -491,7 +516,6 @@ class Phase {
                 Observe(report_.write_queue[kind], *slot.timing.api_start_ns - slot.timing.scheduled_ns);
                 Observe(report_.write_service[kind], slot.timing.completed_ns - *slot.timing.api_start_ns);
             }
-            report_.requires_review |= slot.uncertain;
             return;
         }
         const auto status = static_cast<std::size_t>(slot.status);
@@ -519,22 +543,25 @@ class Phase {
     void Logger() noexcept {
         try {
             std::unique_lock lock(mutex_);
-            changed_.wait(lock, [&] { return started_ || frozen_; });
+            changed_.wait(lock, [&] { return started_ || dispatch_stopped_; });
             if (!started_) return;
-            auto next_sample = measured_ ? origin_ : deadline_;
+            auto next_sample = origin_;
             while (true) {
-                if (measured_ && !frozen_ && Clock::now() >= next_sample) {
-                    const auto sampled_ns = Elapsed(origin_);
+                const auto sampled_ns = Elapsed(origin_);
+                const bool sample_allowed = measured_ && !dispatch_stopped_ &&
+                                            sampled_ns <= cutoff_ns_;
+                if (sample_allowed && origin_ + Ns(sampled_ns) >= next_sample) {
                     logger_busy_ = true;
                     lock.unlock();
-                    const bool ok = Sample(sampled_ns);
+                    bool ok = false;
+                    try {
+                        ok = Sample(sampled_ns);
+                    } catch (...) {
+                        // A sample error must not prevent archiving returned operations.
+                    }
                     lock.lock();
                     logger_busy_ = false;
-                    if (!ok) {
-                        artifact_error_ = true;
-                        diagnostic_ = "Resource sample output failed";
-                        frozen_ = true;
-                    }
+                    if (!ok) FailLocked("Resource sample output failed");
                     next_sample = Clock::now() + options_.sample_interval;
                     changed_.notify_all();
                 }
@@ -553,60 +580,65 @@ class Phase {
                     logger_busy_ = true;
                     auto& slot = slots_[index];
                     lock.unlock();
-                    if (index == 0) {
-                        const auto& request = rejection.request;
-                        slot.status = RequestStatus::rejected;
-                        slot.timing = {request.scheduled_ns, std::nullopt, rejection.completed_ns};
-                        slot.operation = request.event ? request.event->operation : BenchmarkOperation::query;
-                        slot.receipt.reset();
-                        slot.uncertain = false;
-                        const Error error{ErrorCode::resource_exhausted, "Client queue is full"};
-                        if (slot.operation == BenchmarkOperation::query)
-                            QueryLine(slot, options_, request, target_.QueryId(request.row), nullptr, &error);
-                        else
-                            WriteLine(slot, options_, request, *trace_, &error);
+                    bool ok = false;
+                    try {
+                        if (index == 0) FormatRejection(slot, rejection);
+                        const std::string_view record{slot.record.data(), slot.length};
+                        ok = !measured_ || (slot.operation == BenchmarkOperation::query ?
+                            sink_.WriteQuery(record) :
+                            sink_.WriteUpdate(record, slot.receipt ? &*slot.receipt : nullptr));
+                    } catch (...) {
+                        // A malformed rejection has no receipt. Keep draining ready results.
                     }
-                    const bool query = slot.operation == BenchmarkOperation::query;
-                    const std::string_view record{slot.record.data(), slot.length};
-                    const bool ok = !measured_ || (query ? sink_.WriteQuery(record) :
-                        sink_.WriteUpdate(record, slot.receipt ? &*slot.receipt : nullptr));
                     lock.lock();
                     if (ok) {
                         Count(slot);
                         if (measured_) {
-                            if (query) report_.query_log_bytes += slot.length;
+                            if (slot.operation == BenchmarkOperation::query)
+                                report_.query_log_bytes += slot.length;
                             else report_.write_log_bytes += slot.length;
                         }
-                    } else {
-                        artifact_error_ = true;
-                        diagnostic_ = "Operation log output failed";
-                        frozen_ = true;
-                    }
+                    } else FailLocked("Operation log output failed");
                     if (index != 0) free_[free_size_++] = index;
                     logger_busy_ = false;
                     changed_.notify_all();
-                } else if (frozen_) {
-                    lock.unlock();
-                    if (measured_ && !sink_.Flush()) Fail("Streaming artifact flush failed");
+                } else if (dispatch_stopped_ && !active_) {
                     return;
-                } else {
+                } else if (sample_allowed) {
                     changed_.wait_until(lock, next_sample);
+                } else {
+                    changed_.wait(lock);
                 }
             }
         } catch (...) {
-            Fail("Logger could not form a complete output record");
+            std::lock_guard lock(mutex_);
+            FailLocked("Logger could not form a complete output record");
         }
     }
 
 public:
     Clock::time_point Deadline() const { return deadline_; }
-    std::uint64_t ElapsedNs() const { return Elapsed(origin_); }
+
+    void FinishTiming() {
+        const auto elapsed = Elapsed(origin_);
+        const auto end = (std::min)(elapsed, cutoff_ns_);
+        report_.drain_ns = end > duration_ ? end - duration_ : 0;
+        report_.cleanup_ns = elapsed - end;
+        if (report_.cleanup_ns && !report_.run_incomplete) {
+            report_.run_incomplete = true;
+            report_.exit_code = 4;
+            report_.diagnostic = "I/O drain deadline exceeded";
+        }
+    }
 
     Phase(const BenchmarkOptions& options, BenchmarkTarget& target,
           BenchmarkSink& sink, BenchmarkReport& report, bool measured,
-          std::uint64_t duration, const BenchmarkTrace* trace = nullptr)
+          std::uint64_t duration, const BenchmarkTrace* trace = nullptr,
+          benchmark_detail::BeforeWritePublication before_write_publication = nullptr)
         : options_(options), target_(target), sink_(sink), report_(report),
-          measured_(measured), duration_(duration), trace_(trace),
+          measured_(measured), duration_(duration),
+          cutoff_ns_(duration + PhaseNs(options.drain_timeout)), trace_(trace),
+          before_write_publication_(before_write_publication),
           requests_(report.resources.client_slots),
           rejections_(requests_.size()),
           slots_(report.resources.result_slots),
@@ -627,7 +659,7 @@ public:
         } catch (...) {
             {
                 std::lock_guard lock(mutex_);
-                frozen_ = true;
+                dispatch_stopped_ = true;
                 changed_.notify_all();
             }
             for (auto& worker : workers_) if (worker.joinable()) worker.join();
@@ -636,7 +668,7 @@ public:
         }
         std::unique_lock lock(mutex_);
         origin_ = Clock::now();
-        deadline_ = origin_ + Ns(duration_ + PhaseNs(options_.drain_timeout));
+        deadline_ = origin_ + Ns(cutoff_ns_);
         const auto total = trace_ ? trace_->events.size() :
             Planned(duration_, options_.target_ops_per_second);
         if (trace_) {
@@ -646,10 +678,10 @@ public:
         }
         started_ = true;
         changed_.notify_all();
-        for (std::uint64_t ordinal = 0; ordinal < total && !frozen_; ++ordinal) {
+        for (std::uint64_t ordinal = 0; ordinal < total && !dispatch_stopped_; ++ordinal) {
             const auto scheduled = Scheduled(ordinal, options_.target_ops_per_second);
-            changed_.wait_until(lock, origin_ + Ns(scheduled), [&] { return frozen_; });
-            if (frozen_) break;
+            changed_.wait_until(lock, origin_ + Ns(scheduled), [&] { return dispatch_stopped_; });
+            if (dispatch_stopped_) break;
             if (Clock::now() >= deadline_) break;
             Request request{ordinal,
                 (options_.seed % options_.query_count + ordinal % options_.query_count) %
@@ -668,33 +700,37 @@ public:
                 ++rejection_size_;
                 changed_.notify_all();
             } else {
-                artifact_error_ = true;
-                diagnostic_ = "Rejection queue is full; arrival clock was not delayed";
-                frozen_ = true;
+                FailLocked("Rejection queue is full; arrival clock was not delayed");
             }
         }
         arrivals_done_ = true;
         changed_.notify_all();
-        if (!frozen_) {
-            changed_.wait_until(lock, origin_ + Ns(duration_), [&] { return frozen_; });
+        if (!dispatch_stopped_) {
+            changed_.wait_until(lock, origin_ + Ns(duration_), [&] { return dispatch_stopped_; });
             changed_.wait_until(lock, deadline_, [&] {
-                return frozen_ || (!request_size_ && !active_ && !ready_size_ &&
-                                   !rejection_size_ && !logger_busy_);
+                return dispatch_stopped_ || (!request_size_ && !active_ && !ready_size_ &&
+                                             !rejection_size_ && !logger_busy_);
             });
         }
         const bool timed_out = request_size_ || active_ || ready_size_ || rejection_size_ || logger_busy_;
-        const auto cutoff = Elapsed(origin_);
-        frozen_ = true;
+        dispatch_stopped_ = true;
         changed_.notify_all();
         lock.unlock();
         cancel_.request_stop();
         for (auto& worker : workers_) worker.join();
         logger_.join();
+        // The logger is the last producer. Flush even if it hit an output error.
+        if (measured_ && !sink_.Flush()) {
+            std::lock_guard guard(mutex_);
+            FailLocked("Streaming artifact flush failed");
+        }
         report_.duration_ns = duration_;
-        report_.drain_ns = cutoff > duration_ ? cutoff - duration_ : 0;
-        report_.cleanup_ns = Elapsed(origin_) > cutoff ? Elapsed(origin_) - cutoff : 0;
-        for (auto* counts : {&report_.query, &report_.insert, &report_.upsert})
+        RequestCounts* by_type[] = {&report_.query, &report_.insert, &report_.upsert};
+        for (std::size_t i = 0; i < std::size(by_type); ++i) {
+            auto* counts = by_type[i];
             counts->pending = counts->scheduled - counts->succeeded - counts->failed - counts->rejected;
+            report_.pending_at_cutoff[i] += counts->pending;
+        }
         report_.run_incomplete = artifact_error_ || timed_out || report_.query.pending ||
                                  report_.insert.pending || report_.upsert.pending;
         report_.exit_code = artifact_error_ ? 5 : report_.run_incomplete ? 4 : 0;
@@ -760,7 +796,8 @@ Result<BenchmarkResourcePlan> PlanStaticBenchmark(const BenchmarkOptions& option
 
 static Result<BenchmarkReport> RunBenchmark(
     const BenchmarkOptions& options, BenchmarkTarget& target,
-    BenchmarkSink& sink, std::shared_ptr<ResourceGovernor> governor, const BenchmarkTrace* trace) {
+    BenchmarkSink& sink, std::shared_ptr<ResourceGovernor> governor, const BenchmarkTrace* trace,
+    benchmark_detail::BeforeWritePublication before_write_publication = nullptr) {
     auto planned = PlanStaticBenchmark(options);
     if (const auto* error = std::get_if<Error>(&planned)) return *error;
     if (!governor) return Invalid("Missing workspace governor");
@@ -796,24 +833,15 @@ static Result<BenchmarkReport> RunBenchmark(
         if (const auto* error = std::get_if<Error>(&before)) return *error;
         report.start_stats = std::get<EngineStats>(before);
         {
-            Phase phase(options, target, sink, report, true, PhaseNs(options.duration), trace);
+            Phase phase(options, target, sink, report, true, PhaseNs(options.duration), trace,
+                        before_write_publication);
             phase.Run();
-            const auto drain_start = Clock::now();
             const auto drained = target.Drain(phase.Deadline());
-            if (report.run_incomplete) {
-                report.cleanup_ns += Elapsed(drain_start);
-            } else {
-                report.drain_ns = phase.ElapsedNs() - report.duration_ns;
-                report.cleanup_ns = 0;
-            }
+            phase.FinishTiming();
             if (const auto* error = std::get_if<Error>(&drained)) {
                 report.run_incomplete = true;
                 if (report.exit_code != 5) report.exit_code = 4;
-                report.diagnostic = error->message;
-            } else if (Clock::now() > phase.Deadline()) {
-                report.run_incomplete = true;
-                if (report.exit_code != 5) report.exit_code = 4;
-                if (report.diagnostic.empty()) report.diagnostic = "I/O drain deadline exceeded";
+                if (report.exit_code != 5) report.diagnostic = error->message;
             }
         }
         auto after = target.Stats();
@@ -850,6 +878,14 @@ Result<BenchmarkReport> RunMixedBenchmark(
     const BenchmarkOptions& options, const BenchmarkTrace& trace, BenchmarkTarget& target,
     BenchmarkSink& sink, std::shared_ptr<ResourceGovernor> governor) {
     return RunBenchmark(options, target, sink, std::move(governor), &trace);
+}
+
+Result<BenchmarkReport> benchmark_detail::RunMixedWithPublicationHook(
+    const BenchmarkOptions& options, const BenchmarkTrace& trace, BenchmarkTarget& target,
+    BenchmarkSink& sink, std::shared_ptr<ResourceGovernor> governor,
+    BeforeWritePublication before_write_publication) {
+    return RunBenchmark(options, target, sink, std::move(governor), &trace,
+                        before_write_publication);
 }
 
 }  // namespace agent_io

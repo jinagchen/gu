@@ -80,14 +80,14 @@ service_ns    = completed_ns - api_start_ns
 
 开放式固定速率下，调度器产生预定到达时间，有界客户端队列承接；队列满时记录拒绝，不推迟下一个预定时间以隐藏过载。引擎内部准入和背压在 API 调用内，因此 service_ns 包含内部等待。闭环模式可另测，但结果中明确模式，不能与开放式尾延迟直接混合。
 
-预热和测量数据分开。测量窗口内预定到达的请求在窗口末尾停止新增并排空，保存 drain_ns。报告两种速率：
+预热和测量数据分开。只有预定到达时间位于测量窗口内的请求进入调度。排空截止后停止派发，已派发的调用继续归档其实际返回结果。报告两种速率：
 
 - `window_completed_qps` = `by_type.query.window_succeeded` / 测量窗口秒数。`window_completed` 单独记录窗口内所有终结状态，含失败和拒绝。
-- drained_qps：窗口内投递且最终成功的查询数量 / 从窗口起点到最后排空完成的秒数。
+- drained_qps：窗口内预定且最终成功的查询数量 / 从窗口起点到清理结束的秒数。
 
 写入速率同理另列；并给出窗口投递数、窗口完成数、排空后成功/失败/拒绝数。尾延迟统计纳入这些测量请求的最终结果，不只看窗口内已经完成者。超时和拒绝单独分布与计数。
 
-若排空截止时仍有未完成请求，标记 run_incomplete 并返回运行失败，不把它们从统计中删除。关闭阶段做后台 I/O 排空，不能遗留进程后立即开始下一组。
+排空期限内未完成派发、调用、日志或 I/O 排空的轮次标记 run_incomplete 并返回运行失败，即使清理后已收齐全部结果。Logger 等待已派发调用交回结果并写完队列，运行器随后执行最终 flush 和目标 I/O 排空。
 
 ## 5 输出目录和证据
 
@@ -98,6 +98,7 @@ run-<id>/
   counters.json
   queries.jsonl
   writes.jsonl
+  receipts.jsonl（混合轮次）
   samples.jsonl
   stdout.log
   stderr.log
@@ -200,7 +201,7 @@ operation 为 insert 或 upsert。payload 恰有 file、row、dimension、sha256
 | error，可能已生效 | null | may_have_applied，已知时保留>0 的尝试序号；整轮 requires_review=true |
 | rejected | null | none / null |
 
-writes.jsonl 按完成顺序流式输出，不保证序号排序。排空后必须包含所有已确认响应；未响应/不可确定写入不得凭猜测写成 ok。B 遇到 requires_review 必须先恢复核查再评价动态结果，不直接从成功记录构建“完整答案”。
+writes.jsonl 按 Logger 接收顺序流式输出。混合轮次的 receipts.jsonl 包含同一份成功行，每个 operation_id 和 sequence 各出现一次。已确认响应即使在排空截止之后返回，也保留实际 completed_ns 并写入两个文件。未响应和不可确定的写入按其实际状态披露。B 遇到 requires_review 必须先恢复核查再评价动态结果。
 
 ### 5 counters.json
 
@@ -209,7 +210,9 @@ writes.jsonl 按完成顺序流式输出，不保证序号排序。排空后必�
 | 字段 | 类型与含义 |
 | --- | --- |
 | schema_version / protocol_version / purpose / run_id | 同上 |
-| duration_ns / drain_ns | 配置窗口及窗口结束后的排空耗时 |
+| duration_ns / drain_ns | 配置窗口及窗口结束后的排空耗时，drain_ns 至多为配置的排空期限 |
+| cleanup_ns | 超出排空期限后到归档、flush 和目标 I/O 排空调用返回的时间，非零时 run_incomplete=true |
+| pending_at_cutoff | 按 query、insert、upsert 列出排空截止时尚无终态的数量，按最终归档记录的完成时间还原 |
 | run_incomplete / requires_review | 未完全排空或工件不完整 / 存在不可确定写入 |
 | measurement_start_sequence / measurement_end_sequence | 预热排空后的基线 / 测量排空后的发布序号；不能将预热成功写入算进本轮 |
 | by_type | 恰有 query、insert、upsert，各为 RequestCounts |
@@ -225,7 +228,7 @@ window_succeeded <= succeeded
 
 window_completed 统计窗口内终结的所有状态，window_succeeded 只统计窗口内成功响应。边界使用 scheduled<duration，completed<duration；completed==duration 归入排空阶段。
 
-完整轮次 pending=0，文件中各类型的行数及状态计数与 by_type 一致；不完整轮次仍报告 pending 和已写行数，绝不声称工件完整。协议校验器可检查这种不完整声明，但不能证明没有未落盘日志；工件写出失败仍退出 5。
+by_type 使用最终归档时的计数，pending 是最终缺少终态记录的请求数。每类 pending_at_cutoff 等于最终 pending 加上 completed_ns 晚于 duration_ns+drain_ns 的记录数。最终记录不得晚于 duration_ns+drain_ns+cleanup_ns。完整轮次两种 pending 均为 0。历史 EVAL-1.1 工件允许同时省略 cleanup_ns 和 pending_at_cutoff，此时终态必须在 drain_ns 所界定的时间内。工件写出失败仍退出 5。
 
 engine_counters 恰有 io_reads_submitted、io_read_bytes_completed、io_read_errors、prefetch_submitted、prefetch_consumed、wal_bytes_written、checkpoint_bytes_written、merge_bytes_written，均为十进制字符串。采用测量开始至排空完成的累计差值，测量外首次构建单独披露。Stats 的瞬时量如驻留字节和 backlog 不能作差当吞吐，记录在资源采样/环境工件中。
 
@@ -239,7 +242,7 @@ engine_counters 恰有 io_reads_submitted、io_read_bytes_completed、io_read_er
 
 2026 年 11 月 17 日冻结对齐：INDEX-B-1.2 的 logical_blocks_read/logical_bytes_read、prefetch_admitted/prefetched_keys_used 是单次 Expand 逻辑诊断，包含命中与共享读取的行为，不能当作上述 engine_counters 或用查询之和替代全局消费。预取首次被需求合入后即使随后读取失败也不撤销 consumed；同键被淘汰后再新建预取才开始下一驻留周期。生产端字段保持 EVAL-1.1 不变。
 
-查询 window_completed_qps 使用 by_type.query.window_succeeded / 窗口秒数；drained_qps 使用 succeeded / ((duration_ns+drain_ns)/10⁹)。写入分别对 insert/upsert 报同样口径。失败、拒绝单列，不混入成功吞吐。
+查询 window_completed_qps 使用 by_type.query.window_succeeded / 窗口秒数。drained_qps 使用最终 succeeded / ((duration_ns+drain_ns+cleanup_ns)/10⁹)。写入分别对 insert/upsert 报同样口径。失败和拒绝单列。
 
 完整且无不可确定写入时，成功写入序号集合必须恰覆盖 (measurement_start_sequence, measurement_end_sequence]，检查按序号排序后的集合，不能要求日志响应顺序递增。查询 S 必须在这两个序号之间。出现不可确定写入、并行外部写入或写入记录缺失时禁止给出动态正确性通过；本协议只允许基准进程控制全部写调用。
 

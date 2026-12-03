@@ -65,7 +65,8 @@ public:
         std::chrono::steady_clock::time_point deadline) = 0;
 };
 
-// Only the logger calls these methods. Views expire when the method returns.
+// Only the logger writes records. The caller flushes after the logger joins.
+// Views expire when the method returns.
 // Returning false means artifacts are incomplete; there is no fallback queue.
 class BenchmarkSink {
 public:
@@ -101,6 +102,9 @@ struct BenchmarkReport {
     std::uint64_t duration_ns = 0;
     std::uint64_t drain_ns = 0;
     std::uint64_t cleanup_ns = 0;
+    // Scheduled operations without an archived terminal record timestamped
+    // by the end of the drain, in query/insert/upsert order.
+    std::array<std::uint64_t, 3> pending_at_cutoff{};
     std::uint64_t warmup_elapsed_ns = 0;
     RequestCounts warmup_query;
     std::uint64_t query_log_bytes = 0;
@@ -128,9 +132,9 @@ struct BenchmarkReport {
 Result<BenchmarkResourcePlan> PlanStaticBenchmark(const BenchmarkOptions& options);
 
 // Static queries only. Warmup is drained before taking the initial Stats.
-// A timeout freezes publication, requests cooperative cancellation, and joins
-// all threads before returning. An uncooperative target needs an outer process
-// timeout; no thread may outlive its target or input buffers.
+// A timeout stops dispatch and requests cooperative cancellation. Already
+// dispatched calls can still publish their results before the logger flushes.
+// An uncooperative target needs an outer process timeout.
 Result<BenchmarkReport> RunStaticBenchmark(
     const BenchmarkOptions& options, BenchmarkTarget& target,
     BenchmarkSink& sink, std::shared_ptr<ResourceGovernor> governor);

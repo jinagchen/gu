@@ -424,6 +424,44 @@ class DynamicChecks(unittest.TestCase):
         self.counters()
         self.rejects("Missing terminal records")
 
+    def test_receipt_archived_after_drain_cutoff(self):
+        duration = 12_000_000
+        drain = 1_000_000
+        self.change("effective-config.json", lambda value: value.update(measurement={
+            "warmup_ms": "0", "duration_ms": "12", "drain_timeout_ms": "1",
+            "sample_interval_ms": "1", "result_queue_capacity": 4,
+            "result_queue_bytes": "262144", "max_record_bytes": 65536}))
+        self.change("writes.jsonl", lambda rows: rows[-1].update(
+            completed_ns=str(duration + drain + 2)))
+        self.change("counters.json", lambda value: value.update(duration_ns=str(duration)))
+        self.counters()
+        writes = check.load_rows(self.run / "writes.jsonl")
+        receipt_path = self.run / "receipts.jsonl"
+        trace.dump_rows(receipt_path, writes)
+        kind = writes[-1]["operation"]
+        pending = dict.fromkeys(("query", "insert", "upsert"), "0")
+        pending[kind] = "1"
+        self.change("counters.json", lambda value: value.update(
+            drain_ns=str(drain), cleanup_ns="5", pending_at_cutoff=pending, run_incomplete=True))
+        result = check.evaluate(self.run)
+        self.assertEqual(result["verdict"], "incomplete")
+        self.assertEqual(result["writes"]["acknowledged"], len(writes))
+        self.assertEqual(check.load(self.run / "counters.json")["by_type"][kind]["pending"], "0")
+
+        trace.dump_rows(receipt_path, writes[:-1])
+        self.rejects("Receipts do not match")
+        trace.dump_rows(receipt_path, writes)
+        self.change("counters.json", lambda value: value.update(cleanup_ns="1"))
+        self.rejects("Write completion beyond the drain and cleanup")
+        self.change("counters.json", lambda value: value.update(cleanup_ns="5", run_incomplete=False))
+        self.rejects("Cleanup overrun hidden")
+        self.change("counters.json", lambda value: value.update(
+            run_incomplete=True, drain_ns=str(drain - 1)))
+        self.rejects("Cleanup starts before the configured drain cutoff")
+        self.change("counters.json", lambda value: (
+            value.update(drain_ns=str(drain)), value["pending_at_cutoff"].update({kind: "0"})))
+        self.rejects("Cutoff pending mismatch")
+
     def test_nonzero_baseline_with_versions(self):
         path = self.run / "inputs/base.versions.u64"
         trace.write_u64(path, [0] * 22 + [7, 100])

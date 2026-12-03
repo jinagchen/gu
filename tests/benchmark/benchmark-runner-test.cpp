@@ -1,5 +1,6 @@
 #include "agent_io/benchmark_runner.hpp"
 #include "agent_io/synchronous_storage.hpp"
+#include "../../src/benchmark/runner_test_hook.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -8,6 +9,7 @@
 #include <future>
 #include <mutex>
 #include <stdexcept>
+#include <string>
 #include <thread>
 
 namespace {
@@ -90,8 +92,9 @@ public:
 
 class Sink final : public BenchmarkSink {
 public:
-    std::vector<std::string> rows, samples;
-    bool fail_queries = false, fail_samples = false, fail_flush = false;
+    std::vector<std::string> rows, samples, writes, receipts;
+    std::size_t flushes = 0, writes_at_flush = 0, receipts_at_flush = 0;
+    bool fail_queries = false, fail_samples = false, fail_flush = false, fail_writes = false;
     bool WriteQuery(std::string_view record) noexcept override {
         if (fail_queries) return false;
         try { rows.emplace_back(record); return true; } catch (...) { return false; }
@@ -100,7 +103,20 @@ public:
         if (fail_samples) return false;
         try { samples.emplace_back(record); return true; } catch (...) { return false; }
     }
-    bool Flush() noexcept override { return !fail_flush; }
+    bool WriteUpdate(std::string_view record, const WriteReceipt* receipt) noexcept override {
+        if (fail_writes) return false;
+        try {
+            writes.emplace_back(record);
+            if (receipt) receipts.emplace_back(record);
+            return true;
+        } catch (...) { return false; }
+    }
+    bool Flush() noexcept override {
+        ++flushes;
+        writes_at_flush = writes.size();
+        receipts_at_flush = receipts.size();
+        return !fail_flush;
+    }
 };
 
 void Conservation(const BenchmarkReport& report, const Sink& sink) {
@@ -216,6 +232,116 @@ void DeadlineAndOutputFailures() {
     }
 }
 
+class WritingTarget final : public BenchmarkTarget {
+    std::atomic<Sequence> published_{0};
+public:
+    bool late = false, uncertain = false, acknowledged = false;
+    VectorId QueryId(std::uint64_t row) const noexcept override { return row; }
+    Result<BenchmarkSearchResult> Search(
+        std::uint64_t, const SearchOptions&, std::span<Neighbor>, std::stop_token) override {
+        return Error{ErrorCode::unsupported, "Write-only fixture"};
+    }
+    Result<WriteReceipt> Write(const BenchmarkEvent& event, const WriteOptions& options) override {
+        if (late) std::this_thread::sleep_for(options.admission_timeout + 75ms);
+        published_ = 1;
+        if (uncertain)
+            return Error{ErrorCode::io_error, "Write outcome unknown", 0,
+                         WriteEffect::may_have_applied, Sequence{1}};
+        acknowledged = true;
+        return WriteReceipt{event.id, 1};
+    }
+    Result<EngineStats> Stats() const override {
+        EngineStats stats;
+        stats.published_sequence = published_.load();
+        return stats;
+    }
+    Result<Success> Drain(Clock::time_point) override { return Success{}; }
+};
+
+std::uint64_t DecimalField(const std::string& row, std::string_view prefix) {
+    const auto position = row.find(prefix);
+    Require(position != std::string::npos, "Missing decimal field");
+    return std::stoull(row.substr(position + prefix.size()));
+}
+
+void MixedWriteDrain() {
+    enum class Scenario { on_time, late, delayed_publication, uncertain, sink_failure };
+    auto options = Options();
+    options.duration = 400ms;
+    options.drain_timeout = 100ms;
+    options.limits.workers = 1;
+    const BenchmarkEvent events[] = {{BenchmarkOperation::insert, "write-1", 0, 42}};
+    const BenchmarkTrace trace{events, "inputs/updates.f32", std::string_view{}, 1};
+    const auto hold_until_stop = +[](std::stop_token stop) noexcept {
+        while (!stop.stop_requested()) std::this_thread::sleep_for(1ms);
+    };
+    for (const auto scenario : {Scenario::on_time, Scenario::late, Scenario::delayed_publication,
+                                Scenario::uncertain, Scenario::sink_failure}) {
+        WritingTarget target;
+        target.late = scenario == Scenario::late;
+        target.uncertain = scenario == Scenario::uncertain;
+        Sink sink;
+        sink.fail_writes = scenario == Scenario::sink_failure;
+        auto governor = Take(CreateResourceGovernor(Budget()));
+        const bool delayed = scenario == Scenario::delayed_publication;
+        const auto report = Take(delayed ? benchmark_detail::RunMixedWithPublicationHook(
+            options, trace, target, sink, governor, hold_until_stop) :
+            RunMixedBenchmark(options, trace, target, sink, governor));
+
+        const auto& counts = report.insert;
+        Require(counts.scheduled == 1 &&
+                    counts.scheduled == counts.succeeded + counts.failed + counts.rejected +
+                                            counts.pending,
+                "Mixed write count is not conserved");
+        Require(target.acknowledged == !target.uncertain && report.end_stats.published_sequence == 1,
+                "Fixture did not produce the intended target outcome");
+        Require(sink.flushes == 1 && sink.writes_at_flush == sink.writes.size() &&
+                    sink.receipts_at_flush == sink.receipts.size(),
+                "Final flush ran before logging finished");
+        if (sink.fail_writes) {
+            Require(report.exit_code == 5 && report.run_incomplete && counts.pending == 1 &&
+                        report.pending_at_cutoff[1] == 1 && sink.writes.empty() && sink.receipts.empty(),
+                    "Failed output reported a complete artifact");
+            continue;
+        }
+        Require(counts.pending == 0 && counts.rejected == 0 && sink.writes.size() == 1,
+                "A returned write result was lost");
+        const auto& row = sink.writes.front();
+        const auto completed = DecimalField(row, "\"completed_ns\":\"");
+        const auto started = DecimalField(row, "\"api_start_ns\":\"");
+        const auto cutoff = report.duration_ns + report.drain_ns;
+        Require(started <= completed && completed <= cutoff + report.cleanup_ns &&
+                    row.find("\"operation_id\":\"write-1\"") != std::string::npos,
+                "Write timing or operation ID is invalid");
+        if (target.uncertain) {
+            Require(report.exit_code == 4 && report.requires_review && !report.run_incomplete &&
+                        counts.failed == 1 && counts.window_completed == 1 &&
+                        counts.window_succeeded == 0 && sink.receipts.empty() &&
+                        row.find("\"sequence\":null") != std::string::npos &&
+                        row.find("\"write_effect\":\"may_have_applied\"") != std::string::npos &&
+                        row.find("\"attempted_sequence\":\"1\"") != std::string::npos,
+                    "Uncertain write was not disclosed");
+            continue;
+        }
+        Require(counts.succeeded == 1 && sink.receipts == sink.writes &&
+                    row.find("\"sequence\":\"1\"") != std::string::npos,
+                "Successful write and receipt disagree");
+        Require(report.run_incomplete == (target.late || delayed) &&
+                    report.exit_code == ((target.late || delayed) ? 4 : 0) &&
+                    report.pending_at_cutoff[1] == (target.late ? 1 : 0),
+                "Cutoff and final write counts disagree");
+        if (target.late) {
+            Require(started < cutoff && completed > cutoff && report.cleanup_ns > 0 &&
+                        counts.window_completed == 0 && counts.window_succeeded == 0,
+                    "Late write was credited to the measurement window");
+        } else {
+            Require(completed < report.duration_ns &&
+                        counts.window_completed == 1 && counts.window_succeeded == 1,
+                    "Timely write was timed from publication instead of API return");
+        }
+    }
+}
+
 class BlockingSink final : public BenchmarkSink {
     std::mutex mutex_;
     std::condition_variable condition_;
@@ -318,12 +444,18 @@ void ValidationAndBudgets() {
 }
 }  // namespace
 
-int main() {
+int main(int argc, char** argv) {
     try {
+        if (argc == 2 && std::string_view(argv[1]) == "--mixed-write-drain") {
+            MixedWriteDrain();
+            std::puts("PASS: mixed write drain and receipts");
+            return 0;
+        }
         NormalAndWarmup();
         ErrorsAndInvalidResults();
         ClientRejections();
         DeadlineAndOutputFailures();
+        MixedWriteDrain();
         LoggerBackpressure();
         ValidationAndBudgets();
         std::puts("PASS: phases, concurrency, admission, logging, deadlines, budgets and Stats");

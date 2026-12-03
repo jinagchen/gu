@@ -169,9 +169,11 @@ public:
         return static_cast<bool>(samples_);
     }
     bool WriteUpdate(std::string_view record, const WriteReceipt* receipt) noexcept override {
+        if (!mixed_) return false;
+        // Use the same serialized operation and sequence for both streams.
         writes_.write(record.data(), static_cast<std::streamsize>(record.size()));
         if (receipt) receipts_.write(record.data(), static_cast<std::streamsize>(record.size()));
-        return Good();
+        return writes_ && receipts_;
     }
     bool Flush() noexcept override {
         queries_.flush();
@@ -257,7 +259,7 @@ json::object Environment(const Arguments& arguments, const Config& config,
         {"index_load_ns", std::to_string(load_ns)},
         {"index_load_kind", "contract-test target construction; no index loaded"},
         {"test_delay_ms", arguments.delay_ms}, {"test_error_every", arguments.error_every},
-        {"cleanup_policy", "freeze publication at deadline; stop, join and quiesce target"},
+        {"cleanup_policy", "stop dispatch at deadline; archive returned results before final flush"},
         {"limitations", json::array{
             "Contract-test neighbors are synthetic; no retrieval or recall claim.",
             "Measurement purpose requires the B-side Engine target, which is not linked.",
@@ -335,7 +337,7 @@ json::object EngineEnvironment(const Arguments& arguments, const Config& config,
         {"query_selection", "(seed % query_count + ordinal % query_count) % query_count"},
         {"index_load_ns", std::to_string(load_ns)},
         {"index_load_kind", "Engine::Open including CURRENT, manifest and file hash checks"},
-        {"cleanup_policy", "freeze publication at deadline; stop, join and quiesce target"},
+        {"cleanup_policy", "stop dispatch at deadline; archive returned results before final flush"},
         {"limitations", json::array{
             "Metadata reads at open are disclosed as unbudgeted, not counted as query I/O.",
             "Graph edges use raw vectors; PQ codes are not implemented in this baseline.",

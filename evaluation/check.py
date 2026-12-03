@@ -817,15 +817,18 @@ def validate_publication_history(query_rows, write_rows):
         heapq.heappush(pending, (completed, kind, sequence))
 
 
-def validate_counts(counters, query_rows, write_rows, missing, start, end, duration):
+def validate_counts(counters, query_rows, write_rows, missing, start, end, duration, cutoff_ns):
     observed = {kind: dict.fromkeys(COUNT_FIELDS, 0) for kind in counters["by_type"]}
     sequences = []
+    late = dict.fromkeys(observed, 0)
     for row, kind in [(row, "query") for row in query_rows] + [
             (row, row["operation"]) for row in write_rows]:
         counts = observed[kind]
         counts["scheduled"] += 1
         counts[{"ok": "succeeded", "error": "failed", "rejected": "rejected"}[row["status"]]] += 1
-        if u64(row["completed_ns"]) < duration:
+        completed = u64(row["completed_ns"])
+        late[kind] += completed > cutoff_ns
+        if completed < duration:
             counts["window_completed"] += 1
             counts["window_succeeded"] += row["status"] == "ok"
         if row["status"] == "ok":
@@ -851,6 +854,9 @@ def validate_counts(counters, query_rows, write_rows, missing, start, end, durat
         require(numbers["scheduled"] == observed[kind]["scheduled"] + numbers["pending"] and
                 numbers["pending"] == missing[kind], f"Missing terminal records for {kind}")
         require(not numbers["pending"] or counters["run_incomplete"], "Pending requests hidden")
+        if "pending_at_cutoff" in counters:
+            require(u64(counters["pending_at_cutoff"][kind]) == numbers["pending"] + late[kind],
+                    f"Cutoff pending mismatch: {kind}")
     uncertain = any(row["status"] != "ok" and row["error"]["write_effect"] == "may_have_applied"
                     for row in write_rows)
     require(not uncertain or counters["requires_review"], "Uncertain write hidden")
@@ -874,25 +880,38 @@ def _evaluate(run_dir, *, packed=False, generate_answers=False):
     shape(counters, ("schema_version", "protocol_version", "purpose", "run_id", "duration_ns",
                      "drain_ns", "run_incomplete", "requires_review",
                      "measurement_start_sequence", "measurement_end_sequence",
-                     "by_type", "engine_counters"), " (counters)")
+                     "by_type", "engine_counters"), " (counters)",
+          optional=("cleanup_ns", "pending_at_cutoff"))
     header(counters)
     boolean(counters["run_incomplete"])
     boolean(counters["requires_review"])
     require(counters["run_id"] == config["run_id"], "Counters belong to another run")
     require(counters["purpose"] == config["purpose"], "Mixed purposes in the run")
     duration = u64(counters["duration_ns"], positive=True)
-    end_ns = duration + u64(counters["drain_ns"])
+    cutoff_ns = duration + u64(counters["drain_ns"])
+    cleanup_ns = u64(counters.get("cleanup_ns", "0"))
+    end_ns = cutoff_ns + cleanup_ns
     require(end_ns <= UINT64_MAX, "End time overflow")
+    require(("cleanup_ns" in counters) == ("pending_at_cutoff" in counters),
+            "Incomplete drain timing fields")
+    require(not cleanup_ns or counters["run_incomplete"], "Cleanup overrun hidden")
     start = u64(counters["measurement_start_sequence"])
     end = u64(counters["measurement_end_sequence"])
     require(start <= end, "Sequence regression")
     shape(counters["by_type"], ("query", "insert", "upsert"), " (by_type)")
+    if "pending_at_cutoff" in counters:
+        shape(counters["pending_at_cutoff"], ("query", "insert", "upsert"), " (pending_at_cutoff)")
     shape(counters["engine_counters"], ENGINE_COUNTERS, " (engine_counters)")
     for value in counters["engine_counters"].values():
         u64(value)
 
     query_rows = load_rows(artifact_path(run_dir, "queries.jsonl"))
     write_rows = load_rows(artifact_path(run_dir, "writes.jsonl"))
+    receipts_path = artifact_path(run_dir, "receipts.jsonl")
+    if receipts_path.exists() or "cleanup_ns" in counters:
+        require(receipts_path.is_file(), "Missing receipts.jsonl")
+        require(load_rows(receipts_path) == [row for row in write_rows if row["status"] == "ok"],
+                "Receipts do not match successful write records")
     seen_operations = set()
     for row in query_rows + write_rows:
         same_run(row, config)
@@ -901,15 +920,17 @@ def _evaluate(run_dir, *, packed=False, generate_answers=False):
         seen_operations.add(identifier)
 
     resource_evidence = validate_environment(
-        run_dir, config, end_ns,
+        run_dir, config, cutoff_ns,
         not counters["run_incomplete"] and not counters["requires_review"])
     resource_review = resource_evidence is not None and resource_evidence["kernel_peak_exceeds_limit"]
     if "measurement" in config:
         require(duration == u64(config["measurement"]["duration_ms"]) * 1_000_000,
                 "Measurement duration differs from counters")
-        require(u64(counters["drain_ns"]) <=
-                u64(config["measurement"]["drain_timeout_ms"]) * 1_000_000,
+        drain_limit = u64(config["measurement"]["drain_timeout_ms"]) * 1_000_000
+        require(u64(counters["drain_ns"]) <= drain_limit,
                 "Drain exceeds configured timeout")
+        require(not cleanup_ns or u64(counters["drain_ns"]) == drain_limit,
+                "Cleanup starts before the configured drain cutoff")
     base, query_vectors = load_dataset(run_dir, config, start, packed=packed)
     payload_files = load_payload_files(run_dir, write_rows, dimension, config)
     for row in write_rows:
@@ -917,19 +938,19 @@ def _evaluate(run_dir, *, packed=False, generate_answers=False):
         payload = row["payload"]
         row["_vector"] = payload_files[artifact_path(run_dir, payload["file"])][u64(payload["row"])]
         require(u64(row["scheduled_ns"]) < duration, "Write arrival outside the window")
-        require(u64(row["completed_ns"]) <= end_ns, "Write completion beyond the drain")
+        require(u64(row["completed_ns"]) <= end_ns, "Write completion beyond the drain and cleanup")
 
     snapshots = {}
     for row in query_rows:
         snapshot = validate_query(row, k)
         require(u64(row["scheduled_ns"]) < duration, "Query arrival outside the window")
-        require(u64(row["completed_ns"]) <= end_ns, "Query completion beyond the drain")
+        require(u64(row["completed_ns"]) <= end_ns, "Query completion beyond the drain and cleanup")
         if snapshot is not None:
             snapshots[snapshot] = snapshots.get(snapshot, 0) + 1
 
     missing, trace_queries = validate_trace(run_dir, config, query_rows, write_rows, query_vectors)
     sequences, uncertain = validate_counts(counters, query_rows, write_rows,
-                                           missing, start, end, duration)
+                                           missing, start, end, duration, cutoff_ns)
     validate_publication_history(query_rows, write_rows)
 
     answer_rows = {}

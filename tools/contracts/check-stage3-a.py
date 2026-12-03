@@ -305,24 +305,32 @@ def sample(row):
 
 
 def run_artifacts(queries, writes, counters):
+    timing_fields = ("cleanup_ns", "pending_at_cutoff")
+    extended = any(key in counters for key in timing_fields)
     shape(counters, ("schema_version", "protocol_version", "purpose", "run_id", "duration_ns",
                      "drain_ns", "run_incomplete", "requires_review",
                      "measurement_start_sequence", "measurement_end_sequence",
-                     "by_type", "engine_counters"))
+                     "by_type", "engine_counters") + (timing_fields if extended else ()))
     header(counters)
     duration = u64(counters["duration_ns"], positive=True)
-    end_ns = duration + u64(counters["drain_ns"])
+    cutoff_ns = duration + u64(counters["drain_ns"])
+    cleanup_ns = u64(counters.get("cleanup_ns", "0"))
+    end_ns = cutoff_ns + cleanup_ns
     require(end_ns <= UINT64_MAX, "End time overflow")
     boolean(counters["run_incomplete"])
     boolean(counters["requires_review"])
+    require(not cleanup_ns or counters["run_incomplete"], "Cleanup overrun hidden")
     start = u64(counters["measurement_start_sequence"])
     end = u64(counters["measurement_end_sequence"])
     require(start <= end, "Sequence regression")
     shape(counters["by_type"], ("query", "insert", "upsert"))
+    if extended:
+        shape(counters["pending_at_cutoff"], ("query", "insert", "upsert"))
     shape(counters["engine_counters"], ENGINE_COUNTERS)
     for value in counters["engine_counters"].values():
         u64(value)
     observed = {kind: dict.fromkeys(COUNT_FIELDS, 0) for kind in counters["by_type"]}
+    late = dict.fromkeys(observed, 0)
     operation_ids, sequences, query_rows = set(), [], []
     uncertain = False
     for row, kind in [(row, "query") for row in queries] + [
@@ -333,11 +341,13 @@ def run_artifacts(queries, writes, counters):
         require(row["operation_id"] not in operation_ids, "Duplicate operation ID")
         operation_ids.add(row["operation_id"])
         require(u64(row["scheduled_ns"]) < duration, "Arrival outside measurement window")
-        require(u64(row["completed_ns"]) <= end_ns, "Completion beyond drain interval")
+        completed = u64(row["completed_ns"])
+        require(completed <= end_ns, "Completion beyond drain and cleanup")
+        late[kind] += completed > cutoff_ns
         counts = observed[kind]
         counts["scheduled"] += 1
         counts[{"ok": "succeeded", "error": "failed", "rejected": "rejected"}[row["status"]]] += 1
-        if u64(row["completed_ns"]) < duration:
+        if completed < duration:
             counts["window_completed"] += 1
             counts["window_succeeded"] += row["status"] == "ok"
         if kind != "query":
@@ -363,6 +373,9 @@ def run_artifacts(queries, writes, counters):
         require(numbers["scheduled"] == observed[kind]["scheduled"] + numbers["pending"],
                 "Missing terminal records")
         require(not numbers["pending"] or counters["run_incomplete"], "Pending requests hidden")
+        if extended:
+            require(u64(counters["pending_at_cutoff"][kind]) == numbers["pending"] + late[kind],
+                    f"Cutoff pending mismatch: {kind}")
     if not counters["run_incomplete"] and not counters["requires_review"]:
         ordered = sorted(sequences)
         require(len(ordered) == end - start and
