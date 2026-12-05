@@ -124,6 +124,12 @@ public:
         const auto& used = state_->used;
         return used[0] + used[1] + used[2] + used[3];
     }
+    bool MatchesQueryBudget(const MemoryBudget& query,
+                            const std::optional<MemoryBudget>& rebuild) const {
+        std::lock_guard lock(state_->mutex);
+        return state_->mode == BudgetMode::query && state_->query == query &&
+               state_->rebuild == rebuild;
+    }
 };
 
 class Handle {
@@ -596,6 +602,12 @@ Result<std::shared_ptr<ResourceGovernor>> CreateResourceGovernor(
 std::uint64_t MemoryAccountedBytes(const ResourceGovernor& governor) {
     const auto* native = dynamic_cast<const Governor*>(&governor);
     return native ? native->AccountedBytes() : 0;
+}
+
+bool MatchesQueryBudget(const ResourceGovernor& governor, const MemoryBudget& query,
+                        const std::optional<MemoryBudget>& rebuild) {
+    const auto* native = dynamic_cast<const Governor*>(&governor);
+    return native && native->MatchesQueryBudget(query, rebuild);
 }
 
 Result<std::unique_ptr<FileRegistry>> CreateSynchronousFileRegistry(

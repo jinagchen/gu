@@ -9,6 +9,8 @@ Result<std::shared_ptr<ResourceGovernor>> CreateResourceGovernor(
     const MemoryBudget& query,
     const std::optional<MemoryBudget>& rebuild = std::nullopt);
 std::uint64_t MemoryAccountedBytes(const ResourceGovernor& governor);
+bool MatchesQueryBudget(const ResourceGovernor& governor, const MemoryBudget& query,
+                        const std::optional<MemoryBudget>& rebuild);
 
 struct SynchronousStorageOptions {
     bool direct_reads = true;

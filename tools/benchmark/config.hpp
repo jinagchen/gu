@@ -19,6 +19,7 @@ struct Config {
     MemoryBudget memory;
     std::uint64_t vector_count = 0;
     std::uint32_t dimension = 0;
+    std::uint64_t config_file_bytes = 0;
     boost::json::object effective;
     // Engine target inputs. Present for every configuration; only used when the
     // real target runs.

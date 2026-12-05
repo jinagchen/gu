@@ -1302,6 +1302,12 @@ void Engine::Impl::MaintenanceLoop() {
 
 Result<std::unique_ptr<Engine>> Engine::Open(const std::filesystem::path& directory,
                                              const EngineOptions& options) {
+    return Open(directory, options, {});
+}
+
+Result<std::unique_ptr<Engine>> Engine::Open(const std::filesystem::path& directory,
+                                            const EngineOptions& options,
+                                            std::shared_ptr<ResourceGovernor> governor) {
     if (!ValidWalSizeLimits(options.wal))
         return Failure(ErrorCode::invalid_argument, "Invalid WAL frame or rotation bound");
     if (options.memory.total_bytes == 0)
@@ -1347,9 +1353,15 @@ Result<std::unique_ptr<Engine>> Engine::Open(const std::filesystem::path& direct
         return error;
     }
 
-    auto governor = CreateResourceGovernor(options.memory, options.rebuild_memory);
-    if (const auto* error = std::get_if<Error>(&governor)) return *error;
-    impl->governor = std::get<std::shared_ptr<ResourceGovernor>>(governor);
+    if (governor) {
+        if (!MatchesQueryBudget(*governor, options.memory, options.rebuild_memory))
+            return Failure(ErrorCode::invalid_argument, "Shared governor does not match engine budgets");
+    } else {
+        auto created = CreateResourceGovernor(options.memory, options.rebuild_memory);
+        if (const auto* error = std::get_if<Error>(&created)) return *error;
+        governor = std::get<std::shared_ptr<ResourceGovernor>>(std::move(created));
+    }
+    impl->governor = std::move(governor);
 
     SynchronousStorageOptions storage;
     storage.direct_reads = options.direct_reads;

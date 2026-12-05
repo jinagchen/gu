@@ -118,7 +118,7 @@ Result<std::unique_ptr<EngineBenchmarkTarget>> EngineBenchmarkTarget::Open(
     target->query_reservation_ =
         std::get<std::shared_ptr<const BudgetReservation>>(reservation);
 
-    auto engine = Engine::Open(config.index_directory, config.engine);
+    auto engine = Engine::Open(config.index_directory, config.engine, std::move(governor));
     if (const auto* error = std::get_if<Error>(&engine)) return *error;
     target->engine_ = std::get<std::unique_ptr<Engine>>(std::move(engine));
     const auto stats = target->engine_->Stats();

@@ -204,6 +204,7 @@ Config ReadConfig(const std::filesystem::path& path) {
     Require(U32(root.at("schema_version")) == 1 &&
             Text(root.at("protocol_version")) == "EVAL-1.1", "Unsupported protocol");
     Config config;
+    config.config_file_bytes = static_cast<std::uint64_t>(size);
     auto& options = config.benchmark;
     options.run_id = Text(root.at("run_id"), 128);
     options.purpose = Text(root.at("purpose"));

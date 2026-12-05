@@ -56,6 +56,7 @@ struct MemoryBudget {
     std::uint64_t metadata_bytes = 0;
     std::uint64_t workspace_bytes = 0;
     std::uint64_t reserve_bytes = 0;
+    bool operator==(const MemoryBudget&) const = default;
 };
 
 struct ResourceLimits {
@@ -201,11 +202,17 @@ struct EngineStats {
     bool rebuild_budget_active = false;
 };
 
-// Declaration-only contract. No engine implementation is supplied here.
+class ResourceGovernor;
+
 class Engine {
 public:
     static Result<std::unique_ptr<Engine>> Open(
         const std::filesystem::path& directory, const EngineOptions& options);
+    // Share the engine budget with the caller's in-process workload. The
+    // governor must be in query mode and match both budgets in options.
+    static Result<std::unique_ptr<Engine>> Open(
+        const std::filesystem::path& directory, const EngineOptions& options,
+        std::shared_ptr<ResourceGovernor> governor);
 
     ~Engine();
     Engine(const Engine&) = delete;

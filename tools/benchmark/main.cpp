@@ -352,9 +352,15 @@ json::object EngineEnvironment(const Arguments& arguments, const Config& config,
     return output;
 }
 
+std::uint64_t CliWorkspaceBytes(const Config& config) {
+    // Allow for stream buffers and the retained, copied and serialized config.
+    return 64 * 1024 + 8 * config.config_file_bytes;
+}
+
 int RunEngine(const Arguments& arguments, const Config& config, bool& output_created) {
     auto governor = Take(CreateResourceGovernor(config.memory, config.engine.rebuild_memory));
-    const auto cli_memory = Take(governor->TryReserve({MemoryRegion::workspace, 4194304}));
+    const auto cli_memory = Take(governor->TryReserve(
+        {MemoryRegion::workspace, CliWorkspaceBytes(config)}));
     std::shared_ptr<const BudgetReservation> trace_memory;
     std::vector<BenchmarkEvent> events;
     if (config.mixed) {
@@ -505,7 +511,8 @@ int wmain(int argc, wchar_t** argv) {
         auto governor = Take(CreateResourceGovernor(config.memory));
         // Retained config, stream buffers and post-run JSON summaries. OS stacks
         // and the CRT remain visible to the external Job, not hidden as heaps.
-        auto cli_memory = Take(governor->TryReserve({MemoryRegion::workspace, 4194304}));
+        auto cli_memory = Take(governor->TryReserve(
+            {MemoryRegion::workspace, CliWorkspaceBytes(config)}));
         Files files(output);
         std::ofstream standard_log(output / "stdout.log", std::ios::binary);
         std::ofstream error_log(output / "stderr.log", std::ios::binary);
