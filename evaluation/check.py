@@ -868,9 +868,16 @@ def validate_counts(counters, query_rows, write_rows, missing, start, end, durat
     return sorted(sequences), uncertain
 
 
+class AnswersAlreadyExist(FileExistsError):
+    """An existing answer file prevents generation without invalidating the run."""
+
+
 def _evaluate(run_dir, *, packed=False, generate_answers=False):
     require(run_dir.is_dir(), f"Run directory not found: {run_dir}")
     config = load_config(run_dir)
+    answer_path = artifact_path(run_dir, config["answers"]["file"])
+    if generate_answers and answer_path.exists():
+        raise AnswersAlreadyExist(f"Answer file already exists: {answer_path}")
     k = config["search"]["k"]
     dimension = config["dataset"]["dimension"]
 
@@ -954,7 +961,6 @@ def _evaluate(run_dir, *, packed=False, generate_answers=False):
     validate_publication_history(query_rows, write_rows)
 
     answer_rows = {}
-    answer_path = artifact_path(run_dir, config["answers"]["file"])
     if not generate_answers:
         require(answer_path.is_file(), "Missing independent answers")
     for row in ([] if generate_answers else load_rows(answer_path)):
@@ -1081,7 +1087,11 @@ def _evaluate(run_dir, *, packed=False, generate_answers=False):
                 require(identifier not in state, f"Insert of existing ID {identifier} succeeded")
             state.apply(identifier, u64(write["sequence"]), write["_vector"])
     if generate_answers:
-        with answer_path.open("x", encoding="utf-8", newline="\n") as stream:
+        try:
+            stream = answer_path.open("x", encoding="utf-8", newline="\n")
+        except FileExistsError as error:
+            raise AnswersAlreadyExist(f"Answer file already exists: {answer_path}") from error
+        with stream:
             for row in generated:
                 stream.write(json.dumps(row, separators=(",", ":")) + "\n")
     scored.sort(key=lambda row: row_order[row["operation_id"]])
@@ -1155,6 +1165,8 @@ def evaluate(run_dir, *, write_report=True, packed=False, generate_answers=False
             report.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n",
                               encoding="utf-8", newline="\n")
         return result
+    except AnswersAlreadyExist:
+        raise
     except (ContractError, OSError, ValueError, KeyError, TypeError) as error:
         if report is not None and run_dir.is_dir():
             report.write_text(json.dumps({"verdict": "invalid", "diagnostic": str(error)}) + "\n",
