@@ -36,6 +36,8 @@ int wmain(int argc, wchar_t** argv) {
         response = Run(argv[1]);
     } catch (const std::invalid_argument& error) {
         response = ErrorReply({ErrorCode::invalid_argument, error.what()});
+    } catch (const std::out_of_range& error) {
+        response = ErrorReply({ErrorCode::invalid_argument, error.what()});
     } catch (const boost::system::system_error& error) {
         response = ErrorReply({ErrorCode::invalid_argument, error.what()});
     }
