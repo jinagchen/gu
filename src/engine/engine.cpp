@@ -1551,7 +1551,7 @@ Result<std::unique_ptr<Engine>> Engine::Open(const std::filesystem::path& direct
 
 Result<WriteReceipt> Engine::Impl::ApplyWrite(WalOperation operation, VectorId id,
                                               std::span<const float> values,
-                                              const WriteOptions& write_options) {
+                                              const WriteOptions& write_options) try {
     const auto started = std::chrono::steady_clock::now();
     const auto admitted = AdmitOperation();
     if (!admitted) return Failure(ErrorCode::closed, "Engine is closed");
@@ -1612,17 +1612,26 @@ Result<WriteReceipt> Engine::Impl::ApplyWrite(WalOperation operation, VectorId i
     if (published_sequence == (std::numeric_limits<Sequence>::max)())
         return Failure(ErrorCode::resource_exhausted, "WAL sequence space is exhausted");
     const Sequence sequence = published_sequence + 1;
+    std::vector<std::byte> frame(static_cast<std::size_t>(frame_bytes));
+    const WalRecord record{operation, sequence, id, values};
+    auto encoded = EncodeWalFrame(record, frame);
+    if (const auto* error = std::get_if<Error>(&encoded)) return *error;
+
     const auto pin = delta->CapturePin();
     auto reserved = delta->ReserveSlot();
     if (const auto* error = std::get_if<Error>(&reserved)) return *error;
     const SlotId slot = std::get<SlotId>(reserved);
-    auto release_slot = [this, slot]() { static_cast<void>(delta->CancelLastSlot(slot)); };
+    struct SlotGuard {
+        DeltaLayer& layer;
+        SlotId slot;
+        bool rollback = true;
+        ~SlotGuard() {
+            if (rollback) static_cast<void>(layer.CancelLastSlot(slot));
+        }
+    } slot_guard{*delta, slot};
 
     const auto stored = delta->WriteSlot(slot, id, sequence, values);
-    if (const auto* error = std::get_if<Error>(&stored)) {
-        release_slot();
-        return *error;
-    }
+    if (const auto* error = std::get_if<Error>(&stored)) return *error;
 
     // Capacity is settled before the first byte: a group is never split because
     // it turned out not to fit.
@@ -1633,63 +1642,65 @@ Result<WriteReceipt> Engine::Impl::ApplyWrite(WalOperation operation, VectorId i
             recovery_message = error.message;
         }
     };
-    if (!wal) {
-        WalFileHeader header{};
-        header.instance_id = manifest.instance_id;
-        header.start_sequence = sequence;
-        auto created = CreateWalWriter(wal_directory, header, manifest.dimension, options.wal);
-        if (const auto* error = std::get_if<Error>(&created)) {
-            stop_after_wal_io(*error);
-            release_slot();
+    bool append_started = false;
+    try {
+        if (!wal) {
+            WalFileHeader header{};
+            header.instance_id = manifest.instance_id;
+            header.start_sequence = sequence;
+            auto created = CreateWalWriter(wal_directory, header, manifest.dimension, options.wal);
+            if (const auto* error = std::get_if<Error>(&created)) {
+                stop_after_wal_io(*error);
+                return *error;
+            }
+            wal = std::get<std::unique_ptr<WalWriter>>(std::move(created));
+            wal_file_bytes = wal_detail::kWalHeaderBytes;
+        } else if (!WalFileHasRoom(wal_file_bytes, frame_bytes, options.wal.rotation_bytes)) {
+            WalFileHeader next{};
+            next.instance_id = manifest.instance_id;
+            next.start_sequence = sequence;
+            auto rotated = wal->Rotate(next);
+            if (const auto* error = std::get_if<Error>(&rotated)) {
+                stop_after_wal_io(*error);
+                return *error;
+            }
+            wal_file_bytes = wal_detail::kWalHeaderBytes;
+        }
+
+        append_started = true;
+        auto appended = wal->Append(frame);
+        if (auto* error = std::get_if<Error>(&appended)) {
+            // The writer promised not to write again after a failed append. The slot
+            // is unpublished, so taking it back keeps this process consistent with
+            // the torn tail a restart would discard.
+            error->attempted_sequence = sequence;
+            recovery_required = true;
+            recovery_message = error->message;
             return *error;
         }
-        wal = std::get<std::unique_ptr<WalWriter>>(std::move(created));
-        wal_file_bytes = wal_detail::kWalHeaderBytes;
-    } else if (!WalFileHasRoom(wal_file_bytes, frame_bytes, options.wal.rotation_bytes)) {
-        WalFileHeader next{};
-        next.instance_id = manifest.instance_id;
-        next.start_sequence = sequence;
-        auto rotated = wal->Rotate(next);
-        if (const auto* error = std::get_if<Error>(&rotated)) {
-            stop_after_wal_io(*error);
-            release_slot();
+
+        auto synced = wal->Sync();
+        if (auto* error = std::get_if<Error>(&synced)) {
+            // Sync failed: the record may already be on disk. The slot stays
+            // reserved but unpublished: invisible here, possibly visible after a
+            // restart. That is exactly may_have_applied.
+            slot_guard.rollback = false;
+            recovery_required = true;
+            recovery_message = error->message;
+            error->write_effect = WriteEffect::may_have_applied;
+            error->attempted_sequence = sequence;
             return *error;
         }
-        wal_file_bytes = wal_detail::kWalHeaderBytes;
-    }
-
-    std::vector<std::byte> frame(static_cast<std::size_t>(frame_bytes));
-    const WalRecord record{operation, sequence, id, values};
-    auto encoded = EncodeWalFrame(record, frame);
-    if (const auto* error = std::get_if<Error>(&encoded)) {
-        release_slot();
-        return *error;
-    }
-
-    auto appended = wal->Append(frame);
-    if (auto* error = std::get_if<Error>(&appended)) {
-        // The writer promised not to write again after a failed append. The slot
-        // is unpublished, so taking it back keeps this process consistent with
-        // the torn tail a restart would discard.
-        error->attempted_sequence = sequence;
+    } catch (const std::bad_alloc&) {
+        // A WAL operation may already have changed the file. Require a reopen
+        // before accepting another write and let recovery determine its effect.
         recovery_required = true;
-        recovery_message = error->message;
-        release_slot();
-        return *error;
+        return Error{ErrorCode::recovery_required, {}, 0,
+                     append_started ? WriteEffect::may_have_applied : WriteEffect::none,
+                     append_started ? std::optional<Sequence>{sequence} : std::nullopt};
     }
 
-    auto synced = wal->Sync();
-    if (auto* error = std::get_if<Error>(&synced)) {
-        // Sync failed: the record may already be on disk. The slot stays
-        // reserved but unpublished: invisible here, possibly visible after a
-        // restart. That is exactly may_have_applied.
-        recovery_required = true;
-        recovery_message = error->message;
-        error->write_effect = WriteEffect::may_have_applied;
-        error->attempted_sequence = sequence;
-        return *error;
-    }
-
+    slot_guard.rollback = false;
     wal_file_bytes += frame_bytes;
     wal_bytes_written += frame_bytes;
     logical_update_bytes += static_cast<std::uint64_t>(values.size()) * sizeof(float);
@@ -1707,6 +1718,8 @@ Result<WriteReceipt> Engine::Impl::ApplyWrite(WalOperation operation, VectorId i
     }
     PublishView();
     return WriteReceipt{id, sequence};
+} catch (const std::bad_alloc&) {
+    return Error{ErrorCode::resource_exhausted, {}};
 }
 
 Result<SearchResult> Engine::Search(std::span<const float> query,
