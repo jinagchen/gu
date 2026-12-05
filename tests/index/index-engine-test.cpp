@@ -355,6 +355,17 @@ void TestBuildAndSearch(Fixture& fixture) {
     if (std::holds_alternative<EngineStats>(stats))
         Require(std::get<EngineStats>(stats).live_vectors == fixture.count, "live vector count");
 
+    {
+        SearchOptions search;
+        search.k = 65;
+        search.candidate_limit = 80;
+        const auto result = engine->Search(
+            std::span<const float>(fixture.values).first(fixture.dimension), search);
+        const auto* found = std::get_if<SearchResult>(&result);
+        Require(found && found->neighbors.size() == 65,
+                "a single disk segment can satisfy K above the default segment cap");
+    }
+
     // Exact ground truth for a handful of queries near real points.
     std::uint64_t seed = 99;
     std::uint32_t hits = 0, total = 0;
@@ -438,13 +449,6 @@ void TestBuildAndSearch(Fixture& fixture) {
     const auto* nearest_result = std::get_if<SearchResult>(&nearest);
     Require(nearest_result && nearest_result->neighbors.size() == 1,
             "K=1 returns one neighbor");
-    SearchOptions incomplete = search;
-    incomplete.k = 65;
-    incomplete.candidate_limit = 65;
-    const auto short_result = engine->Search(query, incomplete);
-    const auto* short_error = std::get_if<Error>(&short_result);
-    Require(short_error && short_error->code == ErrorCode::search_incomplete,
-            "the per-segment candidate cap cannot produce a short success");
 
     // The baseline is now writable: a durable write appended to a static index
     // must be acknowledged and survive as a new version, not be rejected.

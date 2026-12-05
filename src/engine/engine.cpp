@@ -1767,7 +1767,8 @@ Result<SearchResult> Engine::Search(std::span<const float> query,
     const bool has_disk_segments = lease.view.segment_count != 0;
     CandidateBudget budget;
     budget.total_limit = has_disk_segments ? options.candidate_limit : options.k;
-    budget.per_segment_limit = (std::min)(std::uint32_t{64}, budget.total_limit);
+    budget.per_segment_limit = (std::min)((std::max)(std::uint32_t{64}, options.k),
+                                          budget.total_limit);
     budget.delta_row_limit = impl.options.resources.max_retained_delta_vectors;
     budget.workspace_bytes = workspace_limit > kQueryStateBytes ? workspace_limit - kQueryStateBytes : 0;
 

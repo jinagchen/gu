@@ -296,7 +296,7 @@ B 不重新发明磁盘图算法。底层构图与原生格式沿用已固定的
 ### 3 候选与总预算
 
 - `Candidate.compressed_distance` 只用于排序探索，**永远不得作为返回距离**。返回距离必须来自原向量、相同度量的 float64 累加，写入 `exact_distance`；未精排的候选该字段为空。
-- `CandidateBudget::total_limit` 默认 128，是跨段合并后的候选上限；`per_segment_limit` 默认 64，在各段内部先截断再合并，防止单一大段饿死其他段；`delta_row_limit` 默认等于 `max_retained_delta_vectors`（12288）；`workspace_bytes` 是调用方提供的每查询可预约额度，`ComputeScratchPlan` 独立推导需求并与之比较，适配器不得自行放宽。
+- `CandidateBudget::total_limit` 默认 128，是跨段合并后的候选上限。`per_segment_limit` 默认 64，引擎随请求的 `k` 提高段内上限，且不超过总候选上限。各段先截断再合并。`delta_row_limit` 默认等于 `max_retained_delta_vectors`（12288）。`workspace_bytes` 是调用方提供的每查询可预约额度，`ComputeScratchPlan` 独立推导需求并与之比较，适配器不得自行放宽。
 - 合并顺序：按 `(exact_distance 或 compressed_distance, VectorId)` 升序；同 ID 只保留快照内最高可见版本；合并后超过 `total_limit` 时截断并置 `candidate_limit_reached = true`。
 - `ExpansionState` 语义固定：`exhausted` 表示图遍历自然结束；`more_available` 表示上游仍有未展开节点，因期限或预算停止；`budget_exhausted` 表示 `total_limit` 或 `per_segment_limit` 用尽。三者都可能是成功返回。
 - 扩大候选预算即重新调用 `Expand`：初版不提供可恢复游标，必须从入口点重新开始；`ExpansionResult` 只报本次调用计数，不累加上一次。可恢复游标属后续替换项，不能在文档中提前宣称。
