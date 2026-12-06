@@ -13,7 +13,8 @@ namespace agent_io {
 struct MaintenanceCancellation;
 
 Result<Digest> HashFile(const std::filesystem::path& path,
-                        const MaintenanceCancellation* cancellation = nullptr);
+                        const MaintenanceCancellation* cancellation = nullptr,
+                        std::uint32_t chunk_bytes = 1u << 20);
 Result<Digest> ParseDigest(std::string_view text);
 std::string FormatDigest(const Digest& digest);
 

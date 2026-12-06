@@ -94,11 +94,38 @@ def exact_answers(run, config, queries, writes):
     fixture.dump_rows(run / config["answers"]["file"], answers)
 
 
+def reject_duplicate_across_trace_blocks(args, run):
+    trace_path = run / "trace.jsonl"
+    config_path = run / "run-config.json"
+    rows = check.load_rows(trace_path)
+    if len(rows) <= 128:
+        return
+    original_trace = trace_path.read_bytes()
+    original_config = config_path.read_bytes()
+    config = check.load(config_path)
+    try:
+        rows[-1]["operation_id"] = rows[0]["operation_id"]
+        fixture.dump_rows(trace_path, rows)
+        config["trace"]["sha256"] = fixture.digest(trace_path)
+        fixture.dump(config_path, config)
+        result = subprocess.run([str(args.binary), "--config", str(config_path), "--output", str(run)],
+                                cwd=ROOT, capture_output=True, text=True, errors="replace", timeout=20)
+        fixture.write_text(run / "duplicate-trace.log", result.stdout + result.stderr)
+        check.require(result.returncode == 2 and "Duplicate trace operation ID" in result.stderr and
+                      not (run / "queries.jsonl").exists(),
+                      "Duplicate ID across trace blocks was not rejected before measurement")
+    finally:
+        trace_path.write_bytes(original_trace)
+        config_path.write_bytes(original_config)
+
+
 def run_case(args, run, ratio):
     run.mkdir()
     config = prepare(run, ratio, args)
     launch(run, "build", [args.job_runner, 512, 120, run / "build-job.json", args.build,
                           "--config", run / "build.json", "--report", run / "build-report.json"])
+    if ratio == 80:
+        reject_duplicate_across_trace_blocks(args, run)
     job_timeout = max(120, args.duration_ms // 1000 + 60)
     launch(run, "bench", [args.job_runner, 384, job_timeout, run / "job.json", args.binary,
                           "--config", run / "run-config.json", "--output", run,

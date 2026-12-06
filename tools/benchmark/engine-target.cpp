@@ -5,7 +5,6 @@
 
 #include <algorithm>
 #include <chrono>
-#include <cstring>
 #include <fstream>
 
 namespace agent_io::bench_cli {
@@ -17,20 +16,20 @@ Error Failure(ErrorCode code, std::string message) {
     return Error{code, std::move(message)};
 }
 
-Result<std::vector<std::byte>> ReadWhole(const std::filesystem::path& path,
-                                         std::uint64_t expected_bytes) {
+template<class T>
+Result<std::vector<T>> ReadWhole(const std::filesystem::path& path, std::uint64_t expected_bytes) {
     std::error_code error;
     const auto size = std::filesystem::file_size(path, error);
     if (error) return Failure(ErrorCode::io_error, "Cannot stat input: " + path.string());
-    if (size != expected_bytes)
+    if (size != expected_bytes || size % sizeof(T) != 0)
         return Failure(ErrorCode::invalid_argument,
                        "Input length does not match the configuration: " + path.string());
     std::ifstream input(path, std::ios::binary);
     if (!input) return Failure(ErrorCode::io_error, "Cannot open input: " + path.string());
-    std::vector<std::byte> bytes(static_cast<std::size_t>(size));
-    if (size) input.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(size));
+    std::vector<T> values(static_cast<std::size_t>(size / sizeof(T)));
+    if (size) input.read(reinterpret_cast<char*>(values.data()), static_cast<std::streamsize>(size));
     if (!input) return Failure(ErrorCode::io_error, "Cannot read input: " + path.string());
-    return bytes;
+    return values;
 }
 
 Result<Success> VerifyHash(const std::filesystem::path& path, const std::string& expected,
@@ -91,29 +90,21 @@ Result<std::unique_ptr<EngineBenchmarkTarget>> EngineBenchmarkTarget::Open(
         return Failure(ErrorCode::resource_exhausted, "Benchmark input is too large");
     auto reservation = governor->TryReserve({MemoryRegion::workspace, input_size});
     if (const auto* error = std::get_if<Error>(&reservation)) return *error;
-    auto copies = governor->TryReserve({MemoryRegion::workspace, input_size});
-    if (const auto* error = std::get_if<Error>(&copies)) return *error;
-    auto query_bytes = ReadWhole(config.queries, query_size);
-    if (const auto* error = std::get_if<Error>(&query_bytes)) return *error;
-    auto id_bytes = ReadWhole(config.query_ids, id_size);
-    if (const auto* error = std::get_if<Error>(&id_bytes)) return *error;
+    auto queries = ReadWhole<float>(config.queries, query_size);
+    if (const auto* error = std::get_if<Error>(&queries)) return *error;
+    auto query_ids = ReadWhole<VectorId>(config.query_ids, id_size);
+    if (const auto* error = std::get_if<Error>(&query_ids)) return *error;
 
     auto target = std::unique_ptr<EngineBenchmarkTarget>(new EngineBenchmarkTarget());
     target->dimension_ = config.dimension;
     target->query_count_ = config.query_count;
-    const auto& query_raw = std::get<std::vector<std::byte>>(query_bytes);
-    target->queries_.resize(query_raw.size() / sizeof(float));
-    std::memcpy(target->queries_.data(), query_raw.data(), query_raw.size());
-    const auto& id_raw = std::get<std::vector<std::byte>>(id_bytes);
-    target->query_ids_.resize(id_raw.size() / sizeof(std::uint64_t));
-    std::memcpy(target->query_ids_.data(), id_raw.data(), id_raw.size());
+    target->queries_ = std::get<std::vector<float>>(std::move(queries));
+    target->query_ids_ = std::get<std::vector<VectorId>>(std::move(query_ids));
 
     if (update_size) {
-        auto update_bytes = ReadWhole(config.updates, update_size);
-        if (const auto* error = std::get_if<Error>(&update_bytes)) return *error;
-        const auto& raw = std::get<std::vector<std::byte>>(update_bytes);
-        target->updates_.resize(raw.size() / sizeof(float));
-        std::memcpy(target->updates_.data(), raw.data(), raw.size());
+        auto updates = ReadWhole<float>(config.updates, update_size);
+        if (const auto* error = std::get_if<Error>(&updates)) return *error;
+        target->updates_ = std::get<std::vector<float>>(std::move(updates));
     }
     target->query_reservation_ =
         std::get<std::shared_ptr<const BudgetReservation>>(reservation);
@@ -161,18 +152,6 @@ Result<BenchmarkSearchResult> EngineBenchmarkTarget::Search(std::uint64_t row,
     summary.view_generation = search.view_generation;
     summary.neighbor_count = static_cast<std::uint32_t>(expected);
     return summary;
-}
-
-Result<Success> EngineBenchmarkTarget::ValidateTrace(std::span<const BenchmarkEvent> events) const {
-    for (const auto& event : events) {
-        if (event.operation == BenchmarkOperation::query) {
-            if (event.row >= query_count_ || QueryId(event.row) != event.id)
-                return Failure(ErrorCode::invalid_argument, "Trace query ID does not match its input row");
-        } else if (event.row >= updates_.size() / dimension_) {
-            return Failure(ErrorCode::invalid_argument, "Trace write row is outside the update payload");
-        }
-    }
-    return Success{};
 }
 
 Result<WriteReceipt> EngineBenchmarkTarget::Write(const BenchmarkEvent& event,

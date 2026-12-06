@@ -41,7 +41,9 @@ struct Handle {
 }  // namespace
 
 Result<Digest> HashFile(const std::filesystem::path& path,
-                        const MaintenanceCancellation* cancellation) {
+                        const MaintenanceCancellation* cancellation,
+                        std::uint32_t chunk_bytes) {
+    if (!chunk_bytes) return Failure(ErrorCode::invalid_argument, "Empty SHA256 buffer");
     if (auto error = CheckCancellation(cancellation)) return *error;
     if (digest_test::on_hash) digest_test::on_hash(path);
     Handle file;
@@ -70,7 +72,7 @@ Result<Digest> HashFile(const std::filesystem::path& path,
     if (status < 0) return Failure(ErrorCode::unsupported, "Cannot create SHA256 hash");
 
     Digest digest{};
-    std::vector<std::byte> buffer(1u << 20);
+    std::vector<std::byte> buffer(chunk_bytes);
     while (true) {
         if (auto error = CheckCancellation(cancellation)) {
             BCryptDestroyHash(hash);

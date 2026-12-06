@@ -1,7 +1,10 @@
 #include "config.hpp"
+#include "engine-target.hpp"
 #include "agent_io/storage.hpp"
+#include "../../src/index/digest.hpp"
 
 #include <boost/json/basic_parser_impl.hpp>
+#include <windows.h>
 
 #include <algorithm>
 #include <charconv>
@@ -427,32 +430,193 @@ Config ReadConfig(const std::filesystem::path& path) {
     return config;
 }
 
-std::uint64_t FixedTraceWorkspaceBytes(const Config& config) {
-    const auto& spec = config.effective.at("trace").as_object();
-    const auto writes = U64(spec.at("operations"), true);
-    const auto queries = U64(spec.at("queries"), true);
-    Require(queries <= UINT32_MAX && writes <= UINT32_MAX - queries,
-            "Trace length exceeds its supported range");
-    // Charge the event and the temporary uniqueness set, each with a copy
-    // of an operation ID of up to 128 bytes. JSON is parsed one row at a time.
-    constexpr std::uint64_t bytes_per_event = 512;
-    static_assert(sizeof(BenchmarkEvent) + 2 * (129 + sizeof(std::string)) <= bytes_per_event);
-    return (writes + queries) * bytes_per_event;
+namespace {
+
+class TraceFile {
+public:
+    explicit TraceFile(HANDLE handle) : handle_(handle) {
+        Require(handle != INVALID_HANDLE_VALUE, "Cannot open trace input or scratch file");
+    }
+    ~TraceFile() { CloseHandle(handle_); }
+    TraceFile(const TraceFile&) = delete;
+    TraceFile& operator=(const TraceFile&) = delete;
+
+    static TraceFile Scratch() {
+        const auto path = std::filesystem::temp_directory_path() /
+            ("recallflow-trace-" + FormatUuid(NewInstanceId()) + ".tmp");
+        return TraceFile(CreateFileW(path.c_str(), GENERIC_READ | GENERIC_WRITE | DELETE,
+            0, nullptr, CREATE_NEW, FILE_FLAG_DELETE_ON_CLOSE, nullptr));
+    }
+
+    template<class Record>
+    void Read(std::uint64_t offset, std::span<Record> records) {
+        LARGE_INTEGER position{};
+        position.QuadPart = static_cast<LONGLONG>(offset * sizeof(Record));
+        Require(SetFilePointerEx(handle_, position, nullptr, FILE_BEGIN) != 0,
+                "Cannot seek trace scratch file");
+        DWORD count = 0;
+        const auto bytes = static_cast<DWORD>(records.size_bytes());
+        Require(ReadFile(handle_, records.data(), bytes, &count, nullptr) && count == bytes,
+                "Cannot read trace scratch file");
+    }
+
+    template<class Record>
+    void Write(std::span<const Record> records) {
+        DWORD count = 0;
+        const auto bytes = static_cast<DWORD>(records.size_bytes());
+        Require(WriteFile(handle_, records.data(), bytes, &count, nullptr) && count == bytes,
+                "Cannot write trace scratch file");
+    }
+
+    void Rewind() {
+        LARGE_INTEGER start{};
+        Require(SetFilePointerEx(handle_, start, nullptr, FILE_BEGIN) != 0,
+                "Cannot rewind trace scratch file");
+    }
+
+private:
+    HANDLE handle_;
+};
+
+using TraceId = std::array<char, 129>;
+struct TraceRecord {
+    TraceId operation_id{};
+    BenchmarkOperation operation;
+    std::uint64_t row;
+    VectorId id;
+};
+constexpr std::size_t kTraceBlock = 128;
+
+class FixedTrace final : public BenchmarkTraceSource {
+public:
+    explicit FixedTrace(const std::filesystem::path& path)
+        : input_guard_(CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
+            OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr)), file(TraceFile::Scratch()) {}
+
+    std::array<std::uint64_t, 3> Counts() const noexcept override { return counts; }
+
+    void Next(BenchmarkEvent& event) override {
+        Require(position_ < total, "Fixed trace ended early");
+        if (position_ % kTraceBlock == 0) {
+            const auto count = static_cast<std::size_t>((std::min)(total - position_,
+                static_cast<std::uint64_t>(kTraceBlock)));
+            file.Read(position_, std::span<TraceRecord>(block_.data(), count));
+        }
+        const auto& row = block_[position_++ % kTraceBlock];
+        event.operation = row.operation;
+        event.operation_id.assign(row.operation_id.data());
+        event.row = row.row;
+        event.id = row.id;
+    }
+
+private:
+    // Hold the hashed input immutable until the run has retained a copy.
+    TraceFile input_guard_;
+    std::array<TraceRecord, kTraceBlock> block_{};
+    std::uint64_t position_ = 0;
+
+public:
+    TraceFile file;
+    std::array<std::uint64_t, 3> counts{};
+    std::uint64_t total = 0;
+};
+
+class IdRun {
+public:
+    IdRun(TraceFile& file, std::uint64_t begin, std::uint64_t end)
+        : file_(file), next_(begin), end_(end) { Refill(); }
+
+    bool Empty() const { return position_ == count_; }
+    const TraceId& Front() const { return records_[position_]; }
+    void Advance() {
+        if (++position_ == count_) Refill();
+    }
+
+private:
+    void Refill() {
+        position_ = 0;
+        count_ = static_cast<std::size_t>((std::min)(end_ - next_,
+            static_cast<std::uint64_t>(records_.size())));
+        if (count_) file_.Read(next_, std::span<TraceId>(records_.data(), count_));
+        next_ += count_;
+    }
+
+    TraceFile& file_;
+    std::uint64_t next_, end_;
+    std::array<TraceId, 64> records_{};
+    std::size_t position_ = 0, count_ = 0;
+};
+
+void VerifyUniqueIds(TraceFile& trace, std::uint64_t total) {
+    auto first = TraceFile::Scratch();
+    std::array<TraceRecord, kTraceBlock> events{};
+    std::array<TraceId, kTraceBlock> ids{};
+    for (std::uint64_t first_row = 0; first_row < total; first_row += kTraceBlock) {
+        const auto count = static_cast<std::size_t>((std::min)(total - first_row,
+            static_cast<std::uint64_t>(kTraceBlock)));
+        trace.Read(first_row, std::span<TraceRecord>(events.data(), count));
+        for (std::size_t i = 0; i < count; ++i) ids[i] = events[i].operation_id;
+        const auto end = ids.begin() + count;
+        std::sort(ids.begin(), end);
+        Require(std::adjacent_find(ids.begin(), end) == end, "Duplicate trace operation ID");
+        first.Write(std::span<const TraceId>(ids.data(), count));
+    }
+    if (total <= kTraceBlock) return;
+
+    auto second = TraceFile::Scratch();
+    auto* input = &first;
+    auto* output = &second;
+    for (std::uint64_t width = kTraceBlock; width < total; width *= 2) {
+        output->Rewind();
+        for (std::uint64_t start = 0; start < total; start += 2 * width) {
+            const auto mid = (std::min)(start + width, total);
+            const auto end = (std::min)(mid + width, total);
+            IdRun left(*input, start, mid), right(*input, mid, end);
+            std::size_t used = 0;
+            while (!left.Empty() || !right.Empty()) {
+                Require(left.Empty() || right.Empty() || left.Front() != right.Front(),
+                        "Duplicate trace operation ID");
+                auto& smallest = right.Empty() || (!left.Empty() && left.Front() < right.Front())
+                    ? left : right;
+                ids[used++] = smallest.Front();
+                smallest.Advance();
+                if (used == ids.size()) {
+                    output->Write(std::span<const TraceId>(ids));
+                    used = 0;
+                }
+            }
+            if (used) output->Write(std::span<const TraceId>(ids.data(), used));
+        }
+        std::swap(input, output);
+    }
 }
 
-std::vector<BenchmarkEvent> ReadTrace(const Config& config) {
-    std::ifstream input(config.trace, std::ios::binary);
-    Require(static_cast<bool>(input), "Cannot open the fixed trace");
-    std::vector<BenchmarkEvent> events;
-    std::set<std::string> ids;
-    std::array<std::uint64_t, 3> counts{};
+}  // namespace
+
+std::unique_ptr<BenchmarkTraceSource> PrepareFixedTrace(
+    const Config& config, const EngineBenchmarkTarget& target) {
     const auto& spec = config.effective.at("trace").as_object();
     const auto queries = U64(spec.at("queries"), true);
-    const auto total = U64(spec.at("operations"), true) + queries;
-    events.reserve(static_cast<std::size_t>(total));
+    const auto writes = U64(spec.at("operations"), true);
+    Require(queries <= UINT32_MAX && writes <= UINT32_MAX - queries,
+            "Trace length exceeds its supported range");
+    auto trace = std::make_unique<FixedTrace>(config.trace);
+    trace->total = writes + queries;
+    const auto digest = HashFile(config.trace, nullptr, kTraceHashChunkBytes);
+    if (const auto* error = std::get_if<Error>(&digest))
+        throw ConfigError(error->message);
+    Require(FormatDigest(std::get<Digest>(digest)) == config.trace_sha256,
+            "Fixed trace SHA256 mismatch");
+
+    std::ifstream input(config.trace, std::ios::binary);
+    Require(static_cast<bool>(input), "Cannot open the fixed trace");
+    bool dense_ids = true;
+    std::uint64_t ordinal = 0;
+    std::array<TraceRecord, kTraceBlock> block{};
+    std::size_t used = 0;
     char line[4097];
     while (input.getline(line, sizeof(line))) {
-        Require(events.size() < total, "Trace contains more events than declared");
+        Require(ordinal < trace->total, "Trace contains more events than declared");
         const auto length = static_cast<std::size_t>(input.gcount()) - (input.eof() ? 0 : 1);
         const auto document = ParseJson(std::string_view(line, length));
         const auto& row = Object(document, {"schema_version", "protocol_version", "purpose",
@@ -462,36 +626,52 @@ std::vector<BenchmarkEvent> ReadTrace(const Config& config) {
                     Text(row.at("protocol_version")) == "EVAL-1.1" &&
                     Text(row.at("purpose")) == config.benchmark.purpose &&
                     Text(row.at("run_id")) == config.benchmark.run_id &&
-                    U32(row.at("arrival_index")) == events.size(),
+                    U32(row.at("arrival_index")) == ordinal,
                 "Invalid trace header or arrival order");
-        auto id = Text(row.at("operation_id"), 128);
-        Require(ids.insert(id).second, "Duplicate trace operation ID");
+        const auto operation_id = Text(row.at("operation_id"), TraceId{}.size() - 1);
+        dense_ids = dense_ids && operation_id == "op-" + std::to_string(ordinal);
+        TraceRecord event{};
+        std::copy(operation_id.begin(), operation_id.end(), event.operation_id.begin());
         const auto kind = Text(row.at("kind"));
         if (kind == "query") {
             Require(row.size() == 9 && row.contains("query_id") && row.contains("query_row"),
                     "Invalid query trace row");
             const auto position = U64(row.at("query_row"));
-            Require(position < config.benchmark.query_count, "Query trace row is outside dataset");
-            events.push_back({BenchmarkOperation::query, std::move(id), position, U64(row.at("query_id"))});
+            event.operation = BenchmarkOperation::query;
+            event.row = position;
+            event.id = U64(row.at("query_id"));
+            Require(position < config.benchmark.query_count && target.QueryId(position) == event.id,
+                    "Trace query ID does not match its input row");
         } else {
             Require(kind == "write" && row.size() == 10 && row.contains("operation") &&
                         row.contains("id") && row.contains("payload_row"), "Invalid write trace row");
             const auto operation = Text(row.at("operation"));
             Require(operation == "insert" || operation == "upsert", "Invalid trace write operation");
-            events.push_back({operation == "insert" ? BenchmarkOperation::insert : BenchmarkOperation::upsert,
-                              std::move(id), U64(row.at("payload_row")), U64(row.at("id"))});
+            event.operation = operation == "insert" ? BenchmarkOperation::insert : BenchmarkOperation::upsert;
+            event.row = U64(row.at("payload_row"));
+            event.id = U64(row.at("id"));
+            Require(event.row < target.UpdateRows(), "Trace write row is outside the update payload");
         }
-        ++counts[static_cast<std::size_t>(events.back().operation)];
+        ++trace->counts[static_cast<std::size_t>(event.operation)];
+        ++ordinal;
+        block[used++] = event;
+        if (used == block.size()) {
+            trace->file.Write(std::span<const TraceRecord>(block));
+            used = 0;
+        }
     }
-    Require(input.eof() && events.size() == total && counts[0] == queries,
+    Require(input.eof() && !input.bad() && ordinal == trace->total && trace->counts[0] == queries,
             "Trace is truncated, oversized or has incorrect counts");
     const auto& workload = config.effective.at("workload").as_object();
     const char* fractions[] = {"query_fraction", "insert_fraction", "upsert_fraction"};
-    for (std::size_t i = 0; i < counts.size(); ++i)
+    for (std::size_t i = 0; i < trace->counts.size(); ++i)
         Require(std::abs(Number(workload.at(fractions[i])) -
-                        static_cast<double>(counts[i]) / static_cast<double>(total)) <= 1e-9,
+                        static_cast<double>(trace->counts[i]) /
+                            static_cast<double>(trace->total)) <= 1e-9,
                 "Workload fractions disagree with the trace");
-    return events;
+    if (used) trace->file.Write(std::span<const TraceRecord>(block.data(), used));
+    if (!dense_ids) VerifyUniqueIds(trace->file, trace->total);
+    return trace;
 }
 
 boost::json::object Counters(const BenchmarkOptions& options, const BenchmarkReport& report) {
@@ -604,6 +784,8 @@ boost::json::object Summary(const BenchmarkOptions& options, const BenchmarkRepo
     output["resources"] = json::object{{"client_slots", report.resources.client_slots},
         {"result_slots", report.resources.result_slots},
         {"workspace_bytes", std::to_string(report.resources.workspace_bytes)}};
+    output["trace_supply_ns"] = Latency(report.trace_supply);
+    output["arrival_lag_ns"] = Latency(report.arrival_lag);
     return output;
 }
 

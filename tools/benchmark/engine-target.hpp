@@ -41,13 +41,14 @@ public:
                                          std::span<Neighbor> output,
                                          std::stop_token stop) override;
     Result<WriteReceipt> Write(const BenchmarkEvent& event, const WriteOptions& options) override;
-    Result<Success> ValidateTrace(std::span<const BenchmarkEvent> events) const;
+    std::uint64_t UpdateRows() const noexcept { return updates_.size() / dimension_; }
     Result<EngineStats> Stats() const override;
     Result<Success> Drain(std::chrono::steady_clock::time_point deadline) override;
 
     std::uint64_t LoadNanoseconds() const noexcept { return load_ns_; }
     std::uint64_t UnbudgetedMetadataBytes() const noexcept { return unbudgeted_metadata_bytes_; }
     std::uint64_t ManifestGeneration() const noexcept { return manifest_generation_; }
+    std::uint64_t InputWorkspaceBytes() const noexcept { return query_reservation_->Charge().bytes; }
 
 private:
     EngineBenchmarkTarget() = default;

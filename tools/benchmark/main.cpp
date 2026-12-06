@@ -362,18 +362,15 @@ int RunEngine(const Arguments& arguments, const Config& config, bool& output_cre
     const auto cli_memory = Take(governor->TryReserve(
         {MemoryRegion::workspace, CliWorkspaceBytes(config)}));
     std::shared_ptr<const BudgetReservation> trace_memory;
-    std::vector<BenchmarkEvent> events;
+    std::unique_ptr<BenchmarkTraceSource> events;
     if (config.mixed) {
         if (std::filesystem::absolute(arguments.config).lexically_normal().parent_path() !=
             arguments.output)
             throw ConfigError("The mixed run configuration must be in the output directory");
-        auto reserved = governor->TryReserve({MemoryRegion::workspace, FixedTraceWorkspaceBytes(config)});
+        auto reserved = governor->TryReserve({MemoryRegion::workspace, kTraceWorkspaceBytes});
         if (std::holds_alternative<Error>(reserved))
             throw ConfigError("The fixed trace exceeds the remaining workspace budget");
         trace_memory = Take(std::move(reserved));
-        if (FormatDigest(Take(HashFile(config.trace))) != config.trace_sha256)
-            throw ConfigError("Fixed trace SHA256 mismatch");
-        events = ReadTrace(config);
     }
 
     EngineTargetConfig target_config;
@@ -396,7 +393,7 @@ int RunEngine(const Arguments& arguments, const Config& config, bool& output_cre
     // rejected configuration from leaving an empty run directory behind.
     auto target = Take(EngineBenchmarkTarget::Open(target_config, governor));
     if (config.mixed) {
-        static_cast<void>(Take(target->ValidateTrace(events)));
+        events = PrepareFixedTrace(config, *target);
         if (target->ManifestGeneration() != 1 || Take(target->Stats()).published_sequence != 0)
             throw ConfigError("Mixed runs currently require a fresh index at sequence zero");
     }
@@ -413,7 +410,8 @@ int RunEngine(const Arguments& arguments, const Config& config, bool& output_cre
         const auto destination = arguments.output / "trace.jsonl";
         if (config.trace != destination && !std::filesystem::copy_file(config.trace, destination))
             throw ConfigError("Cannot retain the fixed trace");
-        if (FormatDigest(Take(HashFile(destination))) != config.trace_sha256)
+        if (config.trace != destination &&
+            FormatDigest(Take(HashFile(destination, nullptr, kTraceHashChunkBytes))) != config.trace_sha256)
             throw ConfigError("Retained trace SHA256 mismatch");
         effective.at("trace").as_object()["file"] = "trace.jsonl";
     }
@@ -428,7 +426,7 @@ int RunEngine(const Arguments& arguments, const Config& config, bool& output_cre
         const auto& payload = effective.at("dataset").as_object().at("updates").as_string();
         payload_file.assign(payload.data(), payload.size());
     }
-    const BenchmarkTrace trace{events, payload_file, config.updates_sha256, config.dimension};
+    const BenchmarkTrace trace{{}, payload_file, config.updates_sha256, config.dimension, events.get()};
     auto result = config.mixed ? RunMixedBenchmark(config.benchmark, trace, *target, files, governor)
                                : RunStaticBenchmark(config.benchmark, *target, files, governor);
     if (const auto* issue = std::get_if<Error>(&result)) {
@@ -445,10 +443,16 @@ int RunEngine(const Arguments& arguments, const Config& config, bool& output_cre
         report.diagnostic = "Streaming artifact close/flush failed";
     }
     WriteJson(arguments.output / "counters.json", Counters(config.benchmark, report));
-    WriteJson(arguments.output / "summary.json", Summary(config.benchmark, report));
+    auto summary_record = Summary(config.benchmark, report);
+    auto& resources = summary_record.at("resources").as_object();
+    resources["trace_workspace_bytes"] = std::to_string(config.mixed ? kTraceWorkspaceBytes : 0);
+    resources["input_workspace_bytes"] = std::to_string(target->InputWorkspaceBytes());
+    resources["cli_workspace_bytes"] = std::to_string(CliWorkspaceBytes(config));
+    resources["workspace_limit_bytes"] = std::to_string(config.memory.workspace_bytes);
+    WriteJson(arguments.output / "summary.json", summary_record);
     WriteJson(arguments.output / "environment.json",
               EngineEnvironment(arguments, config, *target, load_ns, &report));
-    const auto summary = json::serialize(Summary(config.benchmark, report));
+    const auto summary = json::serialize(summary_record);
     standard_log << summary << '\n';
     if (!report.diagnostic.empty()) error_log << report.diagnostic << '\n';
     if (std::holds_alternative<Error>(target->Stats())) report.run_incomplete = true;

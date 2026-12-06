@@ -38,11 +38,21 @@ struct BenchmarkEvent {
     VectorId id = 0;
 };
 
+// A checked, sequential source. The runner calls Next in arrival order on the
+// producer thread. Counts include every event, even if the run stops early.
+class BenchmarkTraceSource {
+public:
+    virtual ~BenchmarkTraceSource() = default;
+    virtual std::array<std::uint64_t, 3> Counts() const noexcept = 0;
+    virtual void Next(BenchmarkEvent& event) = 0;
+};
+
 struct BenchmarkTrace {
     std::span<const BenchmarkEvent> events;
     std::string_view payload_file;
     std::string_view payload_sha256;
     std::uint32_t dimension = 0;
+    BenchmarkTraceSource* source = nullptr;
 };
 
 // The caller owns the target and all query inputs until RunStaticBenchmark
@@ -127,6 +137,8 @@ struct BenchmarkReport {
     BenchmarkLatency timeout_end_to_end;
     BenchmarkLatency timeout_queue;
     BenchmarkLatency timeout_service;
+    BenchmarkLatency trace_supply;
+    BenchmarkLatency arrival_lag;
 };
 
 Result<BenchmarkResourcePlan> PlanStaticBenchmark(const BenchmarkOptions& options);

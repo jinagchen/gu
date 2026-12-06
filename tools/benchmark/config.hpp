@@ -43,8 +43,11 @@ struct Config {
 
 std::string Utf8(const std::filesystem::path& path);
 Config ReadConfig(const std::filesystem::path& path);
-std::uint64_t FixedTraceWorkspaceBytes(const Config& config);
-std::vector<BenchmarkEvent> ReadTrace(const Config& config);
+class EngineBenchmarkTarget;
+inline constexpr std::uint64_t kTraceWorkspaceBytes = 256u * 1024;
+inline constexpr std::uint32_t kTraceHashChunkBytes = 64u * 1024;
+std::unique_ptr<BenchmarkTraceSource> PrepareFixedTrace(
+    const Config& config, const EngineBenchmarkTarget& target);
 boost::json::object Counters(const BenchmarkOptions& options, const BenchmarkReport& report);
 boost::json::object Summary(const BenchmarkOptions& options, const BenchmarkReport& report);
 

@@ -139,7 +139,7 @@ struct Request {
     std::uint64_t ordinal = 0;
     std::uint64_t row = 0;
     std::uint64_t scheduled_ns = 0;
-    const BenchmarkEvent* event = nullptr;
+    std::optional<BenchmarkEvent> event;
 };
 
 struct Rejection {
@@ -384,7 +384,7 @@ class Phase {
                 if (dispatch_stopped_ || Clock::now() >= deadline_ ||
                     (arrivals_done_ && !request_size_)) return;
                 index = free_[--free_size_];
-                const auto request = requests_[request_head_];
+                const auto request = std::move(requests_[request_head_]);
                 request_head_ = (request_head_ + 1) % requests_.size();
                 --request_size_;
                 ++active_;
@@ -615,7 +615,7 @@ class Phase {
                         ready_head_ = (ready_head_ + 1) % ready_.size();
                         --ready_size_;
                     } else {
-                        rejection = rejections_[rejection_head_];
+                        rejection = std::move(rejections_[rejection_head_]);
                         rejection_head_ = (rejection_head_ + 1) % rejections_.size();
                         --rejection_size_;
                     }
@@ -711,9 +711,15 @@ public:
         std::unique_lock lock(mutex_);
         origin_ = Clock::now();
         deadline_ = origin_ + Ns(cutoff_ns_);
-        const auto total = trace_ ? trace_->events.size() :
-            Planned(duration_, options_.target_ops_per_second);
-        if (trace_) {
+        auto total = Planned(duration_, options_.target_ops_per_second);
+        if (trace_ && trace_->source) {
+            const auto counts = trace_->source->Counts();
+            report_.query.scheduled = counts[0];
+            report_.insert.scheduled = counts[1];
+            report_.upsert.scheduled = counts[2];
+            total = counts[0] + counts[1] + counts[2];
+        } else if (trace_) {
+            total = trace_->events.size();
             for (const auto& event : trace_->events) ++CountsFor(report_, event.operation).scheduled;
         } else {
             report_.query.scheduled = total;
@@ -722,23 +728,39 @@ public:
         changed_.notify_all();
         for (std::uint64_t ordinal = 0; ordinal < total && !dispatch_stopped_; ++ordinal) {
             const auto scheduled = Scheduled(ordinal, options_.target_ops_per_second);
-            changed_.wait_until(lock, origin_ + Ns(scheduled), [&] { return dispatch_stopped_; });
-            if (dispatch_stopped_) break;
-            if (Clock::now() >= deadline_) break;
             Request request{ordinal,
                 (options_.seed % options_.query_count + ordinal % options_.query_count) %
-                    options_.query_count, scheduled};
+                    options_.query_count, scheduled, std::nullopt};
             if (trace_) {
-                request.event = &trace_->events[ordinal];
-                request.row = request.event->row;
+                lock.unlock();
+                try {
+                    if (trace_->source) {
+                        const auto started = Clock::now();
+                        trace_->source->Next(request.event.emplace());
+                        Observe(report_.trace_supply, Elapsed(started));
+                    } else {
+                        request.event = trace_->events[ordinal];
+                    }
+                    request.row = request.event->row;
+                } catch (...) {
+                    lock.lock();
+                    FailLocked("Fixed trace supply failed");
+                    break;
+                }
+                lock.lock();
             }
+            changed_.wait_until(lock, origin_ + Ns(scheduled), [&] { return dispatch_stopped_; });
+            if (dispatch_stopped_) break;
+            const auto dispatched = Elapsed(origin_);
+            if (dispatched >= cutoff_ns_) break;
+            Observe(report_.arrival_lag, dispatched - scheduled);
             if (request_size_ < requests_.size()) {
-                requests_[(request_head_ + request_size_) % requests_.size()] = request;
+                requests_[(request_head_ + request_size_) % requests_.size()] = std::move(request);
                 ++request_size_;
                 changed_.notify_all();
             } else if (rejection_size_ < rejections_.size()) {
                 rejections_[(rejection_head_ + rejection_size_) % rejections_.size()] =
-                    Rejection{request, Elapsed(origin_)};
+                    Rejection{std::move(request), dispatched};
                 ++rejection_size_;
                 changed_.notify_all();
             } else {
@@ -816,7 +838,8 @@ Result<BenchmarkResourcePlan> PlanStaticBenchmark(const BenchmarkOptions& option
         const auto per_slot = limits.max_record_bytes +
             std::uint64_t{sizeof(Neighbor)} * options.search.k + sizeof(Slot) +
             2 * sizeof(std::uint32_t) + 128;
-        const auto per_client_slot = sizeof(Request) + sizeof(Rejection) + 64;
+        // Each queued event can also own a 128-byte operation ID.
+        const auto per_client_slot = sizeof(Request) + sizeof(Rejection) + 2 * 129 + 64;
         BenchmarkResourcePlan plan;
         plan.client_slots = static_cast<std::uint32_t>((std::min)(
             std::uint64_t{limits.client_queue_capacity},
@@ -843,9 +866,20 @@ static Result<BenchmarkReport> RunBenchmark(
     auto planned = PlanStaticBenchmark(options);
     if (const auto* error = std::get_if<Error>(&planned)) return *error;
     if (!governor) return Invalid("Missing workspace governor");
-    if (trace && (trace->events.empty() ||
-        trace->events.size() > Planned(PhaseNs(options.duration), options.target_ops_per_second)))
-        return Invalid("The fixed trace does not fit in the measurement window");
+    if (trace) {
+        auto count = static_cast<std::uint64_t>(trace->events.size());
+        const auto capacity = Planned(PhaseNs(options.duration), options.target_ops_per_second);
+        if (trace->source) {
+            if (count) return Invalid("Supply either fixed events or a trace source");
+            for (auto kind_count : trace->source->Counts()) {
+                if (kind_count > capacity - count)
+                    return Invalid("The fixed trace does not fit in the measurement window");
+                count += kind_count;
+            }
+        }
+        if (!count || count > capacity)
+            return Invalid("The fixed trace does not fit in the measurement window");
+    }
     auto reserved = governor->TryReserve(
         {MemoryRegion::workspace, std::get<BenchmarkResourcePlan>(planned).workspace_bytes});
     if (const auto* error = std::get_if<Error>(&reserved)) return *error;
