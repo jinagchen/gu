@@ -61,6 +61,7 @@ def setup(args):
     else:
         source = synthetic(run, args.synthetic_rows, args.dimension, args.seed)
     count, dimension = source["count"], source["dimension"]
+    agent_workload = source["group"] in ("agent", "agent-wildchat")
     query_ids = np.fromfile(inputs / FILES["query_ids"], dtype="<u8")
     ids = np.memmap(inputs / FILES["ids"], dtype="<u8", mode="r")
     check.require(count > 10 and dimension in (128, 384) and len(ids) == count and
@@ -106,7 +107,7 @@ def setup(args):
         check.require(total % (20 if args.read_percent == 95 else 10) == 0 and
                       write_count % 2 == 0, "Rate and duration must produce the exact registered fractions")
     positions = [((2 * i + 1) * total) // (2 * write_count) for i in range(write_count)]
-    if source["group"] == "agent":
+    if agent_workload:
         burst_window = args.rate * args.hotspot_seconds
         groups = {}
         for position in positions:
@@ -137,13 +138,18 @@ def setup(args):
     check.require(max_id <= 2**64 - 1 - write_count, "No ID space remains for insertions")
     with (run / "trace.jsonl").open("x", encoding="utf-8", newline="\n") as trace, (
             inputs / "updates.f32").open("xb") as updates:
+        # Retain the historical layout while it is smaller than the pool.
+        # High-rate traces reference the same payload without duplicating it.
+        reuse_payload_rows = write_count > len(pool)
+        if reuse_payload_rows:
+            pool.tofile(updates)
         for arrival in range(total):
             operation_id = f"op-{arrival}" if write_count else f"q-{arrival}"
             item = {**purpose, "arrival_index": arrival, "operation_id": operation_id}
             hotspot = arrival // max(1, args.rate * args.hotspot_seconds)
             if arrival in slots:
                 payload = slots[arrival]
-                if source["group"] == "agent":
+                if agent_workload:
                     width = min(128, count)
                     upsert_row = (hotspot * width + payload % width) % count
                     payload_index = (hotspot * 128 + payload % 128) % len(pool)
@@ -152,12 +158,15 @@ def setup(args):
                     payload_index = int(rng.integers(0, len(pool)))
                 operation = "upsert" if payload % 2 else "insert"
                 identifier = int(ids[upsert_row]) if payload % 2 else max_id + 1 + payload
-                item.update(kind="write", operation=operation, id=str(identifier), payload_row=str(payload))
-                updates.write(pool[payload_index].tobytes())
+                payload_row = payload_index if reuse_payload_rows else payload
+                item.update(kind="write", operation=operation, id=str(identifier),
+                            payload_row=str(payload_row))
+                if not reuse_payload_rows:
+                    updates.write(pool[payload_index].tobytes())
                 recent = payload_index
                 counts[operation] += 1
             else:
-                if source["group"] == "agent":
+                if agent_workload:
                     qrow = (count_held_out + recent if recent is not None and counts["query"] % 3 == 0
                             and write_count else (hotspot * 128 + counts["query"] % 128) % count_held_out)
                 elif write_count:
@@ -191,8 +200,10 @@ def setup(args):
         engine["rebuild_memory"] = None
     else:
         engine["rebuild_memory"] = dict(engine["memory"])
-    engine["resources"].update(max_retained_delta_vectors=args.delta_slots, max_disk_segments=8,
-                               background_workspace_bytes=str(args.background_mib * MIB),
+    delta_slots = min(args.delta_slots, int(engine["memory"]["delta_bytes"]) // (dimension * 4 + 32))
+    background_bytes = min(args.background_mib * MIB, int(engine["memory"]["workspace_bytes"]) - 1)
+    engine["resources"].update(max_retained_delta_vectors=delta_slots, max_disk_segments=8,
+                               background_workspace_bytes=str(background_bytes),
                                min_free_disk_bytes=str(128 * MIB))
     engine["read_scheduling"]["max_background_reads"] = args.background_reads
     config["workload"].update(target_ops_per_second=args.rate, workers=args.workers,
@@ -201,6 +212,12 @@ def setup(args):
     config["search"].update(candidate_limit=args.candidates, prefetch_blocks=args.prefetch)
     config["measurement"].update(warmup_ms=str(args.warmup_ms), duration_ms=str(args.duration_ms),
                                  sample_interval_ms=str(args.sample_ms))
+    measurement = config["measurement"]
+    result_slot_bytes = measurement["max_record_bytes"] + 32 * config["search"]["k"] + 1024
+    measurement["result_queue_capacity"] = max(measurement["result_queue_capacity"],
+                                                args.workers + 1)
+    measurement["result_queue_bytes"] = str(max(int(measurement["result_queue_bytes"]),
+                                                (args.workers + 1) * result_slot_bytes))
     fx.dump(run / "run-config.json", config)
     build = check.load(ROOT / "configs/examples/build-run.json")
     build.update(purpose="measurement", build_id=args.run_id)
@@ -275,7 +292,12 @@ def metrics(report, counters, reads, writes, dimension):
             "drain_ms": int(counters["drain_ns"]) / 1e6,
             "sampled_peak_pending_writes": int(report["sampled_peak_pending_writes"]),
             "sampled_peak_merge_backlog_bytes": int(report["sampled_peak_merge_backlog_bytes"]),
-            "by_type": counts, "engine_io": io}
+            "by_type": counts, "engine_io": io,
+            "confirmed_vector_bytes": len(confirmed) * dimension * 4,
+            "resources": report.get("resources"), "read_path": report.get("read_path"),
+            "maintenance": report.get("maintenance"),
+            "trace_supply_ns": report.get("trace_supply_ns"),
+            "arrival_lag_ns": report.get("arrival_lag_ns")}
 
 
 def threshold_failures(measured, limits):
@@ -353,12 +375,17 @@ def recovery(run, args, exe, job, limit, counters, writes):
     for row in sorted(receipts, key=lambda row: int(row["sequence"])):
         latest[int(row["id"])] = {"id": row["id"], "sequence": row["sequence"],
                                   "payload_row": row["payload"]["row"]}
+    check.require(latest, "No acknowledged writes are available for recovery")
     ledger = run / "latest-receipts.jsonl"
     fx.dump_rows(ledger, [{"latest_sequence": counters["measurement_end_sequence"]},
                           *(latest[identifier] for identifier in sorted(latest))])
     launch(run, job, "recover", limit, args.timeout,
            [exe, "--recover", run / "run-config.json", ledger], watch_disk=True)
-    return check.load(run / "recover.log")
+    recovered = check.load(run / "recover.log")
+    check.require(int(recovered["checked_latest_ids"]) == len(latest) and
+                  int(recovered["continued_sequence"]) == int(counters["measurement_end_sequence"]) + 1,
+                  "Recovery evidence disagrees with the ledger")
+    return recovered
 
 
 def execute(args):
@@ -397,7 +424,6 @@ def finish(args, limit, dimension, writes_expected):
     reads = check.load_rows(run / "queries.jsonl")
     writes = check.load_rows(run / "writes.jsonl")
     confirmed = [row for row in writes if row["status"] == "ok"]
-    recovered = recovery(run, args, exe, job, limit, counters, writes) if writes_expected else None
     report = check.load(run / "summary.json")
     performance = metrics(report, counters, reads, writes, dimension)
     limits = check.load(run / "registration.json")["thresholds"]
@@ -410,18 +436,30 @@ def finish(args, limit, dimension, writes_expected):
             max_end = max(max_end, intervals[cursor][1])
             cursor += 1
         overlap += max_end > int(row["api_start_ns"])
-    recall = scores["recall_at_k"]["mean"]
+    recall = (scores.get("recall_at_k") or {}).get("mean")
     merges = int(report["compactions_completed"])
+    recovered = recovery_error = None
+    if writes_expected:
+        try:
+            recovered = recovery(run, args, exe, job, limit, counters, writes)
+        except (check.ContractError, OSError, ValueError, KeyError) as error:
+            recovery_error = str(error)
+    gates = []
+    if scores["verdict"] != "pass" or recall is None or recall < .85:
+        gates.append("recall_or_evaluation")
+    if args.formal and writes_expected and (overlap == 0 or merges < 3):
+        gates.append("overlap_and_merges")
+    if recovery_error:
+        gates.append("recovery")
     summary = {"recall_at_10": recall, "read_write_overlapping_queries": overlap,
                "merge_count": merges, "confirmed_writes": len(confirmed), "recovery": recovered,
+               "recovery_error": recovery_error, "evaluation_verdict": scores["verdict"],
                "performance": performance, "threshold_failures": failures,
+               "gate_failures": gates,
                "public_truth": public_truth(run, args)}
     fx.dump(run / "competition.json", summary)
     print(json.dumps(summary), flush=True)
-    check.require(scores["verdict"] == "pass" and recall >= .85, "Run missed the recall gate")
-    check.require(not failures, f"Run missed the registered thresholds: {failures}")
-    if args.formal and writes_expected:
-        check.require(overlap > 0 and merges >= 3, "Formal run needs overlap and three completed merges")
+    check.require(not failures and not gates, f"Run missed gates: {failures + gates}")
 
 
 def main():
@@ -466,8 +504,8 @@ def main():
     parser.add_argument("--binaries", type=Path)
     parser.add_argument("--diskann", type=Path)
     args = parser.parse_args()
-    if not 0 < args.rate or not 0 < args.hotspot_seconds or args.warmup_ms < 0:
-        parser.error("rate and hotspot duration must be positive and warmup cannot be negative")
+    if min(args.rate, args.hotspot_seconds, args.duration_ms, args.workers) <= 0 or args.warmup_ms < 0:
+        parser.error("rate, duration, workers and hotspot duration must be positive")
     if args.dataset and args.read_percent == 100 and args.rate * args.duration_ms % 1000:
         parser.error("Use a whole number of scheduled queries")
     args.run = args.run.resolve()
