@@ -125,4 +125,4 @@ cmake --build build/windows --config Release --target vector_service vector_buil
 | 设计、接口与依赖 | [总体设计及 Windows 约定](docs/architecture.md) · [C++ 接口](docs/interface-contract.md) · [存储协议](docs/storage-protocol.md) · [HTTP 接口](docs/http-service.md) · [第三方依赖](docs/third-party.md) |
 | 环境与设计冻结 | [阶段二环境与验收](docs/stage2-completion.md) · [阶段三设计冻结与 A/B 契约](docs/stage3-freeze.md) |
 | 阶段交付与复现 | [静态检索](docs/stage4-static.md) · [读路径优化](docs/stage5-read-path.md) · [动态写入与恢复](docs/stage6-write-recovery.md) · [后台维护](docs/stage7-maintenance.md) |
-| 评测和验收证据 | [评测协议与输出字段](docs/evaluation-protocol.md) · [验收矩阵](docs/acceptance-matrix.md) · [问题清单](docs/stages-1-7-issue-register.md) · [合成负载](docs/stage8-b-completion.md) · [真实数据](docs/real-data-acceptance.md) |
+| 评测和验收证据 | [评测协议与输出字段](docs/evaluation-protocol.md) · [验收矩阵](docs/acceptance-matrix.md) · [问题清单](docs/stages-1-7-issue-register.md) · [合成负载](docs/stage8-b-completion.md) · [真实数据](docs/real-data-acceptance.md) · [性能闭环与异机跑批](docs/performance-closure-plan.md) |
