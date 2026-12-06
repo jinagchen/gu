@@ -287,11 +287,16 @@ def request(row, kind):
 
 
 def sample(row):
-    shape(row, ("schema_version", "protocol_version", "purpose", "run_id", "sampled_ns",
-                "private_bytes", "working_set_bytes", "kernel_peak_job_commit_bytes",
-                "unavailable_reason"))
+    fields = ("schema_version", "protocol_version", "purpose", "run_id", "sampled_ns",
+              "private_bytes", "working_set_bytes", "kernel_peak_job_commit_bytes",
+              "unavailable_reason")
+    shape(row, fields + (("engine",) if "engine" in row else ()))
     header(row)
     u64(row["sampled_ns"])
+    if "engine" in row:
+        require(type(row["engine"]) is dict and row["engine"], "Invalid engine sample")
+        for value in row["engine"].values():
+            u64(value)
     missing = False
     for key in ("private_bytes", "working_set_bytes", "kernel_peak_job_commit_bytes"):
         if row[key] is None:

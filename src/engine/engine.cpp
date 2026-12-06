@@ -233,6 +233,13 @@ struct Engine::Impl {
     std::uint64_t checkpoint_bytes_written = 0;
     std::uint64_t merge_bytes_written = 0;
     std::uint64_t checkpoints_completed = 0;
+    std::uint64_t last_checkpoint_captured_rows = 0;
+    std::uint64_t last_checkpoint_output_rows = 0;
+    std::uint64_t last_merge_input_rows = 0;
+    std::uint64_t last_merge_output_rows = 0;
+    std::uint64_t last_merge_input_graph_bytes = 0;
+    std::uint64_t last_checkpoint_stage_ns = 0;
+    std::uint64_t last_merge_stage_ns = 0;
     // Visible IDs that no segment holds yet. The manifest may only count what
     // is stored, so this is what a publish adds to manifest.live_count.
     std::uint32_t pending_new_ids = 0;
@@ -245,11 +252,16 @@ struct Engine::Impl {
     std::atomic<std::uint64_t> small_merges_skipped{0};
     std::atomic<std::uint64_t> maintenance_peak{0};
     std::atomic<std::uint64_t> recycle_pending{0};
+    std::atomic<std::uint64_t> recycle_graph_bytes{0};
+    struct RecycleEntry {
+        std::filesystem::path path;
+        std::uint64_t graph_bytes = 0;
+    };
     bool reclamation_scan_complete = true;
     // Superseded segment directories. A generation is published before its
     // predecessor is dropped, so a deletion failure only costs disk, never
     // correctness; the queue is retried on every maintenance tick.
-    std::vector<std::filesystem::path> recycle_queue;
+    std::vector<RecycleEntry> recycle_queue;
 
     ~Impl() noexcept {
         try {
@@ -461,7 +473,7 @@ struct Engine::Impl {
     void RecycleWalUpTo(Sequence target);
     void RecordMaintenanceFailure(const Error& error);
     void RecycleDue(std::size_t limit);
-    void QueueRecycle(const std::filesystem::path& path);
+    void QueueRecycle(const std::filesystem::path& path, std::uint64_t graph_bytes = 0);
     void DiscardStaging(const std::filesystem::path& path);
     void ReclaimAfterOpen();
     Result<Success> SwitchMaintenanceBudget(BudgetMode mode);
@@ -616,8 +628,9 @@ void Engine::Impl::RecordMaintenanceFailure(const Error& error) {
     last_maintenance_error = error.message;
 }
 
-void Engine::Impl::QueueRecycle(const std::filesystem::path& path) {
-    recycle_queue.push_back(path);
+void Engine::Impl::QueueRecycle(const std::filesystem::path& path, std::uint64_t graph_bytes) {
+    recycle_queue.push_back({path, graph_bytes});
+    recycle_graph_bytes.fetch_add(graph_bytes);
     recycle_pending.store(recycle_queue.size());
 }
 
@@ -760,12 +773,13 @@ void Engine::Impl::RecycleDue(std::size_t limit) {
     auto item = recycle_queue.begin();
     while (item != recycle_queue.end() && attempted < limit) {
         ++attempted;
-        const auto removed = RemoveSegmentDirectory(*item);
+        const auto removed = RemoveSegmentDirectory(item->path);
         if (std::holds_alternative<Error>(removed)) {
             // A reader may still hold a handle. Retry on the next tick.
             ++item;
             continue;
         }
+        recycle_graph_bytes.fetch_sub(item->graph_bytes);
         item = recycle_queue.erase(item);
         recycle_pending.store(recycle_queue.size());
         if (std::get<bool>(removed)) ++segments_reclaimed;
@@ -885,7 +899,10 @@ Result<CheckpointReceipt> Engine::Impl::RunCheckpointLocked(
     request.builder = builder_name;
     request.builder_version = "1.0.0";
     request.parameters = builder_parameters;
+    const auto stage_started = MaintenanceClock::now();
     auto written = WriteSegment(request, cancellation);
+    const auto stage_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
+        MaintenanceClock::now() - stage_started).count();
     if (const auto* error = std::get_if<Error>(&written)) {
         DiscardStaging(staging);
         return *error;
@@ -979,6 +996,9 @@ Result<CheckpointReceipt> Engine::Impl::RunCheckpointLocked(
     PublishView();
     checkpoint_bytes_written += artifact.staged_bytes;
     ++checkpoints_completed;
+    last_checkpoint_captured_rows = frozen;
+    last_checkpoint_output_rows = artifact.node_count;
+    last_checkpoint_stage_ns = static_cast<std::uint64_t>(stage_ns);
     CheckpointReceipt receipt;
     receipt.target_sequence = target;
     receipt.checkpoint_sequence = manifest.checkpoint_sequence;
@@ -1017,9 +1037,10 @@ Result<Success> Engine::Impl::RunCompactionLocked(const MaintenanceCancellation&
     std::string builder_parameters;
     ReadView source_view;
     VectorAccess* source = nullptr;
-    std::vector<std::filesystem::path> superseded;
+    std::vector<RecycleEntry> superseded;
     std::vector<FileId> superseded_files;
     std::unordered_set<SegmentId> compacted;
+    std::uint64_t input_rows = 0, input_graph_bytes = 0;
     {
         constexpr auto waiting = "Compaction timed out waiting for the view";
         std::shared_lock guard(mutex, cancellation.deadline);
@@ -1099,7 +1120,10 @@ Result<Success> Engine::Impl::RunCompactionLocked(const MaintenanceCancellation&
         for (auto index = first; index < last; ++index) {
             const auto& segment = manifest.segments[eligible[index]];
             compacted.insert(segment.id);
-            superseded.push_back(directory / "segments" / FormatUuid(segment.uuid));
+            superseded.push_back({directory / "segments" / FormatUuid(segment.uuid),
+                                  segment.file_bytes});
+            input_rows += segment.node_count;
+            input_graph_bytes += segment.file_bytes;
             const auto files = source->SegmentFiles(segment.id);
             superseded_files.insert(superseded_files.end(), files.begin(), files.end());
         }
@@ -1126,7 +1150,10 @@ Result<Success> Engine::Impl::RunCompactionLocked(const MaintenanceCancellation&
     request.builder = builder_name;
     request.builder_version = "1.0.0";
     request.parameters = builder_parameters;
+    const auto stage_started = MaintenanceClock::now();
     auto written = WriteSegment(request, cancellation);
+    const auto stage_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
+        MaintenanceClock::now() - stage_started).count();
     if (const auto* error = std::get_if<Error>(&written)) {
         DiscardStaging(staging);
         return *error;
@@ -1219,7 +1246,11 @@ Result<Success> Engine::Impl::RunCompactionLocked(const MaintenanceCancellation&
     PublishView();
     merge_bytes_written += artifact.staged_bytes;
     ++compactions_completed;
-    for (const auto& stale : superseded) QueueRecycle(stale);
+    last_merge_input_rows = input_rows;
+    last_merge_output_rows = artifact.node_count;
+    last_merge_input_graph_bytes = input_graph_bytes;
+    last_merge_stage_ns = static_cast<std::uint64_t>(stage_ns);
+    for (const auto& stale : superseded) QueueRecycle(stale.path, stale.graph_bytes);
     // Order matters: the new generation is live before its predecessor's files
     // are retired, and only a retired file can have its directory removed.
     for (const auto file : superseded_files) static_cast<void>(registry->Retire(file));
@@ -2056,6 +2087,21 @@ Result<EngineStats> Engine::Stats() const {
     stats.small_merges_skipped = impl.small_merges_skipped.load();
     stats.maintenance_workspace_peak_bytes = impl.maintenance_peak.load();
     stats.segments_pending_reclamation = impl.recycle_pending.load();
+    stats.pending_reclamation_graph_bytes = impl.recycle_graph_bytes.load();
+    stats.active_disk_segments = impl.manifest.segment_count;
+    for (std::uint32_t index = 0; index < impl.manifest.segment_count; ++index) {
+        const auto& segment = impl.manifest.segments[index];
+        if (!impl.options.preserve_base_on_merge || segment.kind != SegmentKind::base)
+            stats.merge_candidate_graph_bytes += segment.file_bytes;
+    }
+    stats.checkpoints_completed = impl.checkpoints_completed;
+    stats.last_checkpoint_captured_rows = impl.last_checkpoint_captured_rows;
+    stats.last_checkpoint_output_rows = impl.last_checkpoint_output_rows;
+    stats.last_merge_input_rows = impl.last_merge_input_rows;
+    stats.last_merge_output_rows = impl.last_merge_output_rows;
+    stats.last_merge_input_graph_bytes = impl.last_merge_input_graph_bytes;
+    stats.last_checkpoint_stage_ns = impl.last_checkpoint_stage_ns;
+    stats.last_merge_stage_ns = impl.last_merge_stage_ns;
     stats.wal_bytes_written = impl.wal_bytes_written;
     stats.checkpoint_bytes_written = impl.checkpoint_bytes_written;
     stats.merge_bytes_written = impl.merge_bytes_written;

@@ -198,6 +198,17 @@ struct EngineStats {
     std::uint64_t small_merges_skipped = 0;
     std::uint64_t maintenance_workspace_peak_bytes = 0;
     std::uint64_t segments_pending_reclamation = 0;
+    std::uint64_t pending_reclamation_graph_bytes = 0;
+    std::uint64_t active_disk_segments = 0;
+    std::uint64_t merge_candidate_graph_bytes = 0;
+    std::uint64_t checkpoints_completed = 0;
+    std::uint64_t last_checkpoint_captured_rows = 0;
+    std::uint64_t last_checkpoint_output_rows = 0;
+    std::uint64_t last_merge_input_rows = 0;
+    std::uint64_t last_merge_output_rows = 0;
+    std::uint64_t last_merge_input_graph_bytes = 0;
+    std::uint64_t last_checkpoint_stage_ns = 0;
+    std::uint64_t last_merge_stage_ns = 0;
     std::string last_maintenance_error;
     bool rebuild_budget_active = false;
 };

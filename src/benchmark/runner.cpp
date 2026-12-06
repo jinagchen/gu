@@ -452,8 +452,12 @@ class Phase {
 
     bool Sample(std::uint64_t sampled_ns) {
         JsonLine line(sample_buffer_);
-        if (const auto result = target_.Stats(); std::holds_alternative<EngineStats>(result)) {
-            const auto& stats = std::get<EngineStats>(result);
+        const auto stats_started = Clock::now();
+        const auto result = target_.Stats();
+        const auto stats_collection_ns = Elapsed(stats_started);
+        const auto* engine_stats = std::get_if<EngineStats>(&result);
+        if (engine_stats) {
+            const auto& stats = *engine_stats;
             report_.sampled_peak_pending_writes =
                 (std::max)(report_.sampled_peak_pending_writes, stats.pending_write_count);
             report_.sampled_peak_merge_backlog_bytes =
@@ -477,6 +481,44 @@ class Phase {
         line.Raw(",\"unavailable_reason\":");
         if (process_ok && job_ok) line.Raw("null");
         else line.Text("Process memory or current Job Object measurement unavailable");
+        if (engine_stats && options_.purpose == "measurement") {
+            const auto& stats = *engine_stats;
+            line.Raw(",\"engine\":{\"stats_collection_ns\":");
+            line.Decimal(stats_collection_ns);
+            const auto field = [&line](std::string_view key, std::uint64_t value) {
+                line.Raw(","); line.Text(key); line.Raw(":"); line.Decimal(value);
+            };
+            field("view_generation", stats.view_generation);
+            field("checkpoint_sequence", stats.checkpoint_sequence);
+            field("pending_write_count", stats.pending_write_count);
+            field("merge_backlog_bytes", stats.merge_backlog_bytes);
+            field("active_disk_segments", stats.active_disk_segments);
+            field("merge_candidate_graph_bytes", stats.merge_candidate_graph_bytes);
+            field("segments_pending_reclamation", stats.segments_pending_reclamation);
+            field("pending_reclamation_graph_bytes", stats.pending_reclamation_graph_bytes);
+            field("checkpoints_completed", stats.checkpoints_completed);
+            field("compactions_completed", stats.compactions_completed);
+            field("maintenance_failures", stats.maintenance_failures);
+            field("last_checkpoint_captured_rows", stats.last_checkpoint_captured_rows);
+            field("last_checkpoint_output_rows", stats.last_checkpoint_output_rows);
+            field("last_merge_input_rows", stats.last_merge_input_rows);
+            field("last_merge_output_rows", stats.last_merge_output_rows);
+            field("last_merge_input_graph_bytes", stats.last_merge_input_graph_bytes);
+            field("last_checkpoint_stage_ns", stats.last_checkpoint_stage_ns);
+            field("last_merge_stage_ns", stats.last_merge_stage_ns);
+            field("wal_bytes_written", stats.wal_bytes_written);
+            field("checkpoint_bytes_written", stats.checkpoint_bytes_written);
+            field("merge_bytes_written", stats.merge_bytes_written);
+            field("memory_accounted_bytes", stats.memory_accounted_bytes);
+            field("cache_resident_bytes", stats.cache_resident_bytes);
+            field("cache_hits", stats.cache_hits);
+            field("cache_misses", stats.cache_misses);
+            field("prefetch_submitted", stats.prefetch_submitted);
+            field("prefetch_consumed", stats.prefetch_consumed);
+            field("prefetch_ready_at_demand", stats.prefetch_ready_at_demand);
+            field("background_reads_submitted", stats.background_reads_submitted);
+            line.Raw("}");
+        }
         line.Raw("}\n");
         if (!sink_.WriteSample(line.View())) return false;
         report_.sample_log_bytes += line.View().size();

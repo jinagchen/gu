@@ -755,11 +755,15 @@ def validate_environment(run_dir, config, end_ns, complete):
     for row in rows:
         shape(row, ("schema_version", "protocol_version", "purpose", "run_id", "sampled_ns",
                     "private_bytes", "working_set_bytes", "kernel_peak_job_commit_bytes",
-                    "unavailable_reason"), " (resource sample)")
+                    "unavailable_reason"), " (resource sample)", optional=("engine",))
         same_run(row, config)
         sampled = u64(row["sampled_ns"])
         require(previous <= sampled <= end_ns, "Resource sample time mismatch")
         previous = sampled
+        if "engine" in row:
+            require(isinstance(row["engine"], dict) and row["engine"], "Invalid engine sample")
+            for value in row["engine"].values():
+                u64(value)
         unknown = False
         for key in ("private_bytes", "working_set_bytes", "kernel_peak_job_commit_bytes"):
             if row[key] is None:
