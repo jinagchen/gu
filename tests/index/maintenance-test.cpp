@@ -276,6 +276,17 @@ std::vector<VectorId> QueryIds(Engine& engine, const std::vector<float>& query,
     return ids;
 }
 
+bool HasSingleMatchWithDeltaScan(Engine& engine, const std::vector<float>& query,
+                                VectorId id, std::uint64_t expected_delta_records) {
+    SearchOptions options;
+    options.k = 1;
+    options.candidate_limit = 64;
+    const auto found = engine.Search(query, options);
+    const auto* result = std::get_if<SearchResult>(&found);
+    return result && result->neighbors.size() == 1 && result->neighbors.front().id == id &&
+           result->metrics.delta_records_scanned == expected_delta_records;
+}
+
 bool WaitFor(const std::function<bool()>& predicate, std::chrono::milliseconds timeout) {
     const auto deadline = std::chrono::steady_clock::now() + timeout;
     while (std::chrono::steady_clock::now() < deadline) {
@@ -441,7 +452,7 @@ void TestCheckpointTimesOutWhileStaged() {
     if (!engine) return;
     const auto stats = std::get<EngineStats>(engine->Stats());
     Require(stats.published_sequence == 1 && stats.checkpoint_sequence == 0 &&
-                stats.replayed_records == 1 && QueryIds(*engine, values, 1) == std::vector<VectorId>{id},
+                HasSingleMatchWithDeltaScan(*engine, values, id, 1),
             "restart recovers the confirmed write from the WAL");
     const auto retried = engine->Checkpoint(5s);
     const auto* receipt = std::get_if<CheckpointReceipt>(&retried);
@@ -479,7 +490,7 @@ void TestCheckpointFinishesAfterCurrentReplacement() {
     if (!engine) return;
     const auto stats = std::get<EngineStats>(engine->Stats());
     Require(stats.published_sequence == 1 && stats.checkpoint_sequence == 1 &&
-                stats.replayed_records == 0 && QueryIds(*engine, values, 1) == std::vector<VectorId>{id},
+                HasSingleMatchWithDeltaScan(*engine, values, id, 0),
             "restart opens the committed segment without replaying its WAL record");
 }
 
@@ -518,7 +529,7 @@ void TestCloseStopsMaintenanceBetweenTasks() {
     if (!engine) return;
     const auto stats = std::get<EngineStats>(engine->Stats());
     Require(stats.published_sequence == 1 && stats.checkpoint_sequence == 1 &&
-                stats.replayed_records == 0 && QueryIds(*engine, values, 1) == std::vector<VectorId>{id},
+                HasSingleMatchWithDeltaScan(*engine, values, id, 0),
             "restart after Close sees the completed checkpoint and no uncovered WAL record");
 }
 
@@ -792,6 +803,50 @@ void TestCompactionKeepsSubthresholdWalTail() {
     const auto tail = engine->Get(first + 2);
     const auto* stored = std::get_if<StoredVector>(&tail);
     Require(stored && stored->version == 3, "the WAL tail remains visible after compaction");
+}
+
+void TestCompactionMergesSmallestPair() {
+    using namespace std::chrono_literals;
+    auto fixture = Prepare("compaction-smallest-pair");
+    auto engine = OpenFixture(fixture, Options());
+    if (!engine) return;
+
+    constexpr VectorId first_id = 941000;
+    VectorId id = first_id;
+    for (const auto rows : {4u, 12u, 4u}) {
+        for (std::uint32_t row = 0; row < rows; ++row, ++id)
+            Require(std::holds_alternative<WriteReceipt>(
+                        engine->Insert(id, FarVector(fixture, static_cast<std::uint32_t>(id - first_id)),
+                                       WriteOptions{})),
+                    "fixture confirms its write");
+        Require(std::holds_alternative<CheckpointReceipt>(engine->Checkpoint(5s)),
+                "fixture publishes one increment");
+    }
+    Require(!AsError(engine->Close()), "fixture closes before compaction");
+
+    auto options = PolicyOptions(8, 3, false, 0);
+    options.preserve_base_on_merge = true;
+    engine = OpenFixture(fixture, options);
+    if (!engine) return;
+    Require(WaitFor([&] {
+                const auto stats = engine->Stats();
+                const auto* value = std::get_if<EngineStats>(&stats);
+                return value && value->compactions_completed == 1;
+            }, 5s),
+            "background compaction frees a slot");
+    const auto state = engine->Stats();
+    const auto* stats = std::get_if<EngineStats>(&state);
+    Require(stats && stats->last_merge_input_rows == 8 && stats->active_disk_segments == 3,
+            "compaction combines both four-row segments and preserves the base and larger run");
+    Require(!AsError(engine->Close()), "compacted index closes");
+    engine = OpenFixture(fixture, Options());
+    if (!engine) return;
+    for (auto written = first_id; written < id; ++written) {
+        const auto read = engine->Get(written);
+        const auto* stored = std::get_if<StoredVector>(&read);
+        Require(stored && stored->version == written - first_id + 1,
+                "each confirmed version survives the partial merge and restart");
+    }
 }
 
 void TestCheckpointPublishesWithoutChangingAnswers() {
@@ -2030,8 +2085,11 @@ void TestMaintenancePolicyAblation() {
     // Flush only: the segment count grows without bound; the only rule that
     // keeps it in check is the merge.
     results.push_back(RunPolicy("flush", PolicyOptions(8, 15, true, 0), rounds, true, false));
-    // The shipped policy.
-    results.push_back(RunPolicy("flush+merge", PolicyOptions(8, 2, true, 0), rounds, true, true));
+    // The directory assertion covers staged and retired segments as well as
+    // the active view, so configure that limit separately.
+    auto bounded = PolicyOptions(8, 2, true, 0);
+    bounded.resources.max_disk_segments = 5;
+    results.push_back(RunPolicy("flush+merge", bounded, rounds, true, true));
     // Ablation: a minimum merge size larger than the whole data set, so every
     // merge is refused and the segment budget stops being enforced.
     results.push_back(RunPolicy("min-6MiB", PolicyOptions(8, 2, true, 6u << 20), rounds, true,
@@ -2296,9 +2354,11 @@ void TestSustainedWriteRate() {
     const std::uint64_t record_bytes = DeltaRecordBytes(8);
     const std::uint32_t declared = 200;
     const auto think = std::chrono::milliseconds(1);
+    auto bounded = PolicyOptions(8, 2, true, 0);
+    bounded.resources.max_disk_segments = 5;
     std::vector<RateResult> results;
     for (const std::uint32_t rate : {50u, 100u, 200u, 400u})
-        results.push_back(RunAtRate(std::to_string(rate), PolicyOptions(8, 2, true, 0), rate,
+        results.push_back(RunAtRate(std::to_string(rate), bounded, rate,
                                     std::chrono::seconds(3), true, think));
     // Same declared rate with maintenance off: the backlog is then the whole
     // stream, which is what "bounded" is being contrasted with.
@@ -2307,7 +2367,7 @@ void TestSustainedWriteRate() {
     // A reader that never pauses: the worst case for a writer that needs the
     // same lock. Reported rather than asserted, because the point is to show the
     // cost of no think time, not to claim the stream holds its rate.
-    results.push_back(RunAtRate("declared-tight", PolicyOptions(8, 2, true, 0), declared,
+    results.push_back(RunAtRate("declared-tight", bounded, declared,
                                 std::chrono::seconds(2), true, std::chrono::milliseconds(0)));
     const RateResult& tight = results.back();
 
@@ -2465,6 +2525,7 @@ int main(int argc, char** argv) {
     run("CheckpointPublicationFailureBoundaries", &TestCheckpointPublicationFailureBoundaries);
     run("MaintenanceDrainsFullManifest", &TestMaintenanceDrainsFullManifest);
     run("CompactionKeepsSubthresholdWalTail", &TestCompactionKeepsSubthresholdWalTail);
+    run("CompactionMergesSmallestPair", &TestCompactionMergesSmallestPair);
     run("RestartAfterCheckpointDoesNotReplay", &TestRestartAfterCheckpointDoesNotReplay);
     run("MergesKeepSegmentsBounded", &TestMergesKeepSegmentsBounded);
     run("MergeSurvivesRestart", &TestMergeSurvivesRestart);

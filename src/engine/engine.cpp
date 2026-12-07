@@ -481,6 +481,7 @@ struct Engine::Impl {
         Impl& engine;
         ~RestoreQueryBudget() noexcept;
     };
+    std::uint64_t MaintenanceRowLimit() const noexcept;
     Result<std::shared_ptr<const BudgetReservation>> ReserveMaintenance(std::uint64_t rows);
     void MaintenanceLoop();
 };
@@ -728,24 +729,33 @@ Engine::Impl::RestoreQueryBudget::~RestoreQueryBudget() noexcept {
     }
 }
 
+constexpr auto kMaintenanceFixedBytes = std::uint64_t{2} << 20;
+
+std::uint64_t MaintenanceBytesPerRow(const Manifest& manifest) noexcept {
+    return std::uint64_t{manifest.layout.row_bytes} +
+           2 * std::uint64_t{manifest.dimension} * sizeof(float) +
+           5 * std::uint64_t{manifest.layout.max_degree} * sizeof(GraphEdge) + 512;
+}
+
+std::uint64_t Engine::Impl::MaintenanceRowLimit() const noexcept {
+    const auto limit = options.rebuild_memory
+        ? (std::min)(options.rebuild_memory->workspace_bytes, options.resources.background_workspace_bytes)
+        : options.memory.workspace_bytes;
+    return limit < kMaintenanceFixedBytes ? 0 :
+        (limit - kMaintenanceFixedBytes) / MaintenanceBytesPerRow(manifest);
+}
+
 Result<std::shared_ptr<const BudgetReservation>> Engine::Impl::ReserveMaintenance(
     std::uint64_t rows) {
     if (!reclamation_scan_complete)
         return Failure(ErrorCode::resource_exhausted,
                        "Maintenance requires a complete segment directory scan");
-    const auto per_row = std::uint64_t{manifest.layout.row_bytes} +
-        2 * std::uint64_t{manifest.dimension} * sizeof(float) +
-        5 * std::uint64_t{manifest.layout.max_degree} * sizeof(GraphEdge) + 512;
-    constexpr auto fixed_bytes = std::uint64_t{2} << 20;
-    const auto limit = options.rebuild_memory
-        ? (std::min)(options.rebuild_memory->workspace_bytes, options.resources.background_workspace_bytes)
-        : options.memory.workspace_bytes;
-    if (limit < fixed_bytes || rows > (limit - fixed_bytes) / per_row)
+    if (rows > MaintenanceRowLimit())
         return Failure(ErrorCode::resource_exhausted,
                        "Maintenance output exceeds the configured workspace budget");
-    const auto estimate = fixed_bytes + rows * per_row;
+    const auto estimate = kMaintenanceFixedBytes + rows * MaintenanceBytesPerRow(manifest);
     const auto disk_per_row = std::uint64_t{manifest.layout.row_bytes} + kVersionRecordBytes;
-    const auto disk_bytes = fixed_bytes + rows * disk_per_row;
+    const auto disk_bytes = kMaintenanceFixedBytes + rows * disk_per_row;
     std::error_code disk_error;
     const auto disk = std::filesystem::space(directory, disk_error);
     if (disk_error)
@@ -1078,34 +1088,29 @@ Result<Success> Engine::Impl::RunCompactionLocked(const MaintenanceCancellation&
                                "No eligible segment pair fits the manifest slot limit");
             return Success{};
         }
-        std::size_t first = 0;
-        std::size_t last = eligible.size();
-        using Reservation = std::shared_ptr<const BudgetReservation>;
-        const auto reserve_group = [&]() -> Result<Reservation> {
-            if (auto error = cancellation.Check()) return *error;
-            std::uint64_t rows = 0;
-            for (auto index = first; index < last; ++index)
-                rows += manifest.segments[eligible[index]].node_count;
-            if (options.preserve_base_on_merge &&
-                rows > kMaxAdjacencyWork / manifest.dimension / rows)
-                return Failure(ErrorCode::resource_exhausted, "Compaction group exceeds the graph work bound");
-            return ReserveMaintenance(rows);
-        };
-        auto reserved = reserve_group();
         if (options.preserve_base_on_merge) {
-            // Try smaller adjacent groups, newest first, if this group cannot fit.
-            while (const auto* error = std::get_if<Error>(&reserved)) {
-                if (error->code != ErrorCode::resource_exhausted) break;
-                if (last - first > 2) {
-                    ++first;
-                } else if (first > 0 && last - first == 2) {
-                    --last;
-                    if (last < 2) break;
-                    first = 0;
-                } else break;
-                reserved = reserve_group();
-            }
+            // Fold the smallest runs first. Merging every run that happens to
+            // fit keeps rewriting the largest run and leaves fewer ways to
+            // free a slot once that run reaches the workspace limit.
+            std::stable_sort(eligible.begin(), eligible.end(), [&](auto left, auto right) {
+                return manifest.segments[left].node_count < manifest.segments[right].node_count;
+            });
+            eligible.resize(2);
         }
+        std::uint64_t rows = 0;
+        for (const auto index : eligible) rows += manifest.segments[index].node_count;
+        if (options.preserve_base_on_merge &&
+            (rows > MaintenanceRowLimit() ||
+             rows > kMaxAdjacencyWork / manifest.dimension / rows)) {
+            // At the soft target we can still checkpoint another run. A newly
+            // published run may form a pair that fits with one of these runs.
+            if (!CheckpointNeedsMerge(manifest.segment_count)) return Success{};
+            return Failure(ErrorCode::resource_exhausted,
+                           "No eligible segment pair fits the maintenance budget");
+        }
+        using Reservation = std::shared_ptr<const BudgetReservation>;
+        if (auto error = cancellation.Check()) return *error;
+        auto reserved = ReserveMaintenance(rows);
         if (const auto* error = std::get_if<Error>(&reserved)) return *error;
         workspace = std::get<Reservation>(std::move(reserved));
         materialized = manifest.checkpoint_sequence;
@@ -1117,8 +1122,8 @@ Result<Success> Engine::Impl::RunCompactionLocked(const MaintenanceCancellation&
         source_view = view;
         source_view.segment_count = 0;
         source = access;
-        for (auto index = first; index < last; ++index) {
-            const auto& segment = manifest.segments[eligible[index]];
+        for (const auto index : eligible) {
+            const auto& segment = manifest.segments[index];
             compacted.insert(segment.id);
             superseded.push_back({directory / "segments" / FormatUuid(segment.uuid),
                                   segment.file_bytes});
