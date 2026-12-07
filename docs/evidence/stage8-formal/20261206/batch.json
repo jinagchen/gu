@@ -1,0 +1,802 @@
+{
+  "suite": "main",
+  "created_utc": "2026-12-06T09:27:08.608613+00:00",
+  "source": "D:\\recallflow-maintenance-20261206\\source",
+  "steps": [
+    {
+      "name": "hardware",
+      "argv": [
+        "powershell.exe",
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+        "$ErrorActionPreference='Stop'; Get-CimInstance Win32_OperatingSystem | Format-List Caption,Version,BuildNumber,TotalVisibleMemorySize; Get-CimInstance Win32_Processor | Format-List Name,NumberOfLogicalProcessors; Get-CimInstance Win32_LogicalDisk | Format-Table DeviceID,FileSystem,FreeSpace,Size; Get-PhysicalDisk | Format-Table FriendlyName,BusType,MediaType,Size"
+      ],
+      "started_utc": "2026-12-06T09:27:09.126956+00:00",
+      "log": "hardware.log",
+      "exit_code": 0,
+      "ended_utc": "2026-12-06T09:27:13.806583+00:00"
+    },
+    {
+      "name": "configure",
+      "argv": [
+        "C:\\Program Files\\Microsoft Visual Studio\\2022\\Community\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe",
+        "-S",
+        "D:\\recallflow-maintenance-20261206\\source",
+        "-B",
+        "D:\\recallflow-maintenance-20261206\\main-batch\\build",
+        "-G",
+        "Visual Studio 17 2022",
+        "-A",
+        "x64",
+        "-DAGENT_IO_BOOST_INCLUDE=D:\\recallflow-acceptance-98c2ecb177\\offline-package\\vendor\\boost",
+        "-DAGENT_IO_TEST_PYTHON=D:\\recallflow-acceptance-98c2ecb177\\agent-venv\\Scripts\\python.exe",
+        "-DAGENT_IO_AGENT_TEST_PYTHON=D:\\recallflow-local-20261206-190615a\\agent-venv\\Scripts\\python.exe"
+      ],
+      "started_utc": "2026-12-06T09:27:13.810584+00:00",
+      "log": "configure.log",
+      "exit_code": 0,
+      "ended_utc": "2026-12-06T09:27:17.426661+00:00"
+    },
+    {
+      "name": "build-Debug",
+      "argv": [
+        "C:\\Program Files\\Microsoft Visual Studio\\2022\\Community\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe",
+        "--build",
+        "D:\\recallflow-maintenance-20261206\\main-batch\\build",
+        "--config",
+        "Debug"
+      ],
+      "started_utc": "2026-12-06T09:27:17.428802+00:00",
+      "log": "build-Debug.log",
+      "exit_code": 0,
+      "ended_utc": "2026-12-06T09:28:14.625306+00:00"
+    },
+    {
+      "name": "ctest-Debug",
+      "argv": [
+        "C:\\Program Files\\Microsoft Visual Studio\\2022\\Community\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\ctest.exe",
+        "--test-dir",
+        "D:\\recallflow-maintenance-20261206\\main-batch\\build",
+        "-C",
+        "Debug",
+        "--output-on-failure",
+        "--no-tests=error"
+      ],
+      "started_utc": "2026-12-06T09:28:14.626307+00:00",
+      "log": "ctest-Debug.log",
+      "exit_code": 0,
+      "ended_utc": "2026-12-06T09:30:45.024231+00:00"
+    },
+    {
+      "name": "build-Release",
+      "argv": [
+        "C:\\Program Files\\Microsoft Visual Studio\\2022\\Community\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe",
+        "--build",
+        "D:\\recallflow-maintenance-20261206\\main-batch\\build",
+        "--config",
+        "Release"
+      ],
+      "started_utc": "2026-12-06T09:30:45.025237+00:00",
+      "log": "build-Release.log",
+      "exit_code": 0,
+      "ended_utc": "2026-12-06T09:32:03.088952+00:00"
+    },
+    {
+      "name": "ctest-Release",
+      "argv": [
+        "C:\\Program Files\\Microsoft Visual Studio\\2022\\Community\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\ctest.exe",
+        "--test-dir",
+        "D:\\recallflow-maintenance-20261206\\main-batch\\build",
+        "-C",
+        "Release",
+        "--output-on-failure",
+        "--no-tests=error"
+      ],
+      "started_utc": "2026-12-06T09:32:03.090960+00:00",
+      "log": "ctest-Release.log",
+      "exit_code": 0,
+      "ended_utc": "2026-12-06T09:33:56.373045+00:00"
+    },
+    {
+      "name": "pilot-001",
+      "argv": [
+        "D:\\recallflow-acceptance-98c2ecb177\\agent-venv\\Scripts\\python.exe",
+        "D:\\recallflow-maintenance-20261206\\source\\tools\\benchmark\\run-competition.py",
+        "--run",
+        "D:\\recallflow-maintenance-20261206\\main-batch\\pilot-001",
+        "--run-id",
+        "pilot-001",
+        "--dataset",
+        "D:\\recallflow-acceptance-98c2ecb177\\sift1m-mirror",
+        "--binaries",
+        "D:\\recallflow-maintenance-20261206\\main-batch\\build\\Release",
+        "--diskann",
+        "C:\\Users\\<USER>\\Desktop\\个人\\操作系统比赛\\build\\deps\\DiskANN\\x64\\Release\\build_disk_index.exe",
+        "--percent",
+        "15",
+        "--workers",
+        "8",
+        "--rate",
+        "10",
+        "--read-percent",
+        "80",
+        "--duration-ms",
+        "240000",
+        "--warmup-ms",
+        "0",
+        "--seed",
+        "20261128",
+        "--backend",
+        "windows_iocp",
+        "--cache",
+        "clock",
+        "--prefetch",
+        "4",
+        "--candidates",
+        "64",
+        "--fixed-checkpoint",
+        "--checkpoint-rows",
+        "96",
+        "--segment-budget",
+        "4",
+        "--build-mib",
+        "4096",
+        "--build-threads",
+        "6",
+        "--registration",
+        "D:\\recallflow-maintenance-20261206\\main-batch\\registrations\\pilot.json"
+      ],
+      "started_utc": "2026-12-06T09:33:56.379609+00:00",
+      "log": "pilot-001.log",
+      "exit_code": 0,
+      "ended_utc": "2026-12-06T09:41:29.595496+00:00"
+    },
+    {
+      "name": "pilot-001-diagnostics",
+      "argv": [
+        "D:\\recallflow-acceptance-98c2ecb177\\agent-venv\\Scripts\\python.exe",
+        "D:\\recallflow-maintenance-20261206\\source\\tools\\benchmark\\performance_diagnostics.py",
+        "--run",
+        "D:\\recallflow-maintenance-20261206\\main-batch\\pilot-001",
+        "--output",
+        "D:\\recallflow-maintenance-20261206\\main-batch\\pilot-001\\diagnostics.json"
+      ],
+      "started_utc": "2026-12-06T09:41:29.600196+00:00",
+      "log": "pilot-001-diagnostics.log",
+      "exit_code": 0,
+      "ended_utc": "2026-12-06T09:41:29.855723+00:00"
+    },
+    {
+      "name": "formal-001",
+      "argv": [
+        "D:\\recallflow-acceptance-98c2ecb177\\agent-venv\\Scripts\\python.exe",
+        "D:\\recallflow-maintenance-20261206\\source\\tools\\benchmark\\run-competition.py",
+        "--run",
+        "D:\\recallflow-maintenance-20261206\\main-batch\\formal-001",
+        "--run-id",
+        "formal-001",
+        "--dataset",
+        "D:\\recallflow-acceptance-98c2ecb177\\sift1m-mirror",
+        "--binaries",
+        "D:\\recallflow-maintenance-20261206\\main-batch\\build\\Release",
+        "--diskann",
+        "C:\\Users\\<USER>\\Desktop\\个人\\操作系统比赛\\build\\deps\\DiskANN\\x64\\Release\\build_disk_index.exe",
+        "--percent",
+        "15",
+        "--workers",
+        "8",
+        "--rate",
+        "10",
+        "--read-percent",
+        "80",
+        "--duration-ms",
+        "1800000",
+        "--warmup-ms",
+        "0",
+        "--seed",
+        "20261128",
+        "--backend",
+        "windows_iocp",
+        "--cache",
+        "clock",
+        "--prefetch",
+        "4",
+        "--candidates",
+        "64",
+        "--fixed-checkpoint",
+        "--checkpoint-rows",
+        "96",
+        "--segment-budget",
+        "4",
+        "--build-mib",
+        "4096",
+        "--build-threads",
+        "6",
+        "--registration",
+        "D:\\recallflow-maintenance-20261206\\main-batch\\registrations\\formal.json",
+        "--formal"
+      ],
+      "started_utc": "2026-12-06T09:41:29.919667+00:00",
+      "log": "formal-001.log",
+      "exit_code": 0,
+      "ended_utc": "2026-12-06T10:16:19.079394+00:00"
+    },
+    {
+      "name": "formal-001-diagnostics",
+      "argv": [
+        "D:\\recallflow-acceptance-98c2ecb177\\agent-venv\\Scripts\\python.exe",
+        "D:\\recallflow-maintenance-20261206\\source\\tools\\benchmark\\performance_diagnostics.py",
+        "--run",
+        "D:\\recallflow-maintenance-20261206\\main-batch\\formal-001",
+        "--output",
+        "D:\\recallflow-maintenance-20261206\\main-batch\\formal-001\\diagnostics.json"
+      ],
+      "started_utc": "2026-12-06T10:16:19.083394+00:00",
+      "log": "formal-001-diagnostics.log",
+      "exit_code": 0,
+      "ended_utc": "2026-12-06T10:16:19.681759+00:00"
+    },
+    {
+      "name": "formal-002",
+      "argv": [
+        "D:\\recallflow-acceptance-98c2ecb177\\agent-venv\\Scripts\\python.exe",
+        "D:\\recallflow-maintenance-20261206\\source\\tools\\benchmark\\run-competition.py",
+        "--run",
+        "D:\\recallflow-maintenance-20261206\\main-batch\\formal-002",
+        "--run-id",
+        "formal-002",
+        "--dataset",
+        "D:\\recallflow-acceptance-98c2ecb177\\sift1m-mirror",
+        "--binaries",
+        "D:\\recallflow-maintenance-20261206\\main-batch\\build\\Release",
+        "--diskann",
+        "C:\\Users\\<USER>\\Desktop\\个人\\操作系统比赛\\build\\deps\\DiskANN\\x64\\Release\\build_disk_index.exe",
+        "--percent",
+        "15",
+        "--workers",
+        "8",
+        "--rate",
+        "10",
+        "--read-percent",
+        "80",
+        "--duration-ms",
+        "1800000",
+        "--warmup-ms",
+        "0",
+        "--seed",
+        "20261128",
+        "--backend",
+        "windows_iocp",
+        "--cache",
+        "clock",
+        "--prefetch",
+        "4",
+        "--candidates",
+        "64",
+        "--fixed-checkpoint",
+        "--checkpoint-rows",
+        "96",
+        "--segment-budget",
+        "4",
+        "--build-mib",
+        "4096",
+        "--build-threads",
+        "6",
+        "--registration",
+        "D:\\recallflow-maintenance-20261206\\main-batch\\registrations\\formal.json",
+        "--formal"
+      ],
+      "started_utc": "2026-12-06T10:16:19.770263+00:00",
+      "log": "formal-002.log",
+      "exit_code": 0,
+      "ended_utc": "2026-12-06T10:50:02.258310+00:00"
+    },
+    {
+      "name": "formal-002-diagnostics",
+      "argv": [
+        "D:\\recallflow-acceptance-98c2ecb177\\agent-venv\\Scripts\\python.exe",
+        "D:\\recallflow-maintenance-20261206\\source\\tools\\benchmark\\performance_diagnostics.py",
+        "--run",
+        "D:\\recallflow-maintenance-20261206\\main-batch\\formal-002",
+        "--output",
+        "D:\\recallflow-maintenance-20261206\\main-batch\\formal-002\\diagnostics.json"
+      ],
+      "started_utc": "2026-12-06T10:50:02.261311+00:00",
+      "log": "formal-002-diagnostics.log",
+      "exit_code": 0,
+      "ended_utc": "2026-12-06T10:50:02.818891+00:00"
+    },
+    {
+      "name": "formal-003",
+      "argv": [
+        "D:\\recallflow-acceptance-98c2ecb177\\agent-venv\\Scripts\\python.exe",
+        "D:\\recallflow-maintenance-20261206\\source\\tools\\benchmark\\run-competition.py",
+        "--run",
+        "D:\\recallflow-maintenance-20261206\\main-batch\\formal-003",
+        "--run-id",
+        "formal-003",
+        "--dataset",
+        "D:\\recallflow-acceptance-98c2ecb177\\sift1m-mirror",
+        "--binaries",
+        "D:\\recallflow-maintenance-20261206\\main-batch\\build\\Release",
+        "--diskann",
+        "C:\\Users\\<USER>\\Desktop\\个人\\操作系统比赛\\build\\deps\\DiskANN\\x64\\Release\\build_disk_index.exe",
+        "--percent",
+        "15",
+        "--workers",
+        "8",
+        "--rate",
+        "10",
+        "--read-percent",
+        "80",
+        "--duration-ms",
+        "1800000",
+        "--warmup-ms",
+        "0",
+        "--seed",
+        "20261128",
+        "--backend",
+        "windows_iocp",
+        "--cache",
+        "clock",
+        "--prefetch",
+        "4",
+        "--candidates",
+        "64",
+        "--fixed-checkpoint",
+        "--checkpoint-rows",
+        "96",
+        "--segment-budget",
+        "4",
+        "--build-mib",
+        "4096",
+        "--build-threads",
+        "6",
+        "--registration",
+        "D:\\recallflow-maintenance-20261206\\main-batch\\registrations\\formal.json",
+        "--formal"
+      ],
+      "started_utc": "2026-12-06T10:50:02.900805+00:00",
+      "log": "formal-003.log",
+      "exit_code": 0,
+      "ended_utc": "2026-12-06T11:23:23.178004+00:00"
+    },
+    {
+      "name": "formal-003-diagnostics",
+      "argv": [
+        "D:\\recallflow-acceptance-98c2ecb177\\agent-venv\\Scripts\\python.exe",
+        "D:\\recallflow-maintenance-20261206\\source\\tools\\benchmark\\performance_diagnostics.py",
+        "--run",
+        "D:\\recallflow-maintenance-20261206\\main-batch\\formal-003",
+        "--output",
+        "D:\\recallflow-maintenance-20261206\\main-batch\\formal-003\\diagnostics.json"
+      ],
+      "started_utc": "2026-12-06T11:23:23.182003+00:00",
+      "log": "formal-003-diagnostics.log",
+      "exit_code": 0,
+      "ended_utc": "2026-12-06T11:23:23.766388+00:00"
+    }
+  ],
+  "runs": [
+    {
+      "case": "pilot",
+      "repeat": 1,
+      "directory": "pilot-001",
+      "verdict": "pass",
+      "exit_code": 0,
+      "evidence": {
+        "registration.json": {
+          "sha256": "ae8a430219a9cf4fd9c14d7015274a1522fd55de1b74754324e0399d23e8b75b",
+          "bytes": 2053
+        },
+        "run-config.json": {
+          "sha256": "db3b2d3ceb9c44932ee4665a2c672cd627fcb13a3f101a8a56707a54cf790fbf",
+          "bytes": 2611
+        },
+        "effective-config.json": {
+          "sha256": "e71aeb695737d01bff1f2027ad5ac6c007871b5ae345289ed13f3dd06fbcac30",
+          "bytes": 2650
+        },
+        "environment.json": {
+          "sha256": "18267d8a8ab1c27f8edccd283c9aca421b31d530de6807c3f0b6ca5a390164e6",
+          "bytes": 2354
+        },
+        "trace.jsonl": {
+          "sha256": "888e9ca2e2edcf8e612e7fb7182c3b21ed727dbd66a8613e0c1be40744ff72d1",
+          "bytes": 471696
+        },
+        "queries.jsonl": {
+          "sha256": "d2d7bb9cfaf11ffae072eb3a72b26be1c56aacd9a54efb837eedebb373f07483",
+          "bytes": 1673226
+        },
+        "writes.jsonl": {
+          "sha256": "319e6d24748567b922aacfbcfeeb5ccb85cd8b805a170019102cb0df61e109e9",
+          "bytes": 207424
+        },
+        "receipts.jsonl": {
+          "sha256": "319e6d24748567b922aacfbcfeeb5ccb85cd8b805a170019102cb0df61e109e9",
+          "bytes": 207424
+        },
+        "samples.jsonl": {
+          "sha256": "e378c81b1d67251fce74256d6c50ef869d2b3ab2d6c67b6ee974693b6182c856",
+          "bytes": 2580911
+        },
+        "ground-truth.jsonl": {
+          "sha256": "c0d3ba67012e21db67e4580998d4e780222682182ba9aa15568b53bade6a2c10",
+          "bytes": 673995
+        },
+        "counters.json": {
+          "sha256": "8a68f64d8ec98620af998a183fafcb933ba9f1cad1aff36948c24853f3a365e0",
+          "bytes": 1030
+        },
+        "summary.json": {
+          "sha256": "8bd4da4bf32fc610bb4ac13757857435bca4a0b8e2adc877fa82da19ce5843b2",
+          "bytes": 8807
+        },
+        "evaluation.json": {
+          "sha256": "644e8fd896fd2f42550a3261612b2a595a8974b84e4b315a99fef80ac5ae4b58",
+          "bytes": 413311
+        },
+        "competition.json": {
+          "sha256": "c648dfa87613407400d62847a2c14a64b0c7a7ef77963c05e9f26c88664702c5",
+          "bytes": 2865
+        },
+        "build-report.json": {
+          "sha256": "25fc23e62e69411faf6f111c490b4eb03660dd28f677eda4b4ff180b5f86a0ce",
+          "bytes": 752
+        },
+        "latest-receipts.jsonl": {
+          "sha256": "3e774afde2e27294490e6f491b0e47e07f3a0ee492d4fdca9bd8ff6d8bac8b97",
+          "bytes": 25458
+        },
+        "diskann-job.json": {
+          "sha256": "b47a421fba65f9abb5f538e8f0f962800212a357933c02ec9b27d2b5e3f12abe",
+          "bytes": 327
+        },
+        "convert-job.json": {
+          "sha256": "787d704320736be01e1bd6ef98b4e81a1bdb32dbcdcb345fc98593c5f62183a8",
+          "bytes": 318
+        },
+        "online-job.json": {
+          "sha256": "d87ccd3fe67357bd0d5cd504919dcbe4c4ce724b7bbdab7526b96dafec17e6f5",
+          "bytes": 319
+        },
+        "recover-job.json": {
+          "sha256": "ea9473935b978c33dc5f6c0c7d233ed001e02a37e878ceb10cae68f493899600",
+          "bytes": 317
+        },
+        "recover.log": {
+          "sha256": "e146b05b69da626169018592a22a33c825bccca7d1f466c60e5c583c5d01c8b3",
+          "bytes": 104
+        },
+        "diagnostics.json": {
+          "sha256": "35bd2b7e7d1f9c0d86e7b6e58cfddce3c628d73f41c903ce6530b671934ce6d3",
+          "bytes": 15589
+        }
+      }
+    },
+    {
+      "case": "formal",
+      "repeat": 1,
+      "directory": "formal-001",
+      "verdict": "pass",
+      "exit_code": 0,
+      "evidence": {
+        "registration.json": {
+          "sha256": "b0cab0e05e74e0cc27976228e3084af74370cd3c22482fb9d552822e807b45c2",
+          "bytes": 2053
+        },
+        "run-config.json": {
+          "sha256": "6cb8ec80a3fcd184ea47be9f7065910e610f822a6ed8269db5482b1744f195f3",
+          "bytes": 2616
+        },
+        "effective-config.json": {
+          "sha256": "9ff54107cdbd13a1964f62e48d481b9c917114177a028cf29456cc5382d1a1a6",
+          "bytes": 2655
+        },
+        "environment.json": {
+          "sha256": "d5e96a5a35d5f72b47f642550ae81c57bf825f5dea657e94934ab862853f6f39",
+          "bytes": 2357
+        },
+        "trace.jsonl": {
+          "sha256": "727b0c2528cd933efa9c46cebca5b483560ae147ef12e99a63ea2cdf4297f852",
+          "bytes": 3589509
+        },
+        "queries.jsonl": {
+          "sha256": "21b040a42e502baf9038b9069f97803a631cbe49ea8ac34081fd605752fd1bcc",
+          "bytes": 12638005
+        },
+        "writes.jsonl": {
+          "sha256": "7d92485bd8ab79d81c95309ebddf3500af7718046d7d683e5d51f604b410ccac",
+          "bytes": 1578088
+        },
+        "receipts.jsonl": {
+          "sha256": "7d92485bd8ab79d81c95309ebddf3500af7718046d7d683e5d51f604b410ccac",
+          "bytes": 1578088
+        },
+        "samples.jsonl": {
+          "sha256": "2a301eeaed4de8c6a37795744813f26fd89bb1cb23bfa5b637a6de7f6a95d1eb",
+          "bytes": 19991689
+        },
+        "ground-truth.jsonl": {
+          "sha256": "e5be445aa623c07e8377fec0adcc81ab10f16b049a77f9b469654ed1206e7935",
+          "bytes": 5095255
+        },
+        "counters.json": {
+          "sha256": "d176f14572d5ad200af390c5e5cca8cc283a5f46cf4992d0c2eeebb7e77266dd",
+          "bytes": 1053
+        },
+        "summary.json": {
+          "sha256": "1dfaa4fb5bbf4728f3f999e0895b3a38031efcd4963c6f65dae690341a7d65cb",
+          "bytes": 8887
+        },
+        "evaluation.json": {
+          "sha256": "1e795e41a0f6a187e5042abff5dcadaa5754ad689f737da79fe530d509dd76b8",
+          "bytes": 3118111
+        },
+        "competition.json": {
+          "sha256": "a4967c3445dc6a17c77e87e28b162d90a254951d0dac36533cd4006f675f3789",
+          "bytes": 2923
+        },
+        "build-report.json": {
+          "sha256": "6427d8a7911f01c783fde90a28077efc8e80b37dcbb25f9e1f8777e2397ac595",
+          "bytes": 755
+        },
+        "latest-receipts.jsonl": {
+          "sha256": "9e8496b02aa23c57b65eabe0ab888fa36ff381413763fe0d2bbbda59fa25f581",
+          "bytes": 197242
+        },
+        "diskann-job.json": {
+          "sha256": "ec603ddbe732b0c2581ae7f1da0508c9741551957c3d77e143a83f8d12797974",
+          "bytes": 327
+        },
+        "convert-job.json": {
+          "sha256": "a14f527354cdc087d51a4223e8a2b33ebcd0608a78a3ab0e914e2cb108b60349",
+          "bytes": 318
+        },
+        "online-job.json": {
+          "sha256": "aed64d4b41ec166bd1b8e2d3954e2cac95c6c7c8a5ad97de17aaf45c24a874d8",
+          "bytes": 320
+        },
+        "recover-job.json": {
+          "sha256": "d846cadd578c388fd52442e24946fdbf3553eb72b80850874736fd075f030877",
+          "bytes": 317
+        },
+        "recover.log": {
+          "sha256": "07cd6cf8d8d0270bbc448834e3381ed56d969df918164147aeb4dc638a854bc7",
+          "bytes": 107
+        },
+        "diagnostics.json": {
+          "sha256": "ee70245d3f26b0f9c1aec2c96a410cbaecbf89bdd99280a9f525090790900721",
+          "bytes": 108471
+        }
+      }
+    },
+    {
+      "case": "formal",
+      "repeat": 2,
+      "directory": "formal-002",
+      "verdict": "pass",
+      "exit_code": 0,
+      "evidence": {
+        "registration.json": {
+          "sha256": "9772c1ba658c783f23ffe463789bd65e3fb299d06784e577e60e3f79f7d27e00",
+          "bytes": 2053
+        },
+        "run-config.json": {
+          "sha256": "a0db88709d060ffbef3b3473f0cc7651fddde60cc6c892687e524653c065ab7d",
+          "bytes": 2616
+        },
+        "effective-config.json": {
+          "sha256": "1c787e9df32bc119a486bdef7af26803a5c1e3a522ef586fff475f62f769da93",
+          "bytes": 2655
+        },
+        "environment.json": {
+          "sha256": "2be11ca3b25ab8e6f50990d263805ba3d17db92301b9cc7732958e58b6b19d8a",
+          "bytes": 2357
+        },
+        "trace.jsonl": {
+          "sha256": "9b6d44274d1f46cfc7e4ab5c161c186b37fef4ea70f09ad7233a6367fa14b116",
+          "bytes": 3589509
+        },
+        "queries.jsonl": {
+          "sha256": "0cd0bcf02048920e0ffe1e12b716a6a3092de76a8a5cc83f4c7a9801f51281e7",
+          "bytes": 12638026
+        },
+        "writes.jsonl": {
+          "sha256": "7b52a86529d43e41339059fefd76e63c9dd73e6a6d04904a0c83fc13e173a84a",
+          "bytes": 1578088
+        },
+        "receipts.jsonl": {
+          "sha256": "7b52a86529d43e41339059fefd76e63c9dd73e6a6d04904a0c83fc13e173a84a",
+          "bytes": 1578088
+        },
+        "samples.jsonl": {
+          "sha256": "ff6a3e73d6c0b23682dde4894cd5eccde11cd74e000f219b0ebea941111ba9e8",
+          "bytes": 19957223
+        },
+        "ground-truth.jsonl": {
+          "sha256": "af3e5047069048bc0e657f444563a0102115da319ece2e6e9b9a478958c23830",
+          "bytes": 5095255
+        },
+        "counters.json": {
+          "sha256": "d9ddbeb70f2de01a89e8b745af39f3335c161ab7b29b2badf84c27a5eb0f006a",
+          "bytes": 1053
+        },
+        "summary.json": {
+          "sha256": "4658938d6c9beb1653353d3fae44a1638137349db6d2ab250145ec4f34b9b836",
+          "bytes": 8883
+        },
+        "evaluation.json": {
+          "sha256": "cb3e8bcfa552e9e369119d2c2d0bcd0625fd2c4a137e73f06fbba634c7b8af85",
+          "bytes": 3118163
+        },
+        "competition.json": {
+          "sha256": "f6d5a757f26e0f183aede1bd2d8b43265daab67adab6b1d16e6c46f1f589a8e6",
+          "bytes": 2918
+        },
+        "build-report.json": {
+          "sha256": "7ca634b31cbc43b2c1143f02e0ba8e5b1f83768dd0124905deacbeeabd77057d",
+          "bytes": 755
+        },
+        "latest-receipts.jsonl": {
+          "sha256": "9e8496b02aa23c57b65eabe0ab888fa36ff381413763fe0d2bbbda59fa25f581",
+          "bytes": 197242
+        },
+        "diskann-job.json": {
+          "sha256": "cc30708b1bfd1d701085f90d2f18aa7ae26d3567ae26af3dff38ae4582b7a6a6",
+          "bytes": 327
+        },
+        "convert-job.json": {
+          "sha256": "70aa329d8a1cd12030d570d32fc30085a47928249532688466df418439a54d03",
+          "bytes": 318
+        },
+        "online-job.json": {
+          "sha256": "450c233e0739ad3a11be0c1123fa74f2a495da421e43ed5a3f15fae743af77a6",
+          "bytes": 320
+        },
+        "recover-job.json": {
+          "sha256": "ef99b8bbf44bfde53c47861a5cd4c49e381753a85814a1b79a4e654706da1ebb",
+          "bytes": 317
+        },
+        "recover.log": {
+          "sha256": "7e70f7c57f28d52f673d949747cc458bb820427c12ec3eb7bdfe4b6a64dc63cd",
+          "bytes": 107
+        },
+        "diagnostics.json": {
+          "sha256": "8a5d127e3ca394518cc8243a2ee77e370e6eea6e43bfda7707808447ba9100f8",
+          "bytes": 108427
+        }
+      }
+    },
+    {
+      "case": "formal",
+      "repeat": 3,
+      "directory": "formal-003",
+      "verdict": "pass",
+      "exit_code": 0,
+      "evidence": {
+        "registration.json": {
+          "sha256": "c956536b53caf86296957eafb361cdb4be7b2be93ad7529cfee1821a1316aff4",
+          "bytes": 2053
+        },
+        "run-config.json": {
+          "sha256": "e39ca7870380f7df677c9fa3a9d648445f73cd28ec4b66210f66d3ab8d4703ba",
+          "bytes": 2616
+        },
+        "effective-config.json": {
+          "sha256": "d2617d827f815a17b24c081d144dc550a68ca080bb2c5a43648bfc3256e20f31",
+          "bytes": 2655
+        },
+        "environment.json": {
+          "sha256": "9d0a964bcf9dedfdcc9bbfe7323778232c0a4a75e5311ed80ac23ba637b37ce2",
+          "bytes": 2357
+        },
+        "trace.jsonl": {
+          "sha256": "2af41bb198a7455206c1987c91a5e776aa58df24c46f829f719752fd53fad6c2",
+          "bytes": 3589509
+        },
+        "queries.jsonl": {
+          "sha256": "f17a6f7dcc1ba861954ea25fa7362a07960fc3b6b5a4a8e960b0096b9f95c5ff",
+          "bytes": 12637999
+        },
+        "writes.jsonl": {
+          "sha256": "56fc9dc6da1eb780e03b9eacf308ecd1274c53b83bfafe31072bb71613a398c9",
+          "bytes": 1578088
+        },
+        "receipts.jsonl": {
+          "sha256": "56fc9dc6da1eb780e03b9eacf308ecd1274c53b83bfafe31072bb71613a398c9",
+          "bytes": 1578088
+        },
+        "samples.jsonl": {
+          "sha256": "179736e3020fc17446f450942bc3294c5668228a20627f4da84ac1ee56468747",
+          "bytes": 19964955
+        },
+        "ground-truth.jsonl": {
+          "sha256": "1f1884140ec4772bdff7fcfb07d821ea38245a6825233e2fb8b145583354e6eb",
+          "bytes": 5095255
+        },
+        "counters.json": {
+          "sha256": "20c413e16d3124b6d21715a598d30a8f7c464dadbe00c895bd657e126d4470e6",
+          "bytes": 1053
+        },
+        "summary.json": {
+          "sha256": "ef22f6c9e64c7bfd635eaa2b1296075b13cc12ffac029f72753ecc9c34ca5c3c",
+          "bytes": 8882
+        },
+        "evaluation.json": {
+          "sha256": "c8358a206dd7f1448a999c3e2a81f920c3f9812547a4a46fde2f8808df88587f",
+          "bytes": 3118095
+        },
+        "competition.json": {
+          "sha256": "9e9724f8ed26a3b26807d1ba04e1ae2de4bdc87a2c41b4bad13daee13feedb1f",
+          "bytes": 2920
+        },
+        "build-report.json": {
+          "sha256": "313f4f4e01ee7fa5da50abb386e89e9fe8b0bc072c74d0f55f552d21555b3387",
+          "bytes": 755
+        },
+        "latest-receipts.jsonl": {
+          "sha256": "9e8496b02aa23c57b65eabe0ab888fa36ff381413763fe0d2bbbda59fa25f581",
+          "bytes": 197242
+        },
+        "diskann-job.json": {
+          "sha256": "528d51c8b77a20f1c5d89a8b86a22631cdce6caafb46dba29fd4015b85b595b6",
+          "bytes": 327
+        },
+        "convert-job.json": {
+          "sha256": "e9824f92630653d083a8fccaa8a28d9fc76d5939741f68911f68a3612824687a",
+          "bytes": 318
+        },
+        "online-job.json": {
+          "sha256": "79b37adee0c17c113ea1a250cf2b1e31151eb033dd4cbb836f85071b8086b3b6",
+          "bytes": 320
+        },
+        "recover-job.json": {
+          "sha256": "eba08d086e6f4374c64310f8c985630a0dbf17393208b2704b8dcf1270481da1",
+          "bytes": 317
+        },
+        "recover.log": {
+          "sha256": "d6f48bae03aff22d18cd93f729eda199b9ed216d9c675bdc7b9bb180d20b777a",
+          "bytes": 107
+        },
+        "diagnostics.json": {
+          "sha256": "21110fcb1b46768feb47e5208e63aa74dc95caeff3c08ab7740bc1864e22b002",
+          "bytes": 108468
+        }
+      }
+    }
+  ],
+  "status": "pass",
+  "commit": "190615aed9b1ff00e09d341f6aa076a03b848911",
+  "dirty": true,
+  "source_status": "M src/engine/engine.cpp\n M tests/index/maintenance-test.cpp",
+  "platform": "Windows-11-10.0.26300-SP0",
+  "python": "3.12.10 (tags/v3.12.10:0cc8128, Apr  8 2025, 12:21:36) [MSC v.1943 64 bit (AMD64)]",
+  "runner_sha256": "da3c786ebdde7bd4be585c63a6b6f0453590312b59cc3151f7ddb26d33100454",
+  "diagnostics_sha256": "401bda5d089ccdfc618928cb1a0478e055ca508840cb61a824356f4b37ab9ead",
+  "inputs": {
+    "pilot": {
+      "dataset": "D:\\recallflow-acceptance-98c2ecb177\\sift1m-mirror",
+      "dataset_sha256": "d127895f9501c01b0f77b14aecb57fc735ae987b58a6820940a598cf35bc51c8",
+      "thresholds_sha256": "893068dc8ef6751d7b19ca62afba0c1d83f32a5e7aa9866a3c4dea35212c7b85"
+    },
+    "formal": {
+      "dataset": "D:\\recallflow-acceptance-98c2ecb177\\sift1m-mirror",
+      "dataset_sha256": "d127895f9501c01b0f77b14aecb57fc735ae987b58a6820940a598cf35bc51c8",
+      "thresholds_sha256": "893068dc8ef6751d7b19ca62afba0c1d83f32a5e7aa9866a3c4dea35212c7b85"
+    }
+  },
+  "langchain_test_python": "D:\\recallflow-local-20261206-190615a\\agent-venv\\Scripts\\python.exe",
+  "diskann_sha256": "1544b7ef620cb1c6ceb2e1f7a0f6d5609d69548cb58119157df31cedb24e8006",
+  "tool_versions": {
+    "cmake": "cmake version 3.30.5-msvc23\n\nCMake suite maintained and supported by Kitware (kitware.com/cmake)."
+  },
+  "binaries_sha256": {
+    "vector_bench.exe": "70efe48346348651072daaadf0c1c9e4ac991220893af2f2e6102af76fcf300e",
+    "vector_build.exe": "751d56e4607d50f3b75a3aaaa760c94c0d4ae65fe22a849ff3b194a2647f7b18",
+    "job_runner.exe": "9fb31c77380a8dc2f9e585466280126699ff1202dc14e9512952221347863e4b"
+  },
+  "ended_utc": "2026-12-06T11:23:23.853961+00:00"
+}

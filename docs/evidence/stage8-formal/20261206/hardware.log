@@ -1,0 +1,29 @@
+
+
+Caption                : Microsoft Windows 11 家庭版 中文版
+Version                : 10.0.26300
+BuildNumber            : 26300
+TotalVisibleMemorySize : 16547704
+
+
+
+
+
+Name                      : Intel(R) Core(TM) i7-14650HX
+NumberOfLogicalProcessors : 24
+
+
+
+
+DeviceID FileSystem    FreeSpace         Size
+-------- ----------    ---------         ----
+C:       NTFS        53501861888 322123591680
+D:       NTFS       209659703296 699697983488
+
+
+
+FriendlyName          BusType MediaType          Size
+------------          ------- ---------          ----
+UMIS RPJYJ1T24RLS1QWY NVMe    SSD       1024209543168
+
+

@@ -1,0 +1,92 @@
+适用于 .NET Framework MSBuild 版本 17.13.19+0d9f5a35a
+
+  1>Checking Build System
+  Building Custom Rule D:/recallflow-maintenance-20261206/source/CMakeLists.txt
+  Building Custom Rule D:/recallflow-maintenance-20261206/source/CMakeLists.txt
+  header-smoke-b.cpp
+  header-smoke.cpp
+  agent_io_index_contracts.vcxproj -> D:\recallflow-maintenance-20261206\main-batch\build\agent_io_index_contracts.dir\Release\agent_io_index_contracts.lib
+  agent_io_contracts.vcxproj -> D:\recallflow-maintenance-20261206\main-batch\build\agent_io_contracts.dir\Release\agent_io_contracts.lib
+  Building Custom Rule D:/recallflow-maintenance-20261206/source/CMakeLists.txt
+  Building Custom Rule D:/recallflow-maintenance-20261206/source/CMakeLists.txt
+  Building Custom Rule D:/recallflow-maintenance-20261206/source/CMakeLists.txt
+  boost-json.cpp
+  synchronous_storage.cpp
+  job-runner.cpp
+  Building Custom Rule D:/recallflow-maintenance-20261206/source/CMakeLists.txt
+  windows-probe.cpp
+  windows_environment_probe.vcxproj -> D:\recallflow-maintenance-20261206\main-batch\build\Release\windows_environment_probe.exe
+  synchronous_block_reader.cpp
+  job_runner.vcxproj -> D:\recallflow-maintenance-20261206\main-batch\build\Release\job_runner.exe
+  agent_io_benchmark_json.vcxproj -> D:\recallflow-maintenance-20261206\main-batch\build\Release\agent_io_benchmark_json.lib
+  optimized_block_reader.cpp
+  wal_codec.cpp
+  wal_writer.cpp
+  正在生成代码...
+  agent_io_storage.vcxproj -> D:\recallflow-maintenance-20261206\main-batch\build\Release\agent_io_storage.lib
+  Building Custom Rule D:/recallflow-maintenance-20261206/source/CMakeLists.txt
+  Building Custom Rule D:/recallflow-maintenance-20261206/source/CMakeLists.txt
+  Building Custom Rule D:/recallflow-maintenance-20261206/source/CMakeLists.txt
+  json.cpp
+  wal-test.cpp
+  synchronous-storage-test.cpp
+  Building Custom Rule D:/recallflow-maintenance-20261206/source/CMakeLists.txt
+  runner.cpp
+  digest.cpp
+  format.cpp
+  wal_test.vcxproj -> D:\recallflow-maintenance-20261206\main-batch\build\Release\wal_test.exe
+  agent_io_benchmark.vcxproj -> D:\recallflow-maintenance-20261206\main-batch\build\Release\agent_io_benchmark.lib
+  Building Custom Rule D:/recallflow-maintenance-20261206/source/CMakeLists.txt
+  benchmark-runner-test.cpp
+  manifest.cpp
+  synchronous_storage_test.vcxproj -> D:\recallflow-maintenance-20261206\main-batch\build\Release\synchronous_storage_test.exe
+  benchmark_runner_test.vcxproj -> D:\recallflow-maintenance-20261206\main-batch\build\Release\benchmark_runner_test.exe
+  scratch.cpp
+  adapter.cpp
+  builder.cpp
+  delta.cpp
+  recovery.cpp
+  graph.cpp
+  diskann_import.cpp
+  segment_writer.cpp
+  publish.cpp
+  正在生成代码...
+  agent_io_index.vcxproj -> D:\recallflow-maintenance-20261206\main-batch\build\Release\agent_io_index.lib
+  Building Custom Rule D:/recallflow-maintenance-20261206/source/CMakeLists.txt
+  Building Custom Rule D:/recallflow-maintenance-20261206/source/CMakeLists.txt
+  Building Custom Rule D:/recallflow-maintenance-20261206/source/CMakeLists.txt
+  engine.cpp
+  json-test.cpp
+  main.cpp
+  index_json_test.vcxproj -> D:\recallflow-maintenance-20261206\main-batch\build\Release\index_json_test.exe
+  vector_build.vcxproj -> D:\recallflow-maintenance-20261206\main-batch\build\Release\vector_build.exe
+  agent_io_engine.vcxproj -> D:\recallflow-maintenance-20261206\main-batch\build\Release\agent_io_engine.lib
+  Building Custom Rule D:/recallflow-maintenance-20261206/source/CMakeLists.txt
+  Building Custom Rule D:/recallflow-maintenance-20261206/source/CMakeLists.txt
+  Building Custom Rule D:/recallflow-maintenance-20261206/source/CMakeLists.txt
+  write-probe.cpp
+  Building Custom Rule D:/recallflow-maintenance-20261206/source/CMakeLists.txt
+  query-probe.cpp
+  Building Custom Rule D:/recallflow-maintenance-20261206/source/CMakeLists.txt
+  index-engine-test.cpp
+  vector-tool.cpp
+  Building Custom Rule D:/recallflow-maintenance-20261206/source/CMakeLists.txt
+  vector-service.cpp
+  main.cpp
+  query_probe.vcxproj -> D:\recallflow-maintenance-20261206\main-batch\build\Release\query_probe.exe
+  Building Custom Rule D:/recallflow-maintenance-20261206/source/CMakeLists.txt
+  write_probe.vcxproj -> D:\recallflow-maintenance-20261206\main-batch\build\Release\write_probe.exe
+  maintenance-test.cpp
+  Building Custom Rule D:/recallflow-maintenance-20261206/source/CMakeLists.txt
+  dynamic-engine-test.cpp
+  config.cpp
+  vector_tool.vcxproj -> D:\recallflow-maintenance-20261206\main-batch\build\Release\vector_tool.exe
+  index_engine_test.vcxproj -> D:\recallflow-maintenance-20261206\main-batch\build\Release\index_engine_test.exe
+  engine-target.cpp
+  dynamic_engine_test.vcxproj -> D:\recallflow-maintenance-20261206\main-batch\build\Release\dynamic_engine_test.exe
+  maintenance_test.vcxproj -> D:\recallflow-maintenance-20261206\main-batch\build\Release\maintenance_test.exe
+  recover.cpp
+  正在生成代码...
+  vector_service.vcxproj -> D:\recallflow-maintenance-20261206\main-batch\build\Release\vector_service.exe
+  vector_bench.vcxproj -> D:\recallflow-maintenance-20261206\main-batch\build\Release\vector_bench.exe
+  Building Custom Rule D:/recallflow-maintenance-20261206/source/CMakeLists.txt

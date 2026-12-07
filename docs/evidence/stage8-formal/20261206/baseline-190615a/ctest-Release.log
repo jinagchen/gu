@@ -1,0 +1,103 @@
+Internal ctest changing into directory: D:/recallflow-local-20261206-190615a/pilot-retry/build
+Test project D:/recallflow-local-20261206-190615a/pilot-retry/build
+      Start  1: stage3_a_contracts
+ 1/22 Test  #1: stage3_a_contracts ...............   Passed    0.17 sec
+      Start  2: stage3_a_regressions
+ 2/22 Test  #2: stage3_a_regressions .............   Passed    0.24 sec
+      Start  3: stage3_b_contracts
+ 3/22 Test  #3: stage3_b_contracts ...............   Passed    1.67 sec
+      Start  4: stage3_b_regressions
+ 4/22 Test  #4: stage3_b_regressions .............   Passed   10.73 sec
+      Start  5: stage3_manifest_contract
+ 5/22 Test  #5: stage3_manifest_contract .........   Passed    0.23 sec
+      Start  6: stage5_read_path_checks
+ 6/22 Test  #6: stage5_read_path_checks ..........   Passed    1.66 sec
+      Start  7: benchmark_runner
+ 7/22 Test  #7: benchmark_runner .................   Passed    3.00 sec
+      Start  8: benchmark_cli
+ 8/22 Test  #8: benchmark_cli ....................   Passed    4.22 sec
+      Start  9: benchmark_mixed
+ 9/22 Test  #9: benchmark_mixed ..................   Passed   20.85 sec
+      Start 10: langchain_adapter
+10/22 Test #10: langchain_adapter ................   Passed    2.12 sec
+      Start 11: langchain_http
+11/22 Test #11: langchain_http ...................   Passed    2.03 sec
+      Start 12: vector_service_http
+12/22 Test #12: vector_service_http ..............   Passed    0.64 sec
+      Start 13: index_engine
+13/22 Test #13: index_engine .....................   Passed    0.72 sec
+      Start 14: index_json_numbers
+14/22 Test #14: index_json_numbers ...............   Passed    0.34 sec
+      Start 15: dynamic_engine
+15/22 Test #15: dynamic_engine ...................   Passed    7.72 sec
+      Start 16: maintenance
+16/22 Test #16: maintenance ......................***Failed   49.78 sec
+FAIL: the shipped policy bounds the transient segment count
+FAIL: the backlog stays inside a second of writes at the declared rate
+FAIL: the segment count stays inside the budget
+FAIL: the shipped policy holds far less than the stream at the same rate
+case CheckpointTimesOutWaitingForMaintenance        checks=9 failures=0
+case CheckpointTimesOutWhileStaged                  checks=17 failures=0
+case CheckpointFinishesAfterCurrentReplacement      checks=11 failures=0
+case CloseStopsMaintenanceBetweenTasks              checks=14 failures=0
+case CheckpointPublishesWithoutChangingAnswers      checks=15 failures=0
+case CheckpointReusesVerifiedSegments               checks=44 failures=0
+case SegmentReuseRequiresIdentityAndFingerprints    checks=20 failures=0
+case CheckpointHidesUnrecalledReplacement           checks=38 failures=0
+case CheckpointRetriesAfterFailedCurrentWrite       checks=35 failures=0
+case CheckpointPublicationFailureBoundaries         checks=26 failures=0
+case MaintenanceDrainsFullManifest                  checks=67 failures=0
+case CompactionKeepsSubthresholdWalTail             checks=12 failures=0
+case RestartAfterCheckpointDoesNotReplay            checks=22 failures=0
+case MergesKeepSegmentsBounded                      checks=96 failures=0
+case MergeSurvivesRestart                           checks=39 failures=0
+case MaintenanceRejectsInsufficientResources        checks=11 failures=0
+case MaintenanceBudgetModes                         checks=21 failures=0
+case ReclamationRetriesAfterSharingViolation        checks=8 failures=0
+case RestartRediscoversRetiredSegments              checks=11 failures=0
+case DiskSegmentBudgetIncludesRetiredFiles          checks=10 failures=0
+case QueryResultsSurviveMerge                       checks=13 failures=0
+switch: answered=576 failures=0 drifted=0 generations=7
+case QueriesAnswerAcrossGenerationSwitches          checks=122 failures=0
+case QueriesStayExactAfterMerge                     checks=88 failures=0
+case CheckpointDoesNotReturnStaleVersions           checks=52 failures=0
+case BackgroundMaintenanceFlushesWithoutACall       checks=29 failures=0
+policy off          writes=80 unreadable=0 ckpt_bytes=0 merge_bytes=0 peak_backlog=6400 peak_dirs=1 final_dirs=1 undrained=0 budget=1 elapsed_ms=35
+policy flush        writes=80 unreadable=0 ckpt_bytes=366568 merge_bytes=0 peak_backlog=800 peak_dirs=8 final_dirs=9 undrained=0 budget=1 elapsed_ms=728
+policy flush+merge  writes=80 unreadable=0 ckpt_bytes=366568 merge_bytes=1917702 peak_backlog=800 peak_dirs=8 final_dirs=1 undrained=0 budget=1 elapsed_ms=852
+policy min-6MiB     writes=80 unreadable=0 ckpt_bytes=366568 merge_bytes=0 peak_backlog=800 peak_dirs=8 final_dirs=9 undrained=0 budget=1 elapsed_ms=756
+case MaintenancePolicyAblation                      checks=31 failures=1
+case WritersProgressUnderContinuousReads            checks=6 failures=0
+rate 50       declared=50/s achieved=50/s think_ms=1 attempted=150 accepted=150 refused=0 unreadable=0 queries=159 qfail=0 early_peak=1360 late_peak=1200 peak_dirs=3 final_dirs=3 undrained=0 budget=1 elapsed_ms=2995 drain_ms=100
+rate 100      declared=100/s achieved=100/s think_ms=1 attempted=300 accepted=300 refused=0 unreadable=0 queries=161 qfail=0 early_peak=1280 late_peak=2320 peak_dirs=15 final_dirs=2 undrained=0 budget=1 elapsed_ms=3002 drain_ms=245
+rate 200      declared=200/s achieved=199/s think_ms=1 attempted=599 accepted=599 refused=0 unreadable=0 queries=179 qfail=0 early_peak=2560 late_peak=31360 peak_dirs=11 final_dirs=2 undrained=0 budget=1 elapsed_ms=3004 drain_ms=356
+rate 400      declared=400/s achieved=392/s think_ms=1 attempted=1180 accepted=1180 refused=0 unreadable=0 queries=153 qfail=0 early_peak=6080 late_peak=5200 peak_dirs=15 final_dirs=2 undrained=0 budget=1 elapsed_ms=3009 drain_ms=272
+rate control  declared=200/s achieved=200/s think_ms=1 attempted=600 accepted=600 refused=0 unreadable=0 queries=194 qfail=0 early_peak=16000 late_peak=48000 peak_dirs=1 final_dirs=1 undrained=1 budget=1 elapsed_ms=3007 drain_ms=14
+rate declared-tight declared=200/s achieved=200/s think_ms=0 attempted=399 accepted=399 refused=0 unreadable=0 queries=2522 qfail=0 early_peak=3600 late_peak=15040 peak_dirs=9 final_dirs=2 undrained=0 budget=1 elapsed_ms=2000 drain_ms=884
+read pressure: think=1ms achieved=199/s | think=0 achieved=4 maintenance checks failed
+200/s
+case SustainedWriteRate                             checks=35 failures=3
+settle-rule on: ckpt=3 backlog=0 | off: ckpt=0 backlog=240
+case SettleRuleIsAblatable                          checks=15 failures=0
+maintenance: 917 checks, 4 failures
+
+      Start 17: build_contract
+17/22 Test #17: build_contract ...................   Passed    2.92 sec
+      Start 18: synchronous_storage
+18/22 Test #18: synchronous_storage ..............   Passed    1.07 sec
+      Start 19: wal
+19/22 Test #19: wal ..............................   Passed    0.38 sec
+      Start 20: windows_environment_probe
+20/22 Test #20: windows_environment_probe ........   Passed    0.17 sec
+      Start 21: job_process_tree
+21/22 Test #21: job_process_tree .................   Passed    0.29 sec
+      Start 22: job_commit_rejection
+22/22 Test #22: job_commit_rejection .............   Passed    0.08 sec
+
+95% tests passed, 1 tests failed out of 22
+
+Total Test time (real) = 111.07 sec
+
+The following tests FAILED:
+	 16 - maintenance (Failed)
+Errors while running CTest

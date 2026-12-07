@@ -31,7 +31,7 @@ Copyright 2026 proj47-RecallFlow contributors.
 
 - 已跑通小数据精确首建和 DiskANN 0.6.1 图导入。全量 SIFT1M 已完成三档短时混合校准和同限重启核对。73 MiB 静态组的 Recall@10 为 0.97350。[真实数据补验](docs/real-data-acceptance.md#11-月-29-日真实数据补验)
 - 动态写入支持确认后可见、WAL 重放、检查点、后台合并和旧段回收。读路径支持 CLOCK、同块在途去重、IOCP 和有界预取。HTTP、LangChain、本机离线重建和演示已验证。[验收矩阵](docs/acceptance-matrix.md#5-逐项证据索引)
-- 第八阶段正式验收待完成，包括真实动态负载的长时重复、Agent 比例限额、消融与过载复测，以及独立 Windows 环境复现。[真实数据验收](docs/real-data-acceptance.md#11-月-30-日正式验收进度) · [发布与答辩清单](docs/implementation-plan-2026-11-28.md#7-发布与答辩清单)
+- SIFT1M 73 MiB 动态主组三轮 30 分钟正式测试及同限恢复均通过，Recall@10 为 96.855%–97.003%，各轮零拒绝、零维护失败。第八阶段尚需完成扩展内存档、Agent 比例限额、消融与过载复测，以及独立 Windows 环境复现。[真实数据验收](docs/real-data-acceptance.md#12-月-6-日正式动态主组) · [发布与答辩清单](docs/implementation-plan-2026-11-28.md#7-发布与答辩清单)
 
 ## 总体设计与接口
 

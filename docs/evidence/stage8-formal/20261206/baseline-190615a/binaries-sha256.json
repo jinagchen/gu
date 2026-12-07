@@ -1,0 +1,18 @@
+[
+  {
+    "Hash": "02AF65FD73EE25EDE9297E93C60D6D484E8B80378093F00A7F067946D7D630B7",
+    "Path": "D:\\recallflow-local-20261206-190615a\\pilot-retry\\build\\Release\\vector_bench.exe"
+  },
+  {
+    "Hash": "7B0706611ECFA91B316042F7AD317B6BFF946C708F93A5AC3AC9D7528D6C5ADE",
+    "Path": "D:\\recallflow-local-20261206-190615a\\pilot-retry\\build\\Release\\vector_build.exe"
+  },
+  {
+    "Hash": "D86E429C8215FAC05B8F2E919191C121FF835B030E98036C5DA5E6661643833F",
+    "Path": "D:\\recallflow-local-20261206-190615a\\pilot-retry\\build\\Release\\job_runner.exe"
+  },
+  {
+    "Hash": "1544B7EF620CB1C6CEB2E1F7A0F6D5609D69548CB58119157DF31CEDB24E8006",
+    "Path": "C:\\Users\\<USER>\\Desktop\\个人\\操作系统比赛\\build\\deps\\DiskANN\\x64\\Release\\build_disk_index.exe"
+  }
+]
