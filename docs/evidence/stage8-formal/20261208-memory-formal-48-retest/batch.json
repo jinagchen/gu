@@ -1,0 +1,688 @@
+{
+  "created_utc": "2026-12-08T02:30:29.522279+00:00",
+  "candidate": "704ce65b7b93675afa783216fe7afd39c35ae4ed",
+  "source": "D:\\recallflow-merge-diagnostics-20261208\\source",
+  "build_base": "704ce65b7b93675afa783216fe7afd39c35ae4ed",
+  "source_status": "",
+  "candidate_diff": "",
+  "prior_batch": "D:\\recallflow-maintenance-20261206\\main-batch\\batch.json",
+  "prior_batch_sha256": "073047cf4b818fae6adc479208bb324aed048ee2be01eae32e7e33db90623c9a",
+  "formal_reference_sha256": "ac3da30dec8bee4e89055bc6737ff3e96cce9a74ebc16900512d13ab4647e589",
+  "reference_run_config_sha256": "03a56fafa377243c327b2c4fd0809080092021a2733fe077512f13a290546d2c",
+  "driver_sha256": "6df65b7e972e97d712753b8ab2984cfaaf96be71710083653f054d7c61c8df79",
+  "reference_trace_body_sha256": "3ab9275729646d3357cc42d98b2ee695f0e3fdeaada0cd809b45451c6b2f0d40",
+  "short_batch": "D:\\recallflow-sift-short-20261207\\batch-141643369\\short-batch.json",
+  "short_batch_sha256": "21a49d922a665705b702b5ecce8c225e61bed8b65368ce0ac1688849ef311a93",
+  "binaries_sha256": {
+    "vector_bench.exe": "d280512b660c6a9ff87f2bc1cbc50478bd5ffcda122c2a7eba7c599e6602b722",
+    "vector_build.exe": "2849c604c2da71e0d79016ab55be1250d19ddd4d8beaacdae23bd87557151d8c",
+    "job_runner.exe": "f43bc7c756776a50ba6527e309d96f7f07275ed6aa4e8fd38d46a67affe4cf1b"
+  },
+  "runner": "D:\\recallflow-merge-diagnostics-20261208\\source\\tools\\benchmark\\run-competition.py",
+  "runner_sha256": "10668fc92f667e6d2cd1f8deedc398d43c20ae5a32e9c485ea5cd1fe24b9bcb3",
+  "prior_closure_driver_sha256": "da3c786ebdde7bd4be585c63a6b6f0453590312b59cc3151f7ddb26d33100454",
+  "diagnostics_sha256": "401bda5d089ccdfc618928cb1a0478e055ca508840cb61a824356f4b37ab9ead",
+  "dataset": "D:\\recallflow-acceptance-98c2ecb177\\sift1m-mirror",
+  "dataset_json_sha256": "d127895f9501c01b0f77b14aecb57fc735ae987b58a6820940a598cf35bc51c8",
+  "registrations": {
+    "10": {
+      "path": "D:\\recallflow-merge-diagnostics-20261208\\48mib-formal-retest\\sift1m-10-thresholds.json",
+      "sha256": "dadcac16626c79bced9e6ad7167d355bd1f028c62867e241eaa7404752ae0848"
+    }
+  },
+  "graph": "D:\\recallflow-maintenance-20261206\\main-batch\\pilot-001\\vamana_disk.index",
+  "graph_sha256": "dd1de14116483d8807cf6a923c10831a13e5e1d11ccf745e1652b0e29580f870",
+  "prior_build_report_sha256": "25fc23e62e69411faf6f111c490b4eb03660dd28f677eda4b4ff180b5f86a0ce",
+  "python": "D:\\recallflow-acceptance-98c2ecb177\\agent-venv\\Scripts\\python.exe",
+  "diskann": "C:\\Users\\<USER>\\Desktop\\个人\\操作系统比赛\\build\\deps\\DiskANN\\x64\\Release\\build_disk_index.exe",
+  "diskann_sha256": "1544b7ef620cb1c6ceb2e1f7a0f6d5609d69548cb58119157df31cedb24e8006",
+  "start_free_bytes": 127256883200,
+  "runs": [
+    {
+      "run": "48mib-formal-001-retest",
+      "start_utc": "2026-12-08T02:30:30.158062+00:00",
+      "percent": 10,
+      "repeat": 1,
+      "steps": {
+        "setup": {
+          "start_utc": "2026-12-08T02:30:30.160072+00:00",
+          "status": "ok",
+          "end_utc": "2026-12-08T02:30:32.360356+00:00"
+        },
+        "convert": {
+          "start_utc": "2026-12-08T02:30:32.496176+00:00",
+          "status": "ok",
+          "end_utc": "2026-12-08T02:30:52.276200+00:00"
+        },
+        "online": {
+          "start_utc": "2026-12-08T02:30:52.281202+00:00",
+          "status": "ok",
+          "end_utc": "2026-12-08T03:00:56.524629+00:00"
+        },
+        "finish": {
+          "start_utc": "2026-12-08T03:00:56.534613+00:00",
+          "status": "ok",
+          "end_utc": "2026-12-08T03:03:13.019540+00:00"
+        },
+        "diagnostics": {
+          "start_utc": "2026-12-08T03:03:13.022537+00:00",
+          "status": "ok",
+          "end_utc": "2026-12-08T03:03:13.670203+00:00"
+        }
+      },
+      "start_free_bytes": 127256879104,
+      "status": "pass",
+      "registration_sha256": "dadcac16626c79bced9e6ad7167d355bd1f028c62867e241eaa7404752ae0848",
+      "arguments": {
+        "run": "D:\\recallflow-merge-diagnostics-20261208\\48mib-formal-retest\\48mib-formal-001-retest",
+        "run_id": "48mib-formal-001-retest",
+        "dataset": "D:\\recallflow-acceptance-98c2ecb177\\sift1m-mirror",
+        "percent": 10,
+        "fixture_mib": null,
+        "build_mib": 4096,
+        "duration_ms": 1800000,
+        "warmup_ms": 0,
+        "rate": 10,
+        "read_percent": 80,
+        "workers": 8,
+        "seed": 20261128,
+        "hotspot_seconds": 30,
+        "sample_ms": 100,
+        "candidates": 64,
+        "delta_slots": 512,
+        "checkpoint_rows": 96,
+        "fixed_checkpoint": true,
+        "segment_budget": 4,
+        "background_mib": 8,
+        "background_reads": 8,
+        "backend": "windows_iocp",
+        "cache": "clock",
+        "prefetch": 4,
+        "maintenance": "bounded",
+        "degree": 32,
+        "build_l": 64,
+        "build_threads": 6,
+        "timeout": 2400,
+        "formal": true,
+        "registration": "D:\\recallflow-merge-diagnostics-20261208\\48mib-formal-retest\\sift1m-10-thresholds.json",
+        "build_type": "Release",
+        "binaries": "D:\\recallflow-merge-diagnostics-20261208\\build\\Release",
+        "diskann": "C:\\Users\\<USER>\\Desktop\\个人\\操作系统比赛\\build\\deps\\DiskANN\\x64\\Release\\build_disk_index.exe"
+      },
+      "limit_mib": 48,
+      "preflight_trace_and_config_match": true,
+      "initial_build": {
+        "build_id": "48mib-formal-001-retest",
+        "purpose": "measurement",
+        "published": true,
+        "node_count": "1000000",
+        "file_bytes": "4096000000",
+        "staged_bytes": "4128002846",
+        "peak_commit_bytes": "1961984",
+        "native_version": "0.6.1+4c31367",
+        "graph_sha256": "e39cd3a48acb24236e21f7d34f5f5430aa50937f56034af0bc43ce32c9fe4700",
+        "versions_sha256": "1e3846c051eb7f58867e90a7ce0306f37b3592c5e7eb947ee1c445df867b1577",
+        "segment_file": "D:\\recallflow-merge-diagnostics-20261208\\48mib-formal-retest\\48mib-formal-001-retest\\index\\segments\\ad31d7c0-df73-42c3-810c-b38162d4a1cd\\graph.bin",
+        "manifest_file": "D:\\recallflow-merge-diagnostics-20261208\\48mib-formal-retest\\48mib-formal-001-retest\\index\\manifests\\manifest-1.json",
+        "adapter": "agent_io_native_graph",
+        "source_diskann_sha256": "dd1de14116483d8807cf6a923c10831a13e5e1d11ccf745e1652b0e29580f870"
+      },
+      "end_utc": "2026-12-08T03:03:13.774561+00:00",
+      "end_free_bytes": 122534703104,
+      "evidence": {
+        "build-report.json": {
+          "sha256": "b14ac82839e073b42002bbc1d71d67f83c1e0e83e146a3d3d463bb17ad994646",
+          "bytes": 824
+        },
+        "build.json": {
+          "sha256": "11b0dc171e5bd43c731658fc5fe0aa858455b95031db7f97cb628a9513d9fe00",
+          "bytes": 1038
+        },
+        "competition.json": {
+          "sha256": "6b0dd583c32326968cf56bf94b2001cb060d05d8c3ee43b74d9fbca8dcda5c44",
+          "bytes": 2948
+        },
+        "convert-disk.json": {
+          "sha256": "3d6dcf6716a9524df873ac2831abbf13b84086680396ec8497e490d85478cd9d",
+          "bytes": 179
+        },
+        "convert-job.json": {
+          "sha256": "4757d846af2b1cdd9c51b2cd45db1b4801500062c62896112d0dc635e8cf8d84",
+          "bytes": 318
+        },
+        "convert.log": {
+          "sha256": "1726d550feaf8c3586e84bb72f3c0e9a6932f30306488d7c75cc6146f8f041f0",
+          "bytes": 97
+        },
+        "counters.json": {
+          "sha256": "2376f78b5f580090d68be4d0f48743cf6da9918e2bd28b705700fcefb74cc9df",
+          "bytes": 1066
+        },
+        "diagnostics.json": {
+          "sha256": "12a6919d3f767e7e225616392a0ee3f310aa70db83c92db9bc5c4914651799ee",
+          "bytes": 109887
+        },
+        "effective-config.json": {
+          "sha256": "eaa3b5b0482199020c852abd0cc367ea60170a1126da6842dfe05ba602654666",
+          "bytes": 2681
+        },
+        "environment.json": {
+          "sha256": "1e2d7f9554c8f480e4cbb46d48db6c7279fbe5ef3d7998edd17d865e10452775",
+          "bytes": 2399
+        },
+        "evaluation.json": {
+          "sha256": "377c4c8c20385dcfeae3f9a3138501435135b0712005820081c6b41d4d27bebd",
+          "bytes": 3118029
+        },
+        "formal-gates.json": {
+          "sha256": "6a92483aff89d3423fd1925b2c680e57d7439cfdbc02d49d93e14bc47aa61359",
+          "bytes": 626
+        },
+        "ground-truth.jsonl": {
+          "sha256": "2cdc663615f081ddeac3cdfb706eb35bf92cc46d9c53ea96f7335bf297ac76a8",
+          "bytes": 5282455
+        },
+        "latest-receipts.jsonl": {
+          "sha256": "9e8496b02aa23c57b65eabe0ab888fa36ff381413763fe0d2bbbda59fa25f581",
+          "bytes": 197242
+        },
+        "online-disk.json": {
+          "sha256": "b4e6e37f7c95cdd5f7d7df55b4483963b797aa4bdbc36a5a7120bd2b4fd63db7",
+          "bytes": 181
+        },
+        "online-job.json": {
+          "sha256": "98cefc0a12b2a3caca203198a0d8a95881d862b8687066636501c290e0fd8efe",
+          "bytes": 320
+        },
+        "online.log": {
+          "sha256": "c533cf01db78e0aecba265af5906362740469aca239f1277a68dd82d577ad24e",
+          "bytes": 122
+        },
+        "queries.jsonl": {
+          "sha256": "cb760e042237ab8303696dcd2ee44524f20b33f8428dcb52840b5a7a66a4a515",
+          "bytes": 12825255
+        },
+        "receipts.jsonl": {
+          "sha256": "f3f919bc17b260609776e4712098f83b2f1a8d48ddf127eebf95b683abd3a434",
+          "bytes": 1624888
+        },
+        "recover-disk.json": {
+          "sha256": "214ad38b21e9cfa89fb6bb513ffc4cb6ad91229b55418e039112951a7bbd293c",
+          "bytes": 178
+        },
+        "recover-job.json": {
+          "sha256": "0fa2996ac977406547cd328b22196ec58397edf08de65e35e29efcff000d7d57",
+          "bytes": 317
+        },
+        "recover.log": {
+          "sha256": "a51fb9d304bc38cfc5f8d165069f46870e3ca6d22f0b243f470e4dda6e998cd9",
+          "bytes": 107
+        },
+        "registration.json": {
+          "sha256": "b86532a1531926bc717f7358fc7b87c945751321c890101c3ce337c462d20382",
+          "bytes": 3203
+        },
+        "run-config.json": {
+          "sha256": "14a9008e7366a297993ff5dad737bc36909801e45e2d0510600167212212bd43",
+          "bytes": 2642
+        },
+        "samples.jsonl": {
+          "sha256": "b4c2ce737dee4818c86ce6a5f864fb75481589d5adeb37907fc35d2748817e19",
+          "bytes": 20704873
+        },
+        "stderr.log": {
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "bytes": 0
+        },
+        "stdout.log": {
+          "sha256": "da68d0d1dcc57a70e0f1d3585e4e4c2d8ea074779430f804e97638db4b0d6085",
+          "bytes": 8928
+        },
+        "summary.json": {
+          "sha256": "da68d0d1dcc57a70e0f1d3585e4e4c2d8ea074779430f804e97638db4b0d6085",
+          "bytes": 8928
+        },
+        "trace.jsonl": {
+          "sha256": "4cf7f64f6aa74212b89499c0033f4099ff7617eb02c6d12733090aedc912f07a",
+          "bytes": 3823509
+        },
+        "writes.jsonl": {
+          "sha256": "f3f919bc17b260609776e4712098f83b2f1a8d48ddf127eebf95b683abd3a434",
+          "bytes": 1624888
+        }
+      }
+    },
+    {
+      "run": "48mib-formal-002-retest",
+      "start_utc": "2026-12-08T03:03:14.199172+00:00",
+      "percent": 10,
+      "repeat": 2,
+      "steps": {
+        "setup": {
+          "start_utc": "2026-12-08T03:03:14.200171+00:00",
+          "status": "ok",
+          "end_utc": "2026-12-08T03:03:16.386234+00:00"
+        },
+        "convert": {
+          "start_utc": "2026-12-08T03:03:16.571120+00:00",
+          "status": "ok",
+          "end_utc": "2026-12-08T03:03:36.665429+00:00"
+        },
+        "online": {
+          "start_utc": "2026-12-08T03:03:36.670433+00:00",
+          "status": "ok",
+          "end_utc": "2026-12-08T03:33:40.966577+00:00"
+        },
+        "finish": {
+          "start_utc": "2026-12-08T03:33:40.968586+00:00",
+          "status": "ok",
+          "end_utc": "2026-12-08T03:35:56.694641+00:00"
+        },
+        "diagnostics": {
+          "start_utc": "2026-12-08T03:35:56.700359+00:00",
+          "status": "ok",
+          "end_utc": "2026-12-08T03:35:57.653463+00:00"
+        }
+      },
+      "start_free_bytes": 122534506496,
+      "status": "pass",
+      "registration_sha256": "dadcac16626c79bced9e6ad7167d355bd1f028c62867e241eaa7404752ae0848",
+      "arguments": {
+        "run": "D:\\recallflow-merge-diagnostics-20261208\\48mib-formal-retest\\48mib-formal-002-retest",
+        "run_id": "48mib-formal-002-retest",
+        "dataset": "D:\\recallflow-acceptance-98c2ecb177\\sift1m-mirror",
+        "percent": 10,
+        "fixture_mib": null,
+        "build_mib": 4096,
+        "duration_ms": 1800000,
+        "warmup_ms": 0,
+        "rate": 10,
+        "read_percent": 80,
+        "workers": 8,
+        "seed": 20261128,
+        "hotspot_seconds": 30,
+        "sample_ms": 100,
+        "candidates": 64,
+        "delta_slots": 512,
+        "checkpoint_rows": 96,
+        "fixed_checkpoint": true,
+        "segment_budget": 4,
+        "background_mib": 8,
+        "background_reads": 8,
+        "backend": "windows_iocp",
+        "cache": "clock",
+        "prefetch": 4,
+        "maintenance": "bounded",
+        "degree": 32,
+        "build_l": 64,
+        "build_threads": 6,
+        "timeout": 2400,
+        "formal": true,
+        "registration": "D:\\recallflow-merge-diagnostics-20261208\\48mib-formal-retest\\sift1m-10-thresholds.json",
+        "build_type": "Release",
+        "binaries": "D:\\recallflow-merge-diagnostics-20261208\\build\\Release",
+        "diskann": "C:\\Users\\<USER>\\Desktop\\个人\\操作系统比赛\\build\\deps\\DiskANN\\x64\\Release\\build_disk_index.exe"
+      },
+      "limit_mib": 48,
+      "preflight_trace_and_config_match": true,
+      "initial_build": {
+        "build_id": "48mib-formal-002-retest",
+        "purpose": "measurement",
+        "published": true,
+        "node_count": "1000000",
+        "file_bytes": "4096000000",
+        "staged_bytes": "4128002846",
+        "peak_commit_bytes": "1974272",
+        "native_version": "0.6.1+4c31367",
+        "graph_sha256": "e39cd3a48acb24236e21f7d34f5f5430aa50937f56034af0bc43ce32c9fe4700",
+        "versions_sha256": "1e3846c051eb7f58867e90a7ce0306f37b3592c5e7eb947ee1c445df867b1577",
+        "segment_file": "D:\\recallflow-merge-diagnostics-20261208\\48mib-formal-retest\\48mib-formal-002-retest\\index\\segments\\b2c30545-34d0-4e24-ac01-c62f3bba65e5\\graph.bin",
+        "manifest_file": "D:\\recallflow-merge-diagnostics-20261208\\48mib-formal-retest\\48mib-formal-002-retest\\index\\manifests\\manifest-1.json",
+        "adapter": "agent_io_native_graph",
+        "source_diskann_sha256": "dd1de14116483d8807cf6a923c10831a13e5e1d11ccf745e1652b0e29580f870"
+      },
+      "end_utc": "2026-12-08T03:35:57.785198+00:00",
+      "end_free_bytes": 117812326400,
+      "evidence": {
+        "build-report.json": {
+          "sha256": "92a1e660a6c55869cf2681ea3eaeecc221c285a846aeaa071211c47d68f642c4",
+          "bytes": 824
+        },
+        "build.json": {
+          "sha256": "c2a012a173c161333b7cff3fd4136c0cf62a19e42f12df7170e41cc170ddd59f",
+          "bytes": 1038
+        },
+        "competition.json": {
+          "sha256": "3d6ee6ea680e4da05b0731d87708b80d38e0316661aee3454a6a7ee61669e756",
+          "bytes": 2949
+        },
+        "convert-disk.json": {
+          "sha256": "24527b1504fb18b771394aeb033a92aa05ae5aa903d2a3c138e8ba43f0e03784",
+          "bytes": 179
+        },
+        "convert-job.json": {
+          "sha256": "ff6fb502606a3173e1f7ef10252aa227e6330477a7ace122678bf2893733b2f6",
+          "bytes": 318
+        },
+        "convert.log": {
+          "sha256": "ffab98a7cce304f4905d262f7a7e52ee6b2be559a239f70ec0f50e7805c3b457",
+          "bytes": 97
+        },
+        "counters.json": {
+          "sha256": "733a1eb1f814437fb95d286f6610592763cc2fce73ed1e213d6c69233fb480b0",
+          "bytes": 1067
+        },
+        "diagnostics.json": {
+          "sha256": "692ddf9fe414b8d4227ae47dd769652f4c1b35c9698dc302a0b53c63a1002b13",
+          "bytes": 109907
+        },
+        "effective-config.json": {
+          "sha256": "5a696ae4e8e5a9a8289c6eb0d8f9c2b381d302c062cea7c42cd6c7521999a295",
+          "bytes": 2681
+        },
+        "environment.json": {
+          "sha256": "4b2044740069790a6d0bc17e51abbfc90ea3f3737f7a511d922b6d46e76a910f",
+          "bytes": 2399
+        },
+        "evaluation.json": {
+          "sha256": "25ee6f65390b7db643674944eb269e4fcd78d32c68766f9808045ccc9b0da20a",
+          "bytes": 3118029
+        },
+        "formal-gates.json": {
+          "sha256": "6a92483aff89d3423fd1925b2c680e57d7439cfdbc02d49d93e14bc47aa61359",
+          "bytes": 626
+        },
+        "ground-truth.jsonl": {
+          "sha256": "4963cc156d510986e11e7086247df9d3110be4b771ae725b4eb6549bb853b6a8",
+          "bytes": 5282455
+        },
+        "latest-receipts.jsonl": {
+          "sha256": "9e8496b02aa23c57b65eabe0ab888fa36ff381413763fe0d2bbbda59fa25f581",
+          "bytes": 197242
+        },
+        "online-disk.json": {
+          "sha256": "79291b9e5e35258d0df4a575bd01d333087e54b3587e776c1b897ca36dab363b",
+          "bytes": 181
+        },
+        "online-job.json": {
+          "sha256": "83060bcce9af143baf3894c7d89a26961660ed60dc7e586acc1533a012250d69",
+          "bytes": 320
+        },
+        "online.log": {
+          "sha256": "c533cf01db78e0aecba265af5906362740469aca239f1277a68dd82d577ad24e",
+          "bytes": 122
+        },
+        "queries.jsonl": {
+          "sha256": "d4f08e3fd4860148c491d4cf0cbd95d9665c42d7ef6e7e047474d16bbe3061a8",
+          "bytes": 12825254
+        },
+        "receipts.jsonl": {
+          "sha256": "61ad6ed26b41e12e4fde85aaf3110e75e8dfd12b7ec705f79dc9d2717d40588f",
+          "bytes": 1624888
+        },
+        "recover-disk.json": {
+          "sha256": "35caa320ae3cd73387050b80d0ed7d6f6fc6dc1365f8930eff4d7b690fcbfd1d",
+          "bytes": 178
+        },
+        "recover-job.json": {
+          "sha256": "3046aed43c93dc5e92319d6dafb063b5e1e913c48ae24fcbcd519f4bb0b7db46",
+          "bytes": 316
+        },
+        "recover.log": {
+          "sha256": "32c82fdbf39f86dec3c55982ed2c9d0238290e1172ee53661577143581557e3f",
+          "bytes": 107
+        },
+        "registration.json": {
+          "sha256": "b5cea2e817f8104a5c3f0bb291979fa81b0f156e66b1d71fd2b553e242a844ad",
+          "bytes": 3203
+        },
+        "run-config.json": {
+          "sha256": "b2a65e4b0bf86a22f9890dd88edc9d15ecfcd7905b62438981fb849559a2f9a5",
+          "bytes": 2642
+        },
+        "samples.jsonl": {
+          "sha256": "40c3b0b52d26ae7f1a76ffc1824267a0436a8afa6e59f6a041df05c22490d946",
+          "bytes": 20708144
+        },
+        "stderr.log": {
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "bytes": 0
+        },
+        "stdout.log": {
+          "sha256": "ef4553b2ce56691c0290bf3684112ba4e39665b272b8f10645cc81e7d7221a08",
+          "bytes": 8934
+        },
+        "summary.json": {
+          "sha256": "ef4553b2ce56691c0290bf3684112ba4e39665b272b8f10645cc81e7d7221a08",
+          "bytes": 8934
+        },
+        "trace.jsonl": {
+          "sha256": "cb7feb2b94c223ee508f17d67c59a6dc46600e2c216ffa6a9b016de3708964e8",
+          "bytes": 3823509
+        },
+        "writes.jsonl": {
+          "sha256": "61ad6ed26b41e12e4fde85aaf3110e75e8dfd12b7ec705f79dc9d2717d40588f",
+          "bytes": 1624888
+        }
+      }
+    },
+    {
+      "run": "48mib-formal-003-retest",
+      "start_utc": "2026-12-08T03:35:58.196968+00:00",
+      "percent": 10,
+      "repeat": 3,
+      "steps": {
+        "setup": {
+          "start_utc": "2026-12-08T03:35:58.197986+00:00",
+          "status": "ok",
+          "end_utc": "2026-12-08T03:36:00.672768+00:00"
+        },
+        "convert": {
+          "start_utc": "2026-12-08T03:36:00.897337+00:00",
+          "status": "ok",
+          "end_utc": "2026-12-08T03:36:20.842272+00:00"
+        },
+        "online": {
+          "start_utc": "2026-12-08T03:36:20.845462+00:00",
+          "status": "ok",
+          "end_utc": "2026-12-08T04:06:24.720091+00:00"
+        },
+        "finish": {
+          "start_utc": "2026-12-08T04:06:24.728277+00:00",
+          "status": "ok",
+          "end_utc": "2026-12-08T04:08:39.918828+00:00"
+        },
+        "diagnostics": {
+          "start_utc": "2026-12-08T04:08:39.922827+00:00",
+          "status": "ok",
+          "end_utc": "2026-12-08T04:08:40.540795+00:00"
+        }
+      },
+      "start_free_bytes": 117812146176,
+      "status": "pass",
+      "registration_sha256": "dadcac16626c79bced9e6ad7167d355bd1f028c62867e241eaa7404752ae0848",
+      "arguments": {
+        "run": "D:\\recallflow-merge-diagnostics-20261208\\48mib-formal-retest\\48mib-formal-003-retest",
+        "run_id": "48mib-formal-003-retest",
+        "dataset": "D:\\recallflow-acceptance-98c2ecb177\\sift1m-mirror",
+        "percent": 10,
+        "fixture_mib": null,
+        "build_mib": 4096,
+        "duration_ms": 1800000,
+        "warmup_ms": 0,
+        "rate": 10,
+        "read_percent": 80,
+        "workers": 8,
+        "seed": 20261128,
+        "hotspot_seconds": 30,
+        "sample_ms": 100,
+        "candidates": 64,
+        "delta_slots": 512,
+        "checkpoint_rows": 96,
+        "fixed_checkpoint": true,
+        "segment_budget": 4,
+        "background_mib": 8,
+        "background_reads": 8,
+        "backend": "windows_iocp",
+        "cache": "clock",
+        "prefetch": 4,
+        "maintenance": "bounded",
+        "degree": 32,
+        "build_l": 64,
+        "build_threads": 6,
+        "timeout": 2400,
+        "formal": true,
+        "registration": "D:\\recallflow-merge-diagnostics-20261208\\48mib-formal-retest\\sift1m-10-thresholds.json",
+        "build_type": "Release",
+        "binaries": "D:\\recallflow-merge-diagnostics-20261208\\build\\Release",
+        "diskann": "C:\\Users\\<USER>\\Desktop\\个人\\操作系统比赛\\build\\deps\\DiskANN\\x64\\Release\\build_disk_index.exe"
+      },
+      "limit_mib": 48,
+      "preflight_trace_and_config_match": true,
+      "initial_build": {
+        "build_id": "48mib-formal-003-retest",
+        "purpose": "measurement",
+        "published": true,
+        "node_count": "1000000",
+        "file_bytes": "4096000000",
+        "staged_bytes": "4128002846",
+        "peak_commit_bytes": "1974272",
+        "native_version": "0.6.1+4c31367",
+        "graph_sha256": "e39cd3a48acb24236e21f7d34f5f5430aa50937f56034af0bc43ce32c9fe4700",
+        "versions_sha256": "1e3846c051eb7f58867e90a7ce0306f37b3592c5e7eb947ee1c445df867b1577",
+        "segment_file": "D:\\recallflow-merge-diagnostics-20261208\\48mib-formal-retest\\48mib-formal-003-retest\\index\\segments\\f730bd5e-309f-42ef-9966-38adbe79b897\\graph.bin",
+        "manifest_file": "D:\\recallflow-merge-diagnostics-20261208\\48mib-formal-retest\\48mib-formal-003-retest\\index\\manifests\\manifest-1.json",
+        "adapter": "agent_io_native_graph",
+        "source_diskann_sha256": "dd1de14116483d8807cf6a923c10831a13e5e1d11ccf745e1652b0e29580f870"
+      },
+      "end_utc": "2026-12-08T04:08:40.648351+00:00",
+      "end_free_bytes": 113090482176,
+      "evidence": {
+        "build-report.json": {
+          "sha256": "b16cbd536dd7dabff90ff8de0349bd8a3a175b522fbb8b1700064d5f9e3d0eba",
+          "bytes": 824
+        },
+        "build.json": {
+          "sha256": "61719acc1f01c3780a525f88813db3a71bfe5ffb97202151f9ce818536e05884",
+          "bytes": 1038
+        },
+        "competition.json": {
+          "sha256": "a1eb49bd6742d049e19b46f46e84c4ac1d83bcf07de2aeb3d82c557110c85422",
+          "bytes": 2948
+        },
+        "convert-disk.json": {
+          "sha256": "b55c9c0f7e1fdfc276d319194336208837f22f1ab43309038ccb2b572a73cb89",
+          "bytes": 179
+        },
+        "convert-job.json": {
+          "sha256": "5d99a1b65d9fa535e9c900b2da5e30500683582ef4c416897b79bcfffa0eccc5",
+          "bytes": 318
+        },
+        "convert.log": {
+          "sha256": "ffab98a7cce304f4905d262f7a7e52ee6b2be559a239f70ec0f50e7805c3b457",
+          "bytes": 97
+        },
+        "counters.json": {
+          "sha256": "797e9a0b5af2490010d84e98e09d152d15b30d56b7a7354f2e48050fed9108f8",
+          "bytes": 1066
+        },
+        "diagnostics.json": {
+          "sha256": "32961aaf6b60049b8fe12d67156b1a5968a73f0460314feac18e10b597f10536",
+          "bytes": 109851
+        },
+        "effective-config.json": {
+          "sha256": "be6e9b2472afaab51b0682598d8330f3280d6bb8ffcbf7147df21a71678a3df1",
+          "bytes": 2681
+        },
+        "environment.json": {
+          "sha256": "61b0ca96cb9c13c3319d8a04d9d8adaf5f61f8d825340528b94fdbbf01953e9c",
+          "bytes": 2399
+        },
+        "evaluation.json": {
+          "sha256": "3f04d2c1573e89ce1c65e9f9bc88c3fd0790cac869452b54aa89eda55d84bdb5",
+          "bytes": 3118029
+        },
+        "formal-gates.json": {
+          "sha256": "6a92483aff89d3423fd1925b2c680e57d7439cfdbc02d49d93e14bc47aa61359",
+          "bytes": 626
+        },
+        "ground-truth.jsonl": {
+          "sha256": "8561d17887d2087fb3fc35fc7f54258c5ca194ea4baf1d734573fc50468a70a6",
+          "bytes": 5282455
+        },
+        "latest-receipts.jsonl": {
+          "sha256": "9e8496b02aa23c57b65eabe0ab888fa36ff381413763fe0d2bbbda59fa25f581",
+          "bytes": 197242
+        },
+        "online-disk.json": {
+          "sha256": "e5fe240a785332f2fba973ef71226ec2f2b1375868e04809dd55afb02b744523",
+          "bytes": 181
+        },
+        "online-job.json": {
+          "sha256": "11c5563482866fd3e0aa3e024c6d1bd8d506de17acfc0f7c05307f7ac2c4a98c",
+          "bytes": 320
+        },
+        "online.log": {
+          "sha256": "c533cf01db78e0aecba265af5906362740469aca239f1277a68dd82d577ad24e",
+          "bytes": 122
+        },
+        "queries.jsonl": {
+          "sha256": "b88143e571c8cc8b8f9a6847c2e04d077c42ee621ef380442fcf4318f3458214",
+          "bytes": 12825256
+        },
+        "receipts.jsonl": {
+          "sha256": "b31439c92ef62a841774d590fdc271c7adfd30777203a7e40b48ebd3421e50b0",
+          "bytes": 1624888
+        },
+        "recover-disk.json": {
+          "sha256": "1e5a14a8335b616f001f177ad40c536a0d9e265f732302d327bf1df8ba77f8b6",
+          "bytes": 178
+        },
+        "recover-job.json": {
+          "sha256": "fb8f36a4132cd75cf954a083dc3200aaa11a12f33980376714aa437f291fab97",
+          "bytes": 316
+        },
+        "recover.log": {
+          "sha256": "7d2bb30486960c9271937f4cfd06930af73ec8e4b72c93dbf1e5fa273fd18f25",
+          "bytes": 107
+        },
+        "registration.json": {
+          "sha256": "0feb27419bd90bc4575dea9697db9ef87c11575225ced7d5822667a2496229b8",
+          "bytes": 3203
+        },
+        "run-config.json": {
+          "sha256": "7921de2af7e9e69eb25bc2f6e11be291d6307693b102f68046510435dfa9279b",
+          "bytes": 2642
+        },
+        "samples.jsonl": {
+          "sha256": "f00b035d8c325956e151ade3cdf3fa6e4c75b40502e329656c7e204052727e59",
+          "bytes": 20722924
+        },
+        "stderr.log": {
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "bytes": 0
+        },
+        "stdout.log": {
+          "sha256": "9b124a1e8c68a24661ce187606f09ec882166747a39f5393fef2ce125cf0330d",
+          "bytes": 8923
+        },
+        "summary.json": {
+          "sha256": "9b124a1e8c68a24661ce187606f09ec882166747a39f5393fef2ce125cf0330d",
+          "bytes": 8923
+        },
+        "trace.jsonl": {
+          "sha256": "c5f2c8b2c4a61dcc1b3aed0e4e9b6d73a65edfea396564e860a32fba46e6abcb",
+          "bytes": 3823509
+        },
+        "writes.jsonl": {
+          "sha256": "b31439c92ef62a841774d590fdc271c7adfd30777203a7e40b48ebd3421e50b0",
+          "bytes": 1624888
+        }
+      }
+    }
+  ],
+  "status": "pass",
+  "end_utc": "2026-12-08T04:08:41.058954+00:00",
+  "end_free_bytes": 113090301952,
+  "graph_sha256_after": "dd1de14116483d8807cf6a923c10831a13e5e1d11ccf745e1652b0e29580f870"
+}

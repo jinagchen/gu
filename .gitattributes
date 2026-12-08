@@ -13,3 +13,5 @@ docs/evidence/stage8-formal/20261207-memory-formal/** -text whitespace=cr-at-eol
 docs/evidence/stage8-formal/20261207-memory-formal/**/*.log whitespace=cr-at-eol,-blank-at-eol,-blank-at-eof
 docs/evidence/stage8-formal/20261208-memory-formal-97-retry/** -text whitespace=cr-at-eol
 docs/evidence/stage8-formal/20261208-memory-formal-97-retry/**/*.log whitespace=cr-at-eol,-blank-at-eol,-blank-at-eof
+docs/evidence/stage8-formal/20261208-memory-formal-48-retest/** -text whitespace=cr-at-eol
+docs/evidence/stage8-formal/20261208-memory-formal-48-retest/**/*.log whitespace=cr-at-eol,-blank-at-eol,-blank-at-eof

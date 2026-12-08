@@ -1,0 +1,12 @@
+Internal ctest changing into directory: D:/recallflow-merge-diagnostics-20261208/build
+Test project D:/recallflow-merge-diagnostics-20261208/build
+    Start 7: benchmark_runner
+1/3 Test #7: benchmark_runner .................   Passed    2.91 sec
+    Start 8: benchmark_cli
+2/3 Test #8: benchmark_cli ....................   Passed    3.83 sec
+    Start 9: benchmark_mixed
+3/3 Test #9: benchmark_mixed ..................   Passed   21.82 sec
+
+100% tests passed, 0 tests failed out of 3
+
+Total Test time (real) =  28.57 sec

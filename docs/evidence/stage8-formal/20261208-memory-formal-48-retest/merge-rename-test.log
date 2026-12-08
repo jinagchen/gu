@@ -1,0 +1,4 @@
+merge rename injected Win32 error=32
+merge rename injected Win32 error=5
+case CompactionRenameFailure                        checks=65 failures=0
+maintenance: 65 checks, 0 failures
