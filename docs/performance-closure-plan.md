@@ -150,6 +150,8 @@ if ($LASTEXITCODE -ne 0) { throw 'WildChat 子集编码失败' }
 
 在本机 Windows 的 ASCII 路径下用 LF 检出目标版本。准备 Visual Studio 2022 x64、锁定的 Boost 1.78 头文件、DiskANN 0.6.1 原生构图程序及项目锁定的 Python 环境。评测依赖和 LangChain 示例依赖可使用各自的虚拟环境。各组依次运行，正式计时期间避免并行构建、编码或运行其他基准。 [项目构建说明](../README.md#开发环境) · [历史复现命令](real-data-acceptance.md#交叉复现)
 
+本机默认 `py` 可能选择没有 NumPy 的解释器。可用 `py -3.12 -m venv D:/recallflow/venv` 创建评测环境，安装锁定依赖后使用下方的 `$python`。若 `Enter-VsDevShell` 因代理环境变量的名称仅大小写不同而报错，在临时构建终端先移除各拼写的 `HTTP_PROXY`、`HTTPS_PROXY` 再加载开发环境。使用下面的 Visual Studio CMake 生成器时，也可从普通终端直接运行随 Visual Studio 安装的 CMake。
+
 将下面的路径换成本机实际位置。先用后面的手工命令准备已核验的 SIFT1M 输入。以候选目录中的跑批入口驱动独立的基线检出。默认的 `main` 先跑 Debug 和 Release 回归、240 秒试跑，再逐轮执行三次 30 分钟复测。首轮未通过时会保留状态和工件并结束主组。
 
 ```powershell
