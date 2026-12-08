@@ -32,6 +32,7 @@ Copyright 2026 proj47-RecallFlow contributors.
 - 已跑通小数据精确首建和 DiskANN 0.6.1 图导入。全量 SIFT1M 已完成三档短时混合校准和同限重启核对。73 MiB 静态组的 Recall@10 为 0.97350。[真实数据补验](docs/real-data-acceptance.md#11-月-29-日真实数据补验)
 - 动态写入支持确认后可见、WAL 重放、检查点、后台合并和旧段回收。读路径支持 CLOCK、同块在途去重、IOCP 和有界预取。HTTP、LangChain、本机离线重建和演示已验证。[验收矩阵](docs/acceptance-matrix.md#5-逐项证据索引)
 - SIFT1M 73 MiB 动态主组三轮 30 分钟正式测试及同限恢复均通过，Recall@10 为 96.855%–97.003%，各轮零拒绝、零维护失败。48、97 MiB 两档的结果按候选版本分别归档。[真实数据验收](docs/real-data-acceptance.md)
+- 所有测试、基准、正式验收和发布复现均在本机 Windows 上执行。发布复现使用本机的干净检出和新依赖环境。[本机复测命令](docs/performance-closure-plan.md#5-本机复测命令) · [发布与答辩清单](docs/implementation-plan-2026-11-28.md#7-发布与答辩清单)
 
 ## 总体设计与接口
 
@@ -125,4 +126,4 @@ cmake --build build/windows --config Release --target vector_service vector_buil
 | 设计、接口与依赖 | [总体设计及 Windows 约定](docs/architecture.md) · [C++ 接口](docs/interface-contract.md) · [存储协议](docs/storage-protocol.md) · [HTTP 接口](docs/http-service.md) · [第三方依赖](docs/third-party.md) |
 | 环境与设计冻结 | [阶段二环境与验收](docs/stage2-completion.md) · [阶段三设计冻结与 A/B 契约](docs/stage3-freeze.md) |
 | 阶段交付与复现 | [静态检索](docs/stage4-static.md) · [读路径优化](docs/stage5-read-path.md) · [动态写入与恢复](docs/stage6-write-recovery.md) · [后台维护](docs/stage7-maintenance.md) |
-| 评测和验收证据 | [评测协议与输出字段](docs/evaluation-protocol.md) · [验收矩阵](docs/acceptance-matrix.md) · [问题清单](docs/stages-1-7-issue-register.md) · [合成负载](docs/stage8-b-completion.md) · [真实数据](docs/real-data-acceptance.md) · [性能闭环与异机跑批](docs/performance-closure-plan.md) |
+| 评测和验收证据 | [评测协议与输出字段](docs/evaluation-protocol.md) · [验收矩阵](docs/acceptance-matrix.md) · [问题清单](docs/stages-1-7-issue-register.md) · [合成负载](docs/stage8-b-completion.md) · [真实数据](docs/real-data-acceptance.md) · [性能闭环与本机跑批](docs/performance-closure-plan.md) |
