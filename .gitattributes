@@ -17,3 +17,4 @@ docs/evidence/stage8-formal/20261208-memory-formal-48-retest/** -text whitespace
 docs/evidence/stage8-formal/20261208-memory-formal-48-retest/**/*.log whitespace=cr-at-eol,-blank-at-eol,-blank-at-eof
 
 docs/evidence/wildchat/20261208-subset-4096/** -text whitespace=cr-at-eol
+docs/evidence/wildchat/20261208-rate-comparison/** -text whitespace=cr-at-eol

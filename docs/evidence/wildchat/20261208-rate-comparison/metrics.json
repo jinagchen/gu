@@ -1,0 +1,1270 @@
+[
+  {
+    "rate": 10,
+    "invocation": {
+      "revision": "74ae6650b2db00f5f245371d52c158006c24b9d7",
+      "scope": "WildChat subset, diagnostic rehearsal",
+      "started": "2026-12-08T16:57:22.0340001+08:00",
+      "machine": {
+        "name": "<HOST>",
+        "os": "Microsoft Windows 11 家庭版 中文版",
+        "build": "26300",
+        "cpu": [
+          {
+            "Name": "Intel(R) Core(TM) i7-14650HX",
+            "NumberOfCores": 16,
+            "NumberOfLogicalProcessors": 24
+          }
+        ],
+        "memory_kib": 16547704
+      },
+      "python_version": "3.12.10 2.2.6",
+      "command": [
+        "C:\\Users\\<USER>\\Desktop\\个人\\操作系统比赛\\.venv\\Scripts\\python.exe",
+        "C:\\Users\\<USER>\\Desktop\\个人\\操作系统比赛\\tools\\benchmark\\run-competition.py",
+        "--run",
+        "D:/recallflow-wildchat-20261208/rate-comparison-20261208/10-ops/run",
+        "--run-id",
+        "wildchat4096-48mib",
+        "--dataset",
+        "D:/recallflow-wildchat-20261208/subset",
+        "--build-type",
+        "Release",
+        "--binaries",
+        "D:/recallflow-merge-diagnostics-20261208/build/Release",
+        "--diskann",
+        "C:\\Users\\<USER>\\Desktop\\个人\\操作系统比赛\\build\\deps\\DiskANN\\x64\\Release\\build_disk_index.exe",
+        "--fixture-mib",
+        "48",
+        "--build-mib",
+        "1024",
+        "--duration-ms",
+        "16000",
+        "--rate",
+        "10",
+        "--read-percent",
+        "80",
+        "--hotspot-seconds",
+        "8",
+        "--workers",
+        "8",
+        "--seed",
+        "20261128"
+      ],
+      "checked_files": [
+        {
+          "path": "C:\\Users\\<USER>\\Desktop\\个人\\操作系统比赛\\tools\\benchmark\\run-competition.py",
+          "bytes": 29148,
+          "sha256": "10668fc92f667e6d2cd1f8deedc398d43c20ae5a32e9c485ea5cd1fe24b9bcb3"
+        },
+        {
+          "path": "C:\\Users\\<USER>\\Desktop\\个人\\操作系统比赛\\evaluation\\check.py",
+          "bytes": 60879,
+          "sha256": "12240169870a05f4dbba3c3f71d4b0962d22f17009290687ae0916c0cc0cd6be"
+        },
+        {
+          "path": "C:\\Users\\<USER>\\Desktop\\个人\\操作系统比赛\\tools\\benchmark\\prepare-data.py",
+          "bytes": 15103,
+          "sha256": "b6c5e26b3bcde697b62394a7241c01d38872bc65c582c7c029ff1d2a33690ac1"
+        },
+        {
+          "path": "C:\\Users\\<USER>\\Desktop\\个人\\操作系统比赛\\tools\\benchmark\\wildchat-1m.lock.json",
+          "bytes": 1678,
+          "sha256": "e16102f766fa8f874c62301915377beb34933a5e4b646e61bedaae8d6bf37947"
+        },
+        {
+          "path": "D:\\recallflow-wildchat-20261208\\subset\\dataset.json",
+          "bytes": 3358,
+          "sha256": "0fc66de53093e6aa291ffb77d8792e0b76ea9eea56692488c623ce7e6aa14b63"
+        },
+        {
+          "path": "D:\\recallflow-wildchat-20261208\\subset\\selection.json",
+          "bytes": 2069,
+          "sha256": "679a118d2e6ec57409ade4fbc7da42adcb65be0f1fd7c91935019b00b9a7d11c"
+        },
+        {
+          "path": "D:\\recallflow-wildchat-20261208\\subset\\message-map.jsonl",
+          "bytes": 302362,
+          "sha256": "e8ef1bdc23b4a4d093b7329e65098b52c44e4f1ae020b47d4bfc907f4b5c005b"
+        },
+        {
+          "path": "C:\\Users\\<USER>\\Desktop\\个人\\操作系统比赛\\build\\deps\\DiskANN\\x64\\Release\\build_disk_index.exe",
+          "bytes": 224256,
+          "sha256": "1544b7ef620cb1c6ceb2e1f7a0f6d5609d69548cb58119157df31cedb24e8006"
+        },
+        {
+          "path": "D:\\recallflow-merge-diagnostics-20261208\\build\\Release\\job_runner.exe",
+          "bytes": 45056,
+          "sha256": "f43bc7c756776a50ba6527e309d96f7f07275ed6aa4e8fd38d46a67affe4cf1b"
+        },
+        {
+          "path": "D:\\recallflow-merge-diagnostics-20261208\\build\\Release\\vector_build.exe",
+          "bytes": 360960,
+          "sha256": "2849c604c2da71e0d79016ab55be1250d19ddd4d8beaacdae23bd87557151d8c"
+        },
+        {
+          "path": "D:\\recallflow-merge-diagnostics-20261208\\build\\Release\\vector_bench.exe",
+          "bytes": 1109504,
+          "sha256": "d280512b660c6a9ff87f2bc1cbc50478bd5ffcda122c2a7eba7c599e6602b722"
+        }
+      ]
+    },
+    "execution": {
+      "exit_code": 0,
+      "ended": "2026-12-08T16:57:51.8282532+08:00",
+      "wall_seconds": 29.7454603,
+      "final_run_logical_bytes": 48187053.0
+    },
+    "recall_at_10": 1.0,
+    "evaluated_snapshots": 22,
+    "evaluation_checks": {
+      "protocol_types": "pass",
+      "request_conservation": "pass",
+      "clock_monotonic": "pass",
+      "version_within_snapshot": "pass",
+      "neighbour_versions_current": "pass",
+      "neighbour_distances_recomputed": "pass",
+      "write_sequence_prefix": "pass",
+      "acknowledged_write_visibility": "pass",
+      "publication_real_time_order": "pass",
+      "independent_answer_join": "pass"
+    },
+    "counts": {
+      "query": {
+        "completed": 128,
+        "inside": 128,
+        "outside": 0
+      },
+      "insert": {
+        "completed": 16,
+        "inside": 16,
+        "outside": 0
+      },
+      "upsert": {
+        "completed": 16,
+        "inside": 16,
+        "outside": 0
+      }
+    },
+    "recovery": {
+      "open_ns": "25236800",
+      "latest_sequence": "32",
+      "checked_latest_ids": "32",
+      "continued_sequence": "33"
+    },
+    "jobs": {
+      "diskann": {
+        "schema_version": 1,
+        "limit_commit_bytes": 1073741824,
+        "kernel_peak_job_commit_bytes": 127512576,
+        "sampled_peak_private_bytes": 127492096,
+        "sampled_peak_working_set_bytes": 114483200,
+        "total_processes": 2,
+        "sample_interval_ms": 5,
+        "elapsed_ms": 9282,
+        "timed_out": false,
+        "exit_code": 0
+      },
+      "convert": {
+        "schema_version": 1,
+        "limit_commit_bytes": 1073741824,
+        "kernel_peak_job_commit_bytes": 3244032,
+        "sampled_peak_private_bytes": 3178496,
+        "sampled_peak_working_set_bytes": 14057472,
+        "total_processes": 2,
+        "sample_interval_ms": 5,
+        "elapsed_ms": 187,
+        "timed_out": false,
+        "exit_code": 0
+      },
+      "online": {
+        "schema_version": 1,
+        "limit_commit_bytes": 50331648,
+        "kernel_peak_job_commit_bytes": 14102528,
+        "sampled_peak_private_bytes": 14036992,
+        "sampled_peak_working_set_bytes": 26976256,
+        "total_processes": 2,
+        "sample_interval_ms": 5,
+        "elapsed_ms": 16156,
+        "timed_out": false,
+        "exit_code": 0
+      },
+      "recover": {
+        "schema_version": 1,
+        "limit_commit_bytes": 50331648,
+        "kernel_peak_job_commit_bytes": 4534272,
+        "sampled_peak_private_bytes": 3125248,
+        "sampled_peak_working_set_bytes": 16666624,
+        "total_processes": 2,
+        "sample_interval_ms": 5,
+        "elapsed_ms": 109,
+        "timed_out": false,
+        "exit_code": 0
+      }
+    },
+    "drain_ms": 13.8946,
+    "window_query_qps": 8.0,
+    "latency": {
+      "query": {
+        "pre_api": {
+          "p50_ms": 7.9076,
+          "p95_ms": 15.2435,
+          "p99_ms": 15.6813
+        },
+        "api": {
+          "p50_ms": 59.523,
+          "p95_ms": 97.7017,
+          "p99_ms": 111.2408
+        },
+        "end_to_end": {
+          "p50_ms": 67.3666,
+          "p95_ms": 102.694,
+          "p99_ms": 114.1202
+        }
+      },
+      "writes": {
+        "pre_api": {
+          "p50_ms": 6.3271,
+          "p95_ms": 14.4653,
+          "p99_ms": 14.5995
+        },
+        "api": {
+          "p50_ms": 0.9624,
+          "p95_ms": 28.7961,
+          "p99_ms": 31.4878
+        },
+        "end_to_end": {
+          "p50_ms": 12.1566,
+          "p95_ms": 31.7946,
+          "p99_ms": 33.8977
+        }
+      }
+    },
+    "scheduled_query_backlog": {
+      "waiting_at_window_end": 0,
+      "in_api_at_window_end": 0,
+      "last_api_start_s": 15.9031558,
+      "last_completion_s": 15.9560727,
+      "observation_intervals": [
+        {
+          "phase": "first_hotspot",
+          "begin_s": 0.0,
+          "end_s": 8.0,
+          "peak_waiting_to_start": 1,
+          "peak_at_s": 0.1,
+          "first_at_least_two_s": null,
+          "last_at_least_two_end_s": null,
+          "total_at_least_two_s": 0.0
+        },
+        {
+          "phase": "second_hotspot",
+          "begin_s": 8.0,
+          "end_s": 16.0,
+          "peak_waiting_to_start": 1,
+          "peak_at_s": 8.1,
+          "first_at_least_two_s": null,
+          "last_at_least_two_end_s": null,
+          "total_at_least_two_s": 0.0
+        },
+        {
+          "phase": "after_window",
+          "begin_s": 16.0,
+          "end_s": 16.0,
+          "peak_waiting_to_start": 0,
+          "peak_at_s": null,
+          "first_at_least_two_s": null,
+          "last_at_least_two_end_s": null,
+          "total_at_least_two_s": 0.0
+        }
+      ]
+    },
+    "engine_samples": {
+      "sample_count": 145,
+      "first_s": 9.23e-05,
+      "last_s": 15.9501132,
+      "peak_pending_writes": 1,
+      "peak_merge_backlog_bytes": 4752
+    },
+    "maintenance": {
+      "published_sequence": "32",
+      "checkpoint_sequence": "32",
+      "view_generation": "37",
+      "live_vectors": "4112",
+      "merge_backlog_bytes": "0",
+      "maintenance_failures": "0",
+      "small_merges_skipped": "0",
+      "workspace_peak_bytes": "2249472",
+      "segments_pending_reclamation": "0",
+      "last_error": null,
+      "last_system_error": null
+    },
+    "completed_merges": 17,
+    "trace_coverage": {
+      "heldout_query_ids": 85,
+      "revisit_query_ids": 9,
+      "write_payload_rows": 32
+    },
+    "sha256": {
+      "trace.jsonl": "b52a62108425f4127bd7c033c7e7acbcaa7c0b00f2acbd86bde3e0ffdf1c87a2",
+      "queries.jsonl": "3f7fadab15b59fe1caf37a2734cf6c6d918319bd22cc35324defce6270909507",
+      "writes.jsonl": "b01041f0fba0c4079d93bb63f2987a8fc1f0d1987778058280523f1e23c22bc4",
+      "receipts.jsonl": "b01041f0fba0c4079d93bb63f2987a8fc1f0d1987778058280523f1e23c22bc4",
+      "latest-receipts.jsonl": "0eccb4fd6bb66a2207c0a6654203bfa18eb1bf2ed56127ad6e15ee0c124b0eaf",
+      "ground-truth.jsonl": "276bec8a6090a5d33eed9c13ed4f2a87ff7edb917b5ab0fe37c43460bcc8cab7",
+      "evaluation.json": "dbba7c5b03a29933da04900c4a3ac5beb369c41f6cfe577ddd9a50c20e626745",
+      "samples.jsonl": "a516bbdfef4c3aa5546b178002e6f1b5274c15a7b5420974d7c847d8646ddca9",
+      "vamana_disk.index": "bfda351ac847a1e25ee0937bca37cad2ab55601a5aec3f46bfe02171c8fc1497"
+    }
+  },
+  {
+    "rate": 20,
+    "invocation": {
+      "revision": "74ae6650b2db00f5f245371d52c158006c24b9d7",
+      "scope": "WildChat subset, diagnostic rehearsal",
+      "started": "2026-12-08T16:57:52.1433126+08:00",
+      "machine": {
+        "name": "<HOST>",
+        "os": "Microsoft Windows 11 家庭版 中文版",
+        "build": "26300",
+        "cpu": [
+          {
+            "Name": "Intel(R) Core(TM) i7-14650HX",
+            "NumberOfCores": 16,
+            "NumberOfLogicalProcessors": 24
+          }
+        ],
+        "memory_kib": 16547704
+      },
+      "python_version": "3.12.10 2.2.6",
+      "command": [
+        "C:\\Users\\<USER>\\Desktop\\个人\\操作系统比赛\\.venv\\Scripts\\python.exe",
+        "C:\\Users\\<USER>\\Desktop\\个人\\操作系统比赛\\tools\\benchmark\\run-competition.py",
+        "--run",
+        "D:/recallflow-wildchat-20261208/rate-comparison-20261208/20-ops/run",
+        "--run-id",
+        "wildchat4096-48mib",
+        "--dataset",
+        "D:/recallflow-wildchat-20261208/subset",
+        "--build-type",
+        "Release",
+        "--binaries",
+        "D:/recallflow-merge-diagnostics-20261208/build/Release",
+        "--diskann",
+        "C:\\Users\\<USER>\\Desktop\\个人\\操作系统比赛\\build\\deps\\DiskANN\\x64\\Release\\build_disk_index.exe",
+        "--fixture-mib",
+        "48",
+        "--build-mib",
+        "1024",
+        "--duration-ms",
+        "16000",
+        "--rate",
+        "20",
+        "--read-percent",
+        "80",
+        "--hotspot-seconds",
+        "8",
+        "--workers",
+        "8",
+        "--seed",
+        "20261128"
+      ],
+      "checked_files": [
+        {
+          "path": "C:\\Users\\<USER>\\Desktop\\个人\\操作系统比赛\\tools\\benchmark\\run-competition.py",
+          "bytes": 29148,
+          "sha256": "10668fc92f667e6d2cd1f8deedc398d43c20ae5a32e9c485ea5cd1fe24b9bcb3"
+        },
+        {
+          "path": "C:\\Users\\<USER>\\Desktop\\个人\\操作系统比赛\\evaluation\\check.py",
+          "bytes": 60879,
+          "sha256": "12240169870a05f4dbba3c3f71d4b0962d22f17009290687ae0916c0cc0cd6be"
+        },
+        {
+          "path": "C:\\Users\\<USER>\\Desktop\\个人\\操作系统比赛\\tools\\benchmark\\prepare-data.py",
+          "bytes": 15103,
+          "sha256": "b6c5e26b3bcde697b62394a7241c01d38872bc65c582c7c029ff1d2a33690ac1"
+        },
+        {
+          "path": "C:\\Users\\<USER>\\Desktop\\个人\\操作系统比赛\\tools\\benchmark\\wildchat-1m.lock.json",
+          "bytes": 1678,
+          "sha256": "e16102f766fa8f874c62301915377beb34933a5e4b646e61bedaae8d6bf37947"
+        },
+        {
+          "path": "D:\\recallflow-wildchat-20261208\\subset\\dataset.json",
+          "bytes": 3358,
+          "sha256": "0fc66de53093e6aa291ffb77d8792e0b76ea9eea56692488c623ce7e6aa14b63"
+        },
+        {
+          "path": "D:\\recallflow-wildchat-20261208\\subset\\selection.json",
+          "bytes": 2069,
+          "sha256": "679a118d2e6ec57409ade4fbc7da42adcb65be0f1fd7c91935019b00b9a7d11c"
+        },
+        {
+          "path": "D:\\recallflow-wildchat-20261208\\subset\\message-map.jsonl",
+          "bytes": 302362,
+          "sha256": "e8ef1bdc23b4a4d093b7329e65098b52c44e4f1ae020b47d4bfc907f4b5c005b"
+        },
+        {
+          "path": "C:\\Users\\<USER>\\Desktop\\个人\\操作系统比赛\\build\\deps\\DiskANN\\x64\\Release\\build_disk_index.exe",
+          "bytes": 224256,
+          "sha256": "1544b7ef620cb1c6ceb2e1f7a0f6d5609d69548cb58119157df31cedb24e8006"
+        },
+        {
+          "path": "D:\\recallflow-merge-diagnostics-20261208\\build\\Release\\job_runner.exe",
+          "bytes": 45056,
+          "sha256": "f43bc7c756776a50ba6527e309d96f7f07275ed6aa4e8fd38d46a67affe4cf1b"
+        },
+        {
+          "path": "D:\\recallflow-merge-diagnostics-20261208\\build\\Release\\vector_build.exe",
+          "bytes": 360960,
+          "sha256": "2849c604c2da71e0d79016ab55be1250d19ddd4d8beaacdae23bd87557151d8c"
+        },
+        {
+          "path": "D:\\recallflow-merge-diagnostics-20261208\\build\\Release\\vector_bench.exe",
+          "bytes": 1109504,
+          "sha256": "d280512b660c6a9ff87f2bc1cbc50478bd5ffcda122c2a7eba7c599e6602b722"
+        }
+      ]
+    },
+    "execution": {
+      "exit_code": 0,
+      "ended": "2026-12-08T16:58:24.2973896+08:00",
+      "wall_seconds": 32.1198428,
+      "final_run_logical_bytes": 48576624.0
+    },
+    "recall_at_10": 1.0,
+    "evaluated_snapshots": 44,
+    "evaluation_checks": {
+      "protocol_types": "pass",
+      "request_conservation": "pass",
+      "clock_monotonic": "pass",
+      "version_within_snapshot": "pass",
+      "neighbour_versions_current": "pass",
+      "neighbour_distances_recomputed": "pass",
+      "write_sequence_prefix": "pass",
+      "acknowledged_write_visibility": "pass",
+      "publication_real_time_order": "pass",
+      "independent_answer_join": "pass"
+    },
+    "counts": {
+      "query": {
+        "completed": 256,
+        "inside": 249,
+        "outside": 7
+      },
+      "insert": {
+        "completed": 32,
+        "inside": 32,
+        "outside": 0
+      },
+      "upsert": {
+        "completed": 32,
+        "inside": 32,
+        "outside": 0
+      }
+    },
+    "recovery": {
+      "open_ns": "27123000",
+      "latest_sequence": "64",
+      "checked_latest_ids": "64",
+      "continued_sequence": "65"
+    },
+    "jobs": {
+      "diskann": {
+        "schema_version": 1,
+        "limit_commit_bytes": 1073741824,
+        "kernel_peak_job_commit_bytes": 127549440,
+        "sampled_peak_private_bytes": 127528960,
+        "sampled_peak_working_set_bytes": 114483200,
+        "total_processes": 2,
+        "sample_interval_ms": 5,
+        "elapsed_ms": 10578,
+        "timed_out": false,
+        "exit_code": 0
+      },
+      "convert": {
+        "schema_version": 1,
+        "limit_commit_bytes": 1073741824,
+        "kernel_peak_job_commit_bytes": 3256320,
+        "sampled_peak_private_bytes": 3203072,
+        "sampled_peak_working_set_bytes": 14065664,
+        "total_processes": 2,
+        "sample_interval_ms": 5,
+        "elapsed_ms": 141,
+        "timed_out": false,
+        "exit_code": 0
+      },
+      "online": {
+        "schema_version": 1,
+        "limit_commit_bytes": 50331648,
+        "kernel_peak_job_commit_bytes": 15806464,
+        "sampled_peak_private_bytes": 15806464,
+        "sampled_peak_working_set_bytes": 28889088,
+        "total_processes": 2,
+        "sample_interval_ms": 5,
+        "elapsed_ms": 16265,
+        "timed_out": false,
+        "exit_code": 0
+      },
+      "recover": {
+        "schema_version": 1,
+        "limit_commit_bytes": 50331648,
+        "kernel_peak_job_commit_bytes": 4829184,
+        "sampled_peak_private_bytes": 3702784,
+        "sampled_peak_working_set_bytes": 16633856,
+        "total_processes": 2,
+        "sample_interval_ms": 5,
+        "elapsed_ms": 94,
+        "timed_out": false,
+        "exit_code": 0
+      }
+    },
+    "drain_ms": 154.758,
+    "window_query_qps": 15.5625,
+    "latency": {
+      "query": {
+        "pre_api": {
+          "p50_ms": 12.9626,
+          "p95_ms": 171.4804,
+          "p99_ms": 239.3137
+        },
+        "api": {
+          "p50_ms": 306.8727,
+          "p95_ms": 546.5725,
+          "p99_ms": 604.4823
+        },
+        "end_to_end": {
+          "p50_ms": 348.3056,
+          "p95_ms": 615.8167,
+          "p99_ms": 677.0848
+        }
+      },
+      "writes": {
+        "pre_api": {
+          "p50_ms": 8.1894,
+          "p95_ms": 17.5082,
+          "p99_ms": 127.0925
+        },
+        "api": {
+          "p50_ms": 4.1713,
+          "p95_ms": 141.1184,
+          "p99_ms": 192.8942
+        },
+        "end_to_end": {
+          "p50_ms": 15.3974,
+          "p95_ms": 160.903,
+          "p99_ms": 296.1342
+        }
+      }
+    },
+    "scheduled_query_backlog": {
+      "waiting_at_window_end": 0,
+      "in_api_at_window_end": 7,
+      "last_api_start_s": 15.9571834,
+      "last_completion_s": 16.1544649,
+      "observation_intervals": [
+        {
+          "phase": "first_hotspot",
+          "begin_s": 0.0,
+          "end_s": 8.0,
+          "peak_waiting_to_start": 5,
+          "peak_at_s": 6.15,
+          "first_at_least_two_s": 4.6,
+          "last_at_least_two_end_s": 8.0,
+          "total_at_least_two_s": 1.5913630000000005
+        },
+        {
+          "phase": "second_hotspot",
+          "begin_s": 8.0,
+          "end_s": 16.0,
+          "peak_waiting_to_start": 6,
+          "peak_at_s": 14.65,
+          "first_at_least_two_s": 8.0,
+          "last_at_least_two_end_s": 15.1753211,
+          "total_at_least_two_s": 1.5215538000000004
+        },
+        {
+          "phase": "after_window",
+          "begin_s": 16.0,
+          "end_s": 16.0,
+          "peak_waiting_to_start": 0,
+          "peak_at_s": null,
+          "first_at_least_two_s": null,
+          "last_at_least_two_end_s": null,
+          "total_at_least_two_s": 0.0
+        }
+      ]
+    },
+    "engine_samples": {
+      "sample_count": 143,
+      "first_s": 8.8e-06,
+      "last_s": 16.0973365,
+      "peak_pending_writes": 2,
+      "peak_merge_backlog_bytes": 17424
+    },
+    "maintenance": {
+      "published_sequence": "64",
+      "checkpoint_sequence": "64",
+      "view_generation": "25",
+      "live_vectors": "4128",
+      "merge_backlog_bytes": "0",
+      "maintenance_failures": "0",
+      "small_merges_skipped": "0",
+      "workspace_peak_bytes": "2383872",
+      "segments_pending_reclamation": "0",
+      "last_error": null,
+      "last_system_error": null
+    },
+    "completed_merges": 11,
+    "trace_coverage": {
+      "heldout_query_ids": 128,
+      "revisit_query_ids": 16,
+      "write_payload_rows": 64
+    },
+    "sha256": {
+      "trace.jsonl": "df6d1c008476c930dbfaaef2c587c2094d160e538f6faae4354df3d09bfb3f0f",
+      "queries.jsonl": "6a2ff47d521a89e437c263434a61714f9f645869c17ff93939faa12b536f0ab6",
+      "writes.jsonl": "6595bd46ecfee98483f8f697dc7f37e13edafa48d8abf9a4ad742275c225482b",
+      "receipts.jsonl": "6595bd46ecfee98483f8f697dc7f37e13edafa48d8abf9a4ad742275c225482b",
+      "latest-receipts.jsonl": "d78cca0a10787abbc7cdcb2c888de4dcc80ab4df003c91c3dca8f6e73172a4e1",
+      "ground-truth.jsonl": "194436814418bffaf6f3742aa2844740315c348126fcf04c5b54e2b01fbae64e",
+      "evaluation.json": "f231e8d5a6a246753618b5aecb2509678d6561e38ea30f8f8b9c5c3e9dddb64b",
+      "samples.jsonl": "129254191e7b4799398e5b7eb958bda0fbc45d6774131b6a534367b569d120b6",
+      "vamana_disk.index": "08da0bb1439c4922be972fa8aebd43dd2c49f130f21bb94cf6701aa42f4193cd"
+    }
+  },
+  {
+    "rate": 30,
+    "invocation": {
+      "revision": "74ae6650b2db00f5f245371d52c158006c24b9d7",
+      "scope": "WildChat subset, diagnostic rehearsal",
+      "started": "2026-12-08T16:58:24.7168434+08:00",
+      "machine": {
+        "name": "<HOST>",
+        "os": "Microsoft Windows 11 家庭版 中文版",
+        "build": "26300",
+        "cpu": [
+          {
+            "Name": "Intel(R) Core(TM) i7-14650HX",
+            "NumberOfCores": 16,
+            "NumberOfLogicalProcessors": 24
+          }
+        ],
+        "memory_kib": 16547704
+      },
+      "python_version": "3.12.10 2.2.6",
+      "command": [
+        "C:\\Users\\<USER>\\Desktop\\个人\\操作系统比赛\\.venv\\Scripts\\python.exe",
+        "C:\\Users\\<USER>\\Desktop\\个人\\操作系统比赛\\tools\\benchmark\\run-competition.py",
+        "--run",
+        "D:/recallflow-wildchat-20261208/rate-comparison-20261208/30-ops/run",
+        "--run-id",
+        "wildchat4096-48mib",
+        "--dataset",
+        "D:/recallflow-wildchat-20261208/subset",
+        "--build-type",
+        "Release",
+        "--binaries",
+        "D:/recallflow-merge-diagnostics-20261208/build/Release",
+        "--diskann",
+        "C:\\Users\\<USER>\\Desktop\\个人\\操作系统比赛\\build\\deps\\DiskANN\\x64\\Release\\build_disk_index.exe",
+        "--fixture-mib",
+        "48",
+        "--build-mib",
+        "1024",
+        "--duration-ms",
+        "16000",
+        "--rate",
+        "30",
+        "--read-percent",
+        "80",
+        "--hotspot-seconds",
+        "8",
+        "--workers",
+        "8",
+        "--seed",
+        "20261128"
+      ],
+      "checked_files": [
+        {
+          "path": "C:\\Users\\<USER>\\Desktop\\个人\\操作系统比赛\\tools\\benchmark\\run-competition.py",
+          "bytes": 29148,
+          "sha256": "10668fc92f667e6d2cd1f8deedc398d43c20ae5a32e9c485ea5cd1fe24b9bcb3"
+        },
+        {
+          "path": "C:\\Users\\<USER>\\Desktop\\个人\\操作系统比赛\\evaluation\\check.py",
+          "bytes": 60879,
+          "sha256": "12240169870a05f4dbba3c3f71d4b0962d22f17009290687ae0916c0cc0cd6be"
+        },
+        {
+          "path": "C:\\Users\\<USER>\\Desktop\\个人\\操作系统比赛\\tools\\benchmark\\prepare-data.py",
+          "bytes": 15103,
+          "sha256": "b6c5e26b3bcde697b62394a7241c01d38872bc65c582c7c029ff1d2a33690ac1"
+        },
+        {
+          "path": "C:\\Users\\<USER>\\Desktop\\个人\\操作系统比赛\\tools\\benchmark\\wildchat-1m.lock.json",
+          "bytes": 1678,
+          "sha256": "e16102f766fa8f874c62301915377beb34933a5e4b646e61bedaae8d6bf37947"
+        },
+        {
+          "path": "D:\\recallflow-wildchat-20261208\\subset\\dataset.json",
+          "bytes": 3358,
+          "sha256": "0fc66de53093e6aa291ffb77d8792e0b76ea9eea56692488c623ce7e6aa14b63"
+        },
+        {
+          "path": "D:\\recallflow-wildchat-20261208\\subset\\selection.json",
+          "bytes": 2069,
+          "sha256": "679a118d2e6ec57409ade4fbc7da42adcb65be0f1fd7c91935019b00b9a7d11c"
+        },
+        {
+          "path": "D:\\recallflow-wildchat-20261208\\subset\\message-map.jsonl",
+          "bytes": 302362,
+          "sha256": "e8ef1bdc23b4a4d093b7329e65098b52c44e4f1ae020b47d4bfc907f4b5c005b"
+        },
+        {
+          "path": "C:\\Users\\<USER>\\Desktop\\个人\\操作系统比赛\\build\\deps\\DiskANN\\x64\\Release\\build_disk_index.exe",
+          "bytes": 224256,
+          "sha256": "1544b7ef620cb1c6ceb2e1f7a0f6d5609d69548cb58119157df31cedb24e8006"
+        },
+        {
+          "path": "D:\\recallflow-merge-diagnostics-20261208\\build\\Release\\job_runner.exe",
+          "bytes": 45056,
+          "sha256": "f43bc7c756776a50ba6527e309d96f7f07275ed6aa4e8fd38d46a67affe4cf1b"
+        },
+        {
+          "path": "D:\\recallflow-merge-diagnostics-20261208\\build\\Release\\vector_build.exe",
+          "bytes": 360960,
+          "sha256": "2849c604c2da71e0d79016ab55be1250d19ddd4d8beaacdae23bd87557151d8c"
+        },
+        {
+          "path": "D:\\recallflow-merge-diagnostics-20261208\\build\\Release\\vector_bench.exe",
+          "bytes": 1109504,
+          "sha256": "d280512b660c6a9ff87f2bc1cbc50478bd5ffcda122c2a7eba7c599e6602b722"
+        }
+      ]
+    },
+    "execution": {
+      "exit_code": 0,
+      "ended": "2026-12-08T16:58:58.1374317+08:00",
+      "wall_seconds": 33.401079,
+      "final_run_logical_bytes": 49009638.0
+    },
+    "recall_at_10": 1.0,
+    "evaluated_snapshots": 66,
+    "evaluation_checks": {
+      "protocol_types": "pass",
+      "request_conservation": "pass",
+      "clock_monotonic": "pass",
+      "version_within_snapshot": "pass",
+      "neighbour_versions_current": "pass",
+      "neighbour_distances_recomputed": "pass",
+      "write_sequence_prefix": "pass",
+      "acknowledged_write_visibility": "pass",
+      "publication_real_time_order": "pass",
+      "independent_answer_join": "pass"
+    },
+    "counts": {
+      "query": {
+        "completed": 384,
+        "inside": 341,
+        "outside": 43
+      },
+      "insert": {
+        "completed": 48,
+        "inside": 48,
+        "outside": 0
+      },
+      "upsert": {
+        "completed": 48,
+        "inside": 48,
+        "outside": 0
+      }
+    },
+    "recovery": {
+      "open_ns": "27696700",
+      "latest_sequence": "96",
+      "checked_latest_ids": "96",
+      "continued_sequence": "97"
+    },
+    "jobs": {
+      "diskann": {
+        "schema_version": 1,
+        "limit_commit_bytes": 1073741824,
+        "kernel_peak_job_commit_bytes": 127537152,
+        "sampled_peak_private_bytes": 127516672,
+        "sampled_peak_working_set_bytes": 114466816,
+        "total_processes": 2,
+        "sample_interval_ms": 5,
+        "elapsed_ms": 8469,
+        "timed_out": false,
+        "exit_code": 0
+      },
+      "convert": {
+        "schema_version": 1,
+        "limit_commit_bytes": 1073741824,
+        "kernel_peak_job_commit_bytes": 3260416,
+        "sampled_peak_private_bytes": 3153920,
+        "sampled_peak_working_set_bytes": 13950976,
+        "total_processes": 2,
+        "sample_interval_ms": 5,
+        "elapsed_ms": 156,
+        "timed_out": false,
+        "exit_code": 0
+      },
+      "online": {
+        "schema_version": 1,
+        "limit_commit_bytes": 50331648,
+        "kernel_peak_job_commit_bytes": 16060416,
+        "sampled_peak_private_bytes": 15986688,
+        "sampled_peak_working_set_bytes": 29069312,
+        "total_processes": 2,
+        "sample_interval_ms": 5,
+        "elapsed_ms": 17390,
+        "timed_out": false,
+        "exit_code": 0
+      },
+      "recover": {
+        "schema_version": 1,
+        "limit_commit_bytes": 50331648,
+        "kernel_peak_job_commit_bytes": 5111808,
+        "sampled_peak_private_bytes": 4538368,
+        "sampled_peak_working_set_bytes": 17608704,
+        "total_processes": 2,
+        "sample_interval_ms": 5,
+        "elapsed_ms": 94,
+        "timed_out": false,
+        "exit_code": 0
+      }
+    },
+    "drain_ms": 1277.9995,
+    "window_query_qps": 21.3125,
+    "latency": {
+      "query": {
+        "pre_api": {
+          "p50_ms": 103.434267,
+          "p95_ms": 1167.219067,
+          "p99_ms": 1207.328234
+        },
+        "api": {
+          "p50_ms": 247.7522,
+          "p95_ms": 477.2157,
+          "p99_ms": 583.996
+        },
+        "end_to_end": {
+          "p50_ms": 404.897434,
+          "p95_ms": 1445.943167,
+          "p99_ms": 1511.773934
+        }
+      },
+      "writes": {
+        "pre_api": {
+          "p50_ms": 7.231567,
+          "p95_ms": 15.484867,
+          "p99_ms": 112.2437
+        },
+        "api": {
+          "p50_ms": 15.6838,
+          "p95_ms": 96.9688,
+          "p99_ms": 175.9969
+        },
+        "end_to_end": {
+          "p50_ms": 19.3295,
+          "p95_ms": 108.549667,
+          "p99_ms": 228.458634
+        }
+      }
+    },
+    "scheduled_query_backlog": {
+      "waiting_at_window_end": 35,
+      "in_api_at_window_end": 8,
+      "last_api_start_s": 17.129741,
+      "last_completion_s": 17.2777752,
+      "observation_intervals": [
+        {
+          "phase": "first_hotspot",
+          "begin_s": 0.0,
+          "end_s": 8.0,
+          "peak_waiting_to_start": 11,
+          "peak_at_s": 4.833333333,
+          "first_at_least_two_s": 3.266666666,
+          "last_at_least_two_end_s": 8.0,
+          "total_at_least_two_s": 3.0388145740000003
+        },
+        {
+          "phase": "second_hotspot",
+          "begin_s": 8.0,
+          "end_s": 16.0,
+          "peak_waiting_to_start": 35,
+          "peak_at_s": 15.9,
+          "first_at_least_two_s": 8.0,
+          "last_at_least_two_end_s": 16.0,
+          "total_at_least_two_s": 4.172589133999994
+        },
+        {
+          "phase": "after_window",
+          "begin_s": 16.0,
+          "end_s": 17.129741,
+          "peak_waiting_to_start": 35,
+          "peak_at_s": 16.0,
+          "first_at_least_two_s": 16.0,
+          "last_at_least_two_end_s": 17.0558852,
+          "total_at_least_two_s": 1.0558852000000003
+        }
+      ]
+    },
+    "engine_samples": {
+      "sample_count": 156,
+      "first_s": 7.5e-06,
+      "last_s": 17.1894198,
+      "peak_pending_writes": 3,
+      "peak_merge_backlog_bytes": 25344
+    },
+    "maintenance": {
+      "published_sequence": "96",
+      "checkpoint_sequence": "96",
+      "view_generation": "13",
+      "live_vectors": "4144",
+      "merge_backlog_bytes": "0",
+      "maintenance_failures": "0",
+      "small_merges_skipped": "0",
+      "workspace_peak_bytes": "2589952",
+      "segments_pending_reclamation": "0",
+      "last_error": null,
+      "last_system_error": null
+    },
+    "completed_merges": 5,
+    "trace_coverage": {
+      "heldout_query_ids": 128,
+      "revisit_query_ids": 24,
+      "write_payload_rows": 96
+    },
+    "sha256": {
+      "trace.jsonl": "3c2a952fe86b42171fdbe6c1fa83f9ac7697cf596eca78bc2ed186e280683a0c",
+      "queries.jsonl": "c50af8df460edf100b1167279df87224e0cb93f8111670737b9ba28419d5113d",
+      "writes.jsonl": "b440820955ee042084dd49834f26caa0f97d186d866c25808c8a6b7acedd951e",
+      "receipts.jsonl": "b440820955ee042084dd49834f26caa0f97d186d866c25808c8a6b7acedd951e",
+      "latest-receipts.jsonl": "fe32dfc133d6b05248582630fdb47fb7835aa57697a92cc3d0230b6f9a61ac1f",
+      "ground-truth.jsonl": "b80a509eb9783b37fc0225172f5f44dec8d3edbc3bae5b22a7618ef873ac8706",
+      "evaluation.json": "a70545e2f53c173006dbeb5ffe8aa973fede87694d8ab6ac021b0444b7993e52",
+      "samples.jsonl": "6b763c9590a8e3fead3ef1aee9a9ae87ea6e369125ce9e7a5505737e0208cedb",
+      "vamana_disk.index": "5ba7a176ef746bb49edc6eb8551868dd13fdd76c4f60c898264970f89c3d3c76"
+    }
+  },
+  {
+    "rate": 40,
+    "invocation": {
+      "revision": "74ae6650b2db00f5f245371d52c158006c24b9d7",
+      "scope": "WildChat subset, diagnostic rehearsal",
+      "started": "2026-12-08T14:44:55.9099656+08:00",
+      "machine": {
+        "name": "<HOST>",
+        "os": "Microsoft Windows 11 家庭版 中文版",
+        "build": "26300",
+        "cpu": [
+          {
+            "Name": "Intel(R) Core(TM) i7-14650HX",
+            "NumberOfCores": 16,
+            "NumberOfLogicalProcessors": 24
+          }
+        ],
+        "memory_kib": 16547704
+      },
+      "python_version": "3.12.10 2.2.6",
+      "command": [
+        "C:\\Users\\<USER>\\Desktop\\个人\\操作系统比赛\\.venv\\Scripts\\python.exe",
+        "C:\\Users\\<USER>\\Desktop\\个人\\操作系统比赛\\tools\\benchmark\\run-competition.py",
+        "--run",
+        "D:\\recallflow-wildchat-20261208\\wildchat4096-48mib-local-001\\run",
+        "--run-id",
+        "wildchat4096-48mib",
+        "--dataset",
+        "D:/recallflow-wildchat-20261208/subset",
+        "--build-type",
+        "Release",
+        "--binaries",
+        "D:/recallflow-merge-diagnostics-20261208/build/Release",
+        "--diskann",
+        "C:\\Users\\<USER>\\Desktop\\个人\\操作系统比赛\\build\\deps\\DiskANN\\x64\\Release\\build_disk_index.exe",
+        "--fixture-mib",
+        "48",
+        "--build-mib",
+        "1024",
+        "--duration-ms",
+        "16000",
+        "--rate",
+        "40",
+        "--read-percent",
+        "80",
+        "--hotspot-seconds",
+        "8",
+        "--workers",
+        "8",
+        "--seed",
+        "20261128"
+      ],
+      "checked_files": [
+        {
+          "path": "C:\\Users\\<USER>\\Desktop\\个人\\操作系统比赛\\tools\\benchmark\\run-competition.py",
+          "bytes": 29148,
+          "sha256": "10668fc92f667e6d2cd1f8deedc398d43c20ae5a32e9c485ea5cd1fe24b9bcb3"
+        },
+        {
+          "path": "C:\\Users\\<USER>\\Desktop\\个人\\操作系统比赛\\evaluation\\check.py",
+          "bytes": 60879,
+          "sha256": "12240169870a05f4dbba3c3f71d4b0962d22f17009290687ae0916c0cc0cd6be"
+        },
+        {
+          "path": "C:\\Users\\<USER>\\Desktop\\个人\\操作系统比赛\\tools\\benchmark\\prepare-data.py",
+          "bytes": 15103,
+          "sha256": "b6c5e26b3bcde697b62394a7241c01d38872bc65c582c7c029ff1d2a33690ac1"
+        },
+        {
+          "path": "C:\\Users\\<USER>\\Desktop\\个人\\操作系统比赛\\tools\\benchmark\\wildchat-1m.lock.json",
+          "bytes": 1678,
+          "sha256": "e16102f766fa8f874c62301915377beb34933a5e4b646e61bedaae8d6bf37947"
+        },
+        {
+          "path": "D:\\recallflow-wildchat-20261208\\subset\\dataset.json",
+          "bytes": 3358,
+          "sha256": "0fc66de53093e6aa291ffb77d8792e0b76ea9eea56692488c623ce7e6aa14b63"
+        },
+        {
+          "path": "D:\\recallflow-wildchat-20261208\\subset\\selection.json",
+          "bytes": 2069,
+          "sha256": "679a118d2e6ec57409ade4fbc7da42adcb65be0f1fd7c91935019b00b9a7d11c"
+        },
+        {
+          "path": "D:\\recallflow-wildchat-20261208\\subset\\message-map.jsonl",
+          "bytes": 302362,
+          "sha256": "e8ef1bdc23b4a4d093b7329e65098b52c44e4f1ae020b47d4bfc907f4b5c005b"
+        },
+        {
+          "path": "C:\\Users\\<USER>\\Desktop\\个人\\操作系统比赛\\build\\deps\\DiskANN\\x64\\Release\\build_disk_index.exe",
+          "bytes": 224256,
+          "sha256": "1544b7ef620cb1c6ceb2e1f7a0f6d5609d69548cb58119157df31cedb24e8006"
+        },
+        {
+          "path": "D:\\recallflow-merge-diagnostics-20261208\\build\\Release\\job_runner.exe",
+          "bytes": 45056,
+          "sha256": "f43bc7c756776a50ba6527e309d96f7f07275ed6aa4e8fd38d46a67affe4cf1b"
+        },
+        {
+          "path": "D:\\recallflow-merge-diagnostics-20261208\\build\\Release\\vector_build.exe",
+          "bytes": 360960,
+          "sha256": "2849c604c2da71e0d79016ab55be1250d19ddd4d8beaacdae23bd87557151d8c"
+        },
+        {
+          "path": "D:\\recallflow-merge-diagnostics-20261208\\build\\Release\\vector_bench.exe",
+          "bytes": 1109504,
+          "sha256": "d280512b660c6a9ff87f2bc1cbc50478bd5ffcda122c2a7eba7c599e6602b722"
+        }
+      ]
+    },
+    "execution": {
+      "exit_code": 0,
+      "ended": "2026-12-08T14:45:34.3852411+08:00",
+      "wall_seconds": 38.4490962,
+      "final_run_logical_bytes": 49496842.0
+    },
+    "recall_at_10": 1.0,
+    "evaluated_snapshots": 74,
+    "evaluation_checks": {
+      "protocol_types": "pass",
+      "request_conservation": "pass",
+      "clock_monotonic": "pass",
+      "version_within_snapshot": "pass",
+      "neighbour_versions_current": "pass",
+      "neighbour_distances_recomputed": "pass",
+      "write_sequence_prefix": "pass",
+      "acknowledged_write_visibility": "pass",
+      "publication_real_time_order": "pass",
+      "independent_answer_join": "pass"
+    },
+    "counts": {
+      "query": {
+        "completed": 512,
+        "inside": 393,
+        "outside": 119
+      },
+      "insert": {
+        "completed": 64,
+        "inside": 64,
+        "outside": 0
+      },
+      "upsert": {
+        "completed": 64,
+        "inside": 64,
+        "outside": 0
+      }
+    },
+    "recovery": {
+      "open_ns": "31663300",
+      "latest_sequence": "128",
+      "checked_latest_ids": "128",
+      "continued_sequence": "129"
+    },
+    "jobs": {
+      "diskann": {
+        "schema_version": 1,
+        "limit_commit_bytes": 1073741824,
+        "kernel_peak_job_commit_bytes": 127598592,
+        "sampled_peak_private_bytes": 127578112,
+        "sampled_peak_working_set_bytes": 115048448,
+        "total_processes": 2,
+        "sample_interval_ms": 5,
+        "elapsed_ms": 8657,
+        "timed_out": false,
+        "exit_code": 0
+      },
+      "convert": {
+        "schema_version": 1,
+        "limit_commit_bytes": 1073741824,
+        "kernel_peak_job_commit_bytes": 3235840,
+        "sampled_peak_private_bytes": 3182592,
+        "sampled_peak_working_set_bytes": 14061568,
+        "total_processes": 2,
+        "sample_interval_ms": 5,
+        "elapsed_ms": 203,
+        "timed_out": false,
+        "exit_code": 0
+      },
+      "online": {
+        "schema_version": 1,
+        "limit_commit_bytes": 50331648,
+        "kernel_peak_job_commit_bytes": 17862656,
+        "sampled_peak_private_bytes": 16744448,
+        "sampled_peak_working_set_bytes": 29679616,
+        "total_processes": 2,
+        "sample_interval_ms": 5,
+        "elapsed_ms": 20484,
+        "timed_out": false,
+        "exit_code": 0
+      },
+      "recover": {
+        "schema_version": 1,
+        "limit_commit_bytes": 50331648,
+        "kernel_peak_job_commit_bytes": 5398528,
+        "sampled_peak_private_bytes": 4825088,
+        "sampled_peak_working_set_bytes": 17895424,
+        "total_processes": 2,
+        "sample_interval_ms": 5,
+        "elapsed_ms": 109,
+        "timed_out": false,
+        "exit_code": 0
+      }
+    },
+    "drain_ms": 4396.7657,
+    "window_query_qps": 24.5625,
+    "latency": {
+      "query": {
+        "pre_api": {
+          "p50_ms": 2234.8185,
+          "p95_ms": 4011.594,
+          "p99_ms": 4190.9234
+        },
+        "api": {
+          "p50_ms": 273.7582,
+          "p95_ms": 417.1912,
+          "p99_ms": 476.3588
+        },
+        "end_to_end": {
+          "p50_ms": 2493.517,
+          "p95_ms": 4275.4472,
+          "p99_ms": 4457.0246
+        }
+      },
+      "writes": {
+        "pre_api": {
+          "p50_ms": 15.6066,
+          "p95_ms": 2708.7076,
+          "p99_ms": 2776.1044
+        },
+        "api": {
+          "p50_ms": 27.0138,
+          "p95_ms": 387.6811,
+          "p99_ms": 654.5461
+        },
+        "end_to_end": {
+          "p50_ms": 60.8053,
+          "p95_ms": 2920.3019,
+          "p99_ms": 3154.7797
+        }
+      }
+    },
+    "scheduled_query_backlog": {
+      "waiting_at_window_end": 111,
+      "in_api_at_window_end": 8,
+      "last_api_start_s": 20.2525357,
+      "last_completion_s": 20.3964961,
+      "observation_intervals": [
+        {
+          "phase": "first_hotspot",
+          "begin_s": 0.0,
+          "end_s": 8.0,
+          "peak_waiting_to_start": 75,
+          "peak_at_s": 7.975,
+          "first_at_least_two_s": 3.125,
+          "last_at_least_two_end_s": 8.0,
+          "total_at_least_two_s": 4.875000000000003
+        },
+        {
+          "phase": "second_hotspot",
+          "begin_s": 8.0,
+          "end_s": 16.0,
+          "peak_waiting_to_start": 113,
+          "peak_at_s": 15.75,
+          "first_at_least_two_s": 8.0,
+          "last_at_least_two_end_s": 16.0,
+          "total_at_least_two_s": 8.000000000000025
+        },
+        {
+          "phase": "after_window",
+          "begin_s": 16.0,
+          "end_s": 20.2525357,
+          "peak_waiting_to_start": 111,
+          "peak_at_s": 16.0,
+          "first_at_least_two_s": 16.0,
+          "last_at_least_two_end_s": 20.2311419,
+          "total_at_least_two_s": 4.231141900000001
+        }
+      ]
+    },
+    "engine_samples": {
+      "sample_count": 170,
+      "first_s": 1.3e-06,
+      "last_s": 20.378925,
+      "peak_pending_writes": 5,
+      "peak_merge_backlog_bytes": 101376
+    },
+    "maintenance": {
+      "published_sequence": "128",
+      "checkpoint_sequence": "128",
+      "view_generation": "9",
+      "live_vectors": "4160",
+      "merge_backlog_bytes": "0",
+      "maintenance_failures": "0",
+      "small_merges_skipped": "0",
+      "workspace_peak_bytes": "2670592",
+      "segments_pending_reclamation": "0",
+      "last_error": null,
+      "last_system_error": null
+    },
+    "completed_merges": 3,
+    "trace_coverage": {
+      "heldout_query_ids": 128,
+      "revisit_query_ids": 30,
+      "write_payload_rows": 128
+    },
+    "sha256": {
+      "trace.jsonl": "a79d0a301e69e190c8566b9496c92a9dc3021f84fde776f4052dca28dcafe9ff",
+      "queries.jsonl": "f0c8de6f6f7d8b314fb719801f2d9c9928c2bed9170d30e5fa9c9f6d7a093dcc",
+      "writes.jsonl": "8efae64475ef5769cfc284ccc9289ff968726c020f30618ce552cfe1541a1635",
+      "receipts.jsonl": "8efae64475ef5769cfc284ccc9289ff968726c020f30618ce552cfe1541a1635",
+      "latest-receipts.jsonl": "fbe3f59d76acd85171ba2ba7c1c071154669c53b6f116d0616471cf2fa58e40c",
+      "ground-truth.jsonl": "f0f430f2c6e25154df8c0cca8b1f9d0f910c48a69f8cbaa9962dcb7403a7943e",
+      "evaluation.json": "aceba2cf9229c8c99ba4d9ae769833f4a2ee10a8ea58166b0b09d7aa2aa5fe55",
+      "samples.jsonl": "a9ea8ca729f5830b685631e8fa772a5656a10dd92432a411452c127239619e23",
+      "vamana_disk.index": "aaea0384593907433f587c81fd3614c559fc6a6790ce4d84e04eb7df451f562b"
+    }
+  }
+]

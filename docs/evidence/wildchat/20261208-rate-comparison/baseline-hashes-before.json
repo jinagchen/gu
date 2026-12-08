@@ -1,0 +1,310 @@
+[
+  {
+    "file": "execution.json",
+    "sha256": "fcb99408c76d94b7970b367b4a8658af9ff9719c8bc381f2c3eb986249a4bcf1"
+  },
+  {
+    "file": "invocation.json",
+    "sha256": "a579a6e84a0c1f4bb8eff0041e32bb4c37434ade31a25f26b823e3c83b2a006f"
+  },
+  {
+    "file": "run\\build-report.json",
+    "sha256": "9485a22dc93d717d67958ba8fd14bf34c9d397e31e7d03297c5ebd08dd1c91c0"
+  },
+  {
+    "file": "run\\build.json",
+    "sha256": "710f7fcb303ab3af1f39c9a51575d3ef9901d843daf2feaeba1f997acce7541f"
+  },
+  {
+    "file": "run\\competition.json",
+    "sha256": "359f9d40d9a6b57a25970c204bb6e46de698343809f4beff8c654bbcf236b84e"
+  },
+  {
+    "file": "run\\convert-disk.json",
+    "sha256": "f5da6d103d6ae0d3c11a3ff995fc431ec6afce65b60184d2297ea2dfec29a9f8"
+  },
+  {
+    "file": "run\\convert-job.json",
+    "sha256": "0cbf27f33b7fa81155b21ffaa27e99ac9e886d2a0e275271e4698340b82ef67d"
+  },
+  {
+    "file": "run\\convert.log",
+    "sha256": "0d35009ef62fa29ab35245fe33aef74ecb707e2e12320497b43d1b8ec434062a"
+  },
+  {
+    "file": "run\\counters.json",
+    "sha256": "e922f28a443fa7e253ecf6d38db8a183a590d6112da83025a6c64cdfcec69303"
+  },
+  {
+    "file": "run\\diskann-disk.json",
+    "sha256": "5499cf6d14ebc66f1d053f0c966a3954f3d26ee2c167b959488b25ec66dd9301"
+  },
+  {
+    "file": "run\\diskann-input.bin",
+    "sha256": "81fa8eb81796e00633dfb1944e691cbb5937e3b5d955a3fc88df6a15cd313885"
+  },
+  {
+    "file": "run\\diskann-job.json",
+    "sha256": "79dafedf5bcfbcba4a47f6c08683307831050605d553c694197bc64f1c2c5e3c"
+  },
+  {
+    "file": "run\\diskann.log",
+    "sha256": "911b9fea5fdadb4994905c7295043fca21a07dc52c61db063238ec6c7034e450"
+  },
+  {
+    "file": "run\\effective-config.json",
+    "sha256": "62fd8dea26534175780f55bb57990ea49b868688ca696abc783827e4cd370030"
+  },
+  {
+    "file": "run\\environment.json",
+    "sha256": "99ee4ae9b051d609031582e48a44d6629132a4e95b4eafabc10f5979d97b9e3f"
+  },
+  {
+    "file": "run\\evaluation.json",
+    "sha256": "aceba2cf9229c8c99ba4d9ae769833f4a2ee10a8ea58166b0b09d7aa2aa5fe55"
+  },
+  {
+    "file": "run\\ground-truth.jsonl",
+    "sha256": "f0f430f2c6e25154df8c0cca8b1f9d0f910c48a69f8cbaa9962dcb7403a7943e"
+  },
+  {
+    "file": "run\\index\\CURRENT",
+    "sha256": "e748e12787227f26d505c03ed9597cc91915febd194383be2f94d61075e08d04"
+  },
+  {
+    "file": "run\\index\\CURRENT.bak-23f5fd45-6a33-4fdd-9eb1-ec1aead65a33",
+    "sha256": "46d30b567ca7a1d719ec26f1a09258b5509151d55d9223950175d83040b47c8e"
+  },
+  {
+    "file": "run\\index\\CURRENT.bak-489f8fd4-9f33-4228-98bf-027b6345aeb9",
+    "sha256": "d0a421ae21007ab28c0cf04e9675489ee39f256bd68cf9fea3838ddc7ad6ef2d"
+  },
+  {
+    "file": "run\\index\\CURRENT.bak-50b969ad-dc65-4e02-b3f5-50531e6525de",
+    "sha256": "7f229fe7a43af32e8d7ce78b4c5ed3e746568de0c019e256bc55d619b43c0cd5"
+  },
+  {
+    "file": "run\\index\\CURRENT.bak-8a41b7b9-fd92-472c-bec1-b2d4d678a5e4",
+    "sha256": "93bdd3496369e69e82683bad48587b04eb2c21bc53fbda556c0f13d2a85558e7"
+  },
+  {
+    "file": "run\\index\\CURRENT.bak-a9aa666b-5e99-48b3-8c18-6c08345e51f9",
+    "sha256": "15a7c6d21447a6c652377ee913744546d327187139f7be0b6d2e6cd053ed2180"
+  },
+  {
+    "file": "run\\index\\CURRENT.bak-c5091a98-64c9-42bc-b699-1e00b85d30fc",
+    "sha256": "b1ee9d1d6b7de8378e502f920e38ce8decfcf4d8fbc9d1172e63ad7faabd124e"
+  },
+  {
+    "file": "run\\index\\CURRENT.bak-ec84797b-a65a-4d31-ab44-b30e727effb8",
+    "sha256": "f28fc2651ceabe59a495a49fd2243d4a0a7948f0864ddaa7b206044c50dd280d"
+  },
+  {
+    "file": "run\\index\\CURRENT.bak-f95208b5-7031-4a51-9d2d-02b085db4e1c",
+    "sha256": "5b0e602a90cf4b7689bfa72845357b1257f2ea76e909b24c90f1b10e7f0cd747"
+  },
+  {
+    "file": "run\\index\\LOCK",
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "file": "run\\index\\manifests\\manifest-1.json",
+    "sha256": "b84868a0486110f7db6c7b9c692e3e92fd51ff90275d962f5bf98f4b1808f97a"
+  },
+  {
+    "file": "run\\index\\manifests\\manifest-2.json",
+    "sha256": "6af0b55c9485488ab0b0161eea6b52a1c335dab6b3b263e15438e88c63374382"
+  },
+  {
+    "file": "run\\index\\manifests\\manifest-3.json",
+    "sha256": "106c2dfb83cfbc7f4f3de688688d4d1b0e857d70a0bd786b251a240c8c61d40b"
+  },
+  {
+    "file": "run\\index\\manifests\\manifest-4.json",
+    "sha256": "52d50a35bacd88d8c22f8157e60447638cf14c95754d8f69f5f5ff4dea707e35"
+  },
+  {
+    "file": "run\\index\\manifests\\manifest-5.json",
+    "sha256": "6dd4f337c71e1a2651f3787138b3adcfb641287d9f436443321df9aa787b3371"
+  },
+  {
+    "file": "run\\index\\manifests\\manifest-6.json",
+    "sha256": "a2d91c11cddd6910df15bc355b1a81cf37ffb9d59ea55d47493b1f310e3cf735"
+  },
+  {
+    "file": "run\\index\\manifests\\manifest-7.json",
+    "sha256": "76f5a97cb60f34729954627c62d70149042f39f03c8c2fdd65fc70c2861a03ba"
+  },
+  {
+    "file": "run\\index\\manifests\\manifest-8.json",
+    "sha256": "af5b2ea67d7c8f8b3708338e9e095fe3651ea103991f0726a861aa149d391b61"
+  },
+  {
+    "file": "run\\index\\manifests\\manifest-9.json",
+    "sha256": "d8f4461c66c538aac4f6b485cfb63f7b460145735d07fa9c311d2608d2eb26c5"
+  },
+  {
+    "file": "run\\index\\segments\\29bc1e90-1f6c-46be-91b1-f41686c2e7b3\\graph.bin",
+    "sha256": "b3cd822f84336c56061446cf0ec4ebf410f7822bfc2be0e10f9fb1dbab38ee7a"
+  },
+  {
+    "file": "run\\index\\segments\\29bc1e90-1f6c-46be-91b1-f41686c2e7b3\\segment.json",
+    "sha256": "a2fdc2d0874d594195d4719ea7920778c610031d5fb9d83579ff2a171d20fc25"
+  },
+  {
+    "file": "run\\index\\segments\\29bc1e90-1f6c-46be-91b1-f41686c2e7b3\\versions.bin",
+    "sha256": "9512d7072cd7e668720339a0fee2fc8604244233a75986920047eeeede49780c"
+  },
+  {
+    "file": "run\\index\\segments\\73d1676a-5400-4b5c-b59f-41580daf8c41\\graph.bin",
+    "sha256": "79beb88f31de325e37e25bd893ccde3b9bd5698b647422cab179e1f7a38092fd"
+  },
+  {
+    "file": "run\\index\\segments\\73d1676a-5400-4b5c-b59f-41580daf8c41\\segment.json",
+    "sha256": "8637d4a28ca40f736bf511364d1472711eda145d3477a69ba3a2f34b2f32c92e"
+  },
+  {
+    "file": "run\\index\\segments\\73d1676a-5400-4b5c-b59f-41580daf8c41\\versions.bin",
+    "sha256": "53544bbbf1c2165c5ba729fc353d593408931a6ece0880672e8f15958c39301c"
+  },
+  {
+    "file": "run\\index\\segments\\9838dbd3-c472-44fe-b58f-44d60b2c1fd3\\graph.bin",
+    "sha256": "53a5e6064e5f8464679eade60bfa3716ac578db32c68be89387c854a381df1eb"
+  },
+  {
+    "file": "run\\index\\segments\\9838dbd3-c472-44fe-b58f-44d60b2c1fd3\\segment.json",
+    "sha256": "2e2a83ab931fb5da2b4d7315c4bbf8233a4260cefcdefa39c1edaf5a37020315"
+  },
+  {
+    "file": "run\\index\\segments\\9838dbd3-c472-44fe-b58f-44d60b2c1fd3\\versions.bin",
+    "sha256": "e38676338f8892203723cefaaf653c34de0d78edf4c46fd7eec04592d730f1b6"
+  },
+  {
+    "file": "run\\index\\wal\\wal-129-ac8056ff-3429-483b-8249-304bf06924ca.log",
+    "sha256": "f11bfdfc4a0485277a41462d1b3619a6cbf6a3e8191391432f7d062ac70d0bb8"
+  },
+  {
+    "file": "run\\inputs\\base.f32",
+    "sha256": "a6c0edec234718c1b61dc41ee74c29e6254d09282c5a945b29a7ab5c9e359328"
+  },
+  {
+    "file": "run\\inputs\\base.ids.u64",
+    "sha256": "144b99b7995f1ee3924d581be5b1e55139a02748b12470312d87482ca13481a1"
+  },
+  {
+    "file": "run\\inputs\\queries.f32",
+    "sha256": "ba6cb83d447fb4d7c2af76701c871d153014121df29501ec56ca0a00d1779b9e"
+  },
+  {
+    "file": "run\\inputs\\query.ids.u64",
+    "sha256": "7870f10c6a8f5f57b5a0d62f2c2b3aae13dd1678610123d9ded55bedb3c345ae"
+  },
+  {
+    "file": "run\\inputs\\update-pool.f32",
+    "sha256": "1a15ad4d6593165791354beee9a405742a661ca00c9a9a42222d5e781b49288c"
+  },
+  {
+    "file": "run\\inputs\\updates.f32",
+    "sha256": "1a15ad4d6593165791354beee9a405742a661ca00c9a9a42222d5e781b49288c"
+  },
+  {
+    "file": "run\\latest-receipts.jsonl",
+    "sha256": "fbe3f59d76acd85171ba2ba7c1c071154669c53b6f116d0616471cf2fa58e40c"
+  },
+  {
+    "file": "run\\online-disk.json",
+    "sha256": "bd12fb79416264f6e275fb7c1f8793a1308613c68421cac6c5cb9d4b51ea7fba"
+  },
+  {
+    "file": "run\\online-job.json",
+    "sha256": "a1b4522e2531771d7447c15f0df4a5eccb7b3d0faa6b6b59f288819320489faf"
+  },
+  {
+    "file": "run\\online.log",
+    "sha256": "adccf56d52fc82b2caff05378d9294b4cfa3442e4fcd0986bd29c380a7a05343"
+  },
+  {
+    "file": "run\\queries.jsonl",
+    "sha256": "f0c8de6f6f7d8b314fb719801f2d9c9928c2bed9170d30e5fa9c9f6d7a093dcc"
+  },
+  {
+    "file": "run\\receipts.jsonl",
+    "sha256": "8efae64475ef5769cfc284ccc9289ff968726c020f30618ce552cfe1541a1635"
+  },
+  {
+    "file": "run\\recover-disk.json",
+    "sha256": "e8e5abb00b68c042f82470c27d371d9c6008a0446b8ee7ecd272d56b1c4fab97"
+  },
+  {
+    "file": "run\\recover-job.json",
+    "sha256": "44a8cbe16df07bf8a1521c829b6116623cc7f363e7cb0fd027a427ab7233b9fb"
+  },
+  {
+    "file": "run\\recover.log",
+    "sha256": "79878c09b357e529fce65e747537d440725b15a9c40bfd78637938d9a571fe7e"
+  },
+  {
+    "file": "run\\registration.json",
+    "sha256": "55b58110fc324bc0b29751f0767b3b0c38b3eed1de973c4f8b21fc02d1c8e011"
+  },
+  {
+    "file": "run\\run-config.json",
+    "sha256": "e72b9263510daddac2cc7a488c3e4477658809eb4be663313a0ed4fa1b70e1f9"
+  },
+  {
+    "file": "run\\samples.jsonl",
+    "sha256": "a9ea8ca729f5830b685631e8fa772a5656a10dd92432a411452c127239619e23"
+  },
+  {
+    "file": "run\\stderr.log",
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "file": "run\\stdout.log",
+    "sha256": "f88653e76cb72d8aae5aff3706832d87275db26fe363c0d28f692b573af4ce5f"
+  },
+  {
+    "file": "run\\summary.json",
+    "sha256": "f88653e76cb72d8aae5aff3706832d87275db26fe363c0d28f692b573af4ce5f"
+  },
+  {
+    "file": "run\\trace.jsonl",
+    "sha256": "a79d0a301e69e190c8566b9496c92a9dc3021f84fde776f4052dca28dcafe9ff"
+  },
+  {
+    "file": "run\\vamana_disk.index",
+    "sha256": "aaea0384593907433f587c81fd3614c559fc6a6790ce4d84e04eb7df451f562b"
+  },
+  {
+    "file": "run\\vamana_mem.index.data",
+    "sha256": "81fa8eb81796e00633dfb1944e691cbb5937e3b5d955a3fc88df6a15cd313885"
+  },
+  {
+    "file": "run\\vamana_pq_compressed.bin",
+    "sha256": "9ac3eea24c9081d87618ea84f27c7c3fcb546557842bd814a280b5e7513c1840"
+  },
+  {
+    "file": "run\\vamana_pq_pivots.bin",
+    "sha256": "9ccd9cdd3f113b5a6c81eb293293b3651fee22d53c7e089c804638788c2e7674"
+  },
+  {
+    "file": "run\\vamana_sample_data.bin",
+    "sha256": "ef6e5284e0e937e751b5c06c69ab24dca206e1d6f63a16729074c3072df47c48"
+  },
+  {
+    "file": "run\\vamana_sample_ids.bin",
+    "sha256": "a9e1d4910aea56ac2bb51a58a4966811790e2562d83d88bd45f8f3a42b66392b"
+  },
+  {
+    "file": "run\\writes.jsonl",
+    "sha256": "8efae64475ef5769cfc284ccc9289ff968726c020f30618ce552cfe1541a1635"
+  },
+  {
+    "file": "runner.log",
+    "sha256": "cd9fe1545656f7310c823d2d3e37e546eee4ef18f258def447383b896a4c68a6"
+  },
+  {
+    "file": "verification.json",
+    "sha256": "7cbccb43689ad2e6e9b02088e945ca5fefbbbfd5a0389bb89159185c8b1d0932"
+  }
+]
