@@ -63,10 +63,10 @@ API-1.2 新增 rebuild_memory（缺省 null）、ResourceLimits、ReadScheduling
 | 参数 | 校验和语义 |
 | --- | --- |
 | max_queries | >0。Search 与 Get 共用名额，已接管的 I/O 完成后才归还其持有的名额 |
-| max_pending_writes | >0；含排队与尚未完成确认的写请求，数据缓冲纳入预算 |
+| max_pending_writes | `Open` 要求 >0。限制已准入且尚未完成确认的写请求数 |
 | max_inflight_reads | >0；所有优先级总上限 |
 | max_prefetch_reads | ≤ 总在途量，必须为需求读和后台推进保留额度；为 0 时关闭推测 |
-| max_delta_segments | >0；包括可见及仍被旧查询固定的增量段资源，具体内存与磁盘段分别统计 |
+| max_delta_segments | `Open` 要求 >0。活动磁盘段总数超过此阈值时，自动维护尝试合并。磁盘段资源上限另由 `resources.max_disk_segments` 控制 |
 | preserve_base_on_merge | 可选布尔值，默认 `false`，沿用全量合并。设为 `true` 时保留基段，至少两个增量段才可合并，并可缩小相邻增量批次以匹配预算。竞赛运行脚本显式设为 `true`。 |
 | group_commit_window | 保留的组提交参数。当前 Engine 逐条追加并同步，配置此字段不会改变确认节奏 |
 | k | >0；结果工作区必须能容纳，超配置能力明确报错 |

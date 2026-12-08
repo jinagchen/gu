@@ -1394,6 +1394,10 @@ Result<std::unique_ptr<Engine>> Engine::Open(const std::filesystem::path& direct
         return Failure(ErrorCode::invalid_argument, "block_bytes must be a power of two");
     if (options.max_queries == 0)
         return Failure(ErrorCode::invalid_argument, "max_queries must be positive");
+    if (options.max_pending_writes == 0)
+        return Failure(ErrorCode::invalid_argument, "max_pending_writes must be positive");
+    if (options.max_delta_segments == 0)
+        return Failure(ErrorCode::invalid_argument, "max_delta_segments must be positive");
     if (!options.max_inflight_reads ||
         (options.io_backend != IoBackend::synchronous &&
          options.io_backend != IoBackend::windows_iocp) ||
@@ -1641,8 +1645,6 @@ Result<WriteReceipt> Engine::Impl::ApplyWrite(WalOperation operation, VectorId i
                        "Write vector must contain finite float32 values");
     if (write_options.admission_timeout.count() <= 0)
         return Failure(ErrorCode::invalid_argument, "Write admission timeout must be positive");
-    if (options.max_pending_writes == 0)
-        return Failure(ErrorCode::invalid_argument, "max_pending_writes must be positive");
 
     // Admission happens before the publication lock: the counter bounds how
     // many writers can queue, so a stalled disk cannot build an unbounded

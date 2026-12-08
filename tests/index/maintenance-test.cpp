@@ -667,6 +667,19 @@ void TestEngineApiFailureBoundaries() {
     using namespace std::chrono_literals;
     auto fixture = Prepare("api-faults");
     const auto options = Options();
+    auto invalid = options;
+    invalid.max_pending_writes = 0;
+    const auto pending = Engine::Open(fixture.index, invalid);
+    const auto* pending_error = std::get_if<Error>(&pending);
+    Require(pending_error && pending_error->code == ErrorCode::invalid_argument,
+            "Open rejects a zero write limit");
+    invalid = options;
+    invalid.max_delta_segments = 0;
+    const auto segments = Engine::Open(fixture.index, invalid);
+    const auto* segment_error = std::get_if<Error>(&segments);
+    Require(segment_error && segment_error->code == ErrorCode::invalid_argument,
+            "Open rejects a zero merge threshold");
+
     struct RestoreHashHook {
         decltype(digest_test::on_hash) previous = digest_test::on_hash;
         ~RestoreHashHook() { digest_test::on_hash = previous; }
