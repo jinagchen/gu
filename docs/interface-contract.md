@@ -10,7 +10,7 @@
 
 `VectorId`、`Sequence`、`Generation` 都是 uint64。JSON 和 JSONL 中这些值统一使用十进制字符串，避免其他语言解析大整数时丢精度；字节数、累计计数、数据条数和时间也采用十进制字符串。有界配置整数（维度、K、并发及队列条数等）使用 JSON 整数，逐字段规则见 [基准输出契约](evaluation-protocol.md#8-c-基准输出字段)。
 
-`Result<T>` 是 `std::variant<T, Error>`。成功持有 T，失败持有 Error；不返回空指针伪装成功。Error 保留项目错误码、文字、可选系统错误和写入是否可能生效。项目正常错误不以异常作为公开协议，边界捕获分配及第三方异常并转成错误；无法继续提供一致状态时停止写入或返回失败。
+`Result<T>` 是 `std::variant<T, Error>`，成功持有 T，失败持有 Error。公开 Engine 操作将分配异常转换为 `resource_exhausted`，将其他 C++ 异常转换为 `io_error`，并保留 `std::system_error` 的错误码。异常转换可能只返回错误码和系统错误码，消息可为空。若 WAL 或 `CURRENT` 的状态无法确认，错误码为 `recovery_required`，引擎停止接收写入直至重开恢复。
 
 | 错误码 | 含义与调用方动作 |
 | --- | --- |

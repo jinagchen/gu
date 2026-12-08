@@ -67,7 +67,8 @@ Result<Generation> NextManifestGeneration(const std::filesystem::path& directory
 
 Result<PublishedManifest> PublishManifest(const std::filesystem::path& directory,
                                           const Manifest& manifest,
-                                          const MaintenanceCancellation& cancellation) {
+                                          const MaintenanceCancellation& cancellation,
+                                          bool* replacement_attempted) {
     if (auto error = cancellation.Check()) return *error;
     if (directory.empty())
         return Failure(ErrorCode::invalid_argument, "Publish needs an index directory");
@@ -158,6 +159,7 @@ Result<PublishedManifest> PublishManifest(const std::filesystem::path& directory
     result.manifest_sha256 = std::get<Digest>(digest);
     if (auto error = check()) return *error;
     // Once replacement is attempted, report its verified result regardless of cancellation.
+    if (replacement_attempted) *replacement_attempted = true;
     if (!ReplaceFileW(current_path.c_str(), current_temp.c_str(), backup.c_str(),
                       REPLACEFILE_IGNORE_MERGE_ERRORS, nullptr, nullptr)) {
         const auto code = static_cast<int>(GetLastError());

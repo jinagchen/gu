@@ -39,6 +39,19 @@ Error Failure(ErrorCode code, std::string message) {
     return Error{code, std::move(message)};
 }
 
+// Used from a catch block. Returning an error must work even after allocation fails.
+Error CaughtError() noexcept {
+    try {
+        throw;
+    } catch (const std::bad_alloc&) {
+        return Error{ErrorCode::resource_exhausted, {}};
+    } catch (const std::system_error& error) {
+        return Error{ErrorCode::io_error, {}, error.code().value()};
+    } catch (...) {
+        return Error{ErrorCode::io_error, {}};
+    }
+}
+
 using MaintenanceClock = MaintenanceCancellation::Clock;
 
 MaintenanceClock::time_point MaintenanceDeadline(
@@ -340,12 +353,8 @@ struct Engine::Impl {
             Result<Success> outcome{Success{}};
             try {
                 outcome = step();
-            } catch (const std::bad_alloc&) {
-                outcome = Error{ErrorCode::resource_exhausted, {}};
-            } catch (const std::system_error& error) {
-                outcome = Error{ErrorCode::io_error, {}, error.code().value()};
             } catch (...) {
-                outcome = Error{ErrorCode::io_error, {}};
+                outcome = CaughtError();
             }
             if (std::holds_alternative<Success>(first_result) &&
                 std::holds_alternative<Error>(outcome))
@@ -500,7 +509,15 @@ Result<Success> Engine::Impl::RotateWalAfter(Sequence sequence) {
     WalFileHeader header{};
     header.instance_id = manifest.instance_id;
     header.start_sequence = sequence + 1;
-    auto rotated = wal->Rotate(header);
+    Result<Success> rotated;
+    try {
+        rotated = wal->Rotate(header);
+    } catch (...) {
+        recovery_required = true;
+        auto error = CaughtError();
+        error.code = ErrorCode::recovery_required;
+        return error;
+    }
     if (const auto* error = std::get_if<Error>(&rotated)) {
         // The writer may already have created the next file; further writes
         // would guess which file the engine is on.
@@ -597,21 +614,38 @@ Result<Success> Engine::Impl::PublishAndAdopt(const Manifest& next,
                            ": " + error.message;
         return Error{ErrorCode::recovery_required, recovery_message, error.system_error};
     };
-    const auto published = PublishManifest(directory, next, cancellation);
-    if (const auto* error = std::get_if<Error>(&published)) {
-        if (error->code == ErrorCode::recovery_required) return stop_for_recovery(*error);
-        QueueRecycle(staged_segment);
-        return *error;
+    bool replacement_attempted = false;
+    try {
+        const auto published = PublishManifest(directory, next, cancellation, &replacement_attempted);
+        if (const auto* error = std::get_if<Error>(&published)) {
+            if (error->code == ErrorCode::recovery_required) return stop_for_recovery(*error);
+            replacement_attempted = false; // The previous CURRENT was verified or never replaced.
+            QueueRecycle(staged_segment);
+            return *error;
+        }
+        // CURRENT already names this generation. Finish adoption despite expiry or shutdown.
+        maintenance_test::Observe(maintenance_test::Event::current_replaced, cancellation.deadline);
+        const PriorGeneration previous{manifest, *adapter};
+        auto opened = OpenIndexDirectory(directory, reader, registry, options.block_bytes,
+                                         options.max_inflight_reads, &previous);
+        if (const auto* error = std::get_if<Error>(&opened)) return stop_for_recovery(*error);
+        const auto adopted = AdoptPublished(std::get<OpenedIndex>(std::move(opened)));
+        if (const auto* error = std::get_if<Error>(&adopted)) return stop_for_recovery(*error);
+        return Success{};
+    } catch (...) {
+        auto error = CaughtError();
+        if (replacement_attempted || recovery_required) {
+            recovery_required = true;
+            error.code = ErrorCode::recovery_required;
+        } else {
+            try {
+                QueueRecycle(staged_segment);
+            } catch (...) {
+                // Open scans for unpublished segments if queuing fails here.
+            }
+        }
+        return error;
     }
-    // CURRENT already names this generation. Finish adoption despite expiry or shutdown.
-    maintenance_test::Observe(maintenance_test::Event::current_replaced, cancellation.deadline);
-    const PriorGeneration previous{manifest, *adapter};
-    auto opened = OpenIndexDirectory(directory, reader, registry, options.block_bytes,
-                                     options.max_inflight_reads, &previous);
-    if (const auto* error = std::get_if<Error>(&opened)) return stop_for_recovery(*error);
-    const auto adopted = AdoptPublished(std::get<OpenedIndex>(std::move(opened)));
-    if (const auto* error = std::get_if<Error>(&adopted)) return stop_for_recovery(*error);
-    return Success{};
 }
 
 void Engine::Impl::RecycleWalUpTo(Sequence target) {
@@ -815,7 +849,13 @@ Result<CheckpointReceipt> Engine::Impl::RunCheckpoint(MaintenanceClock::time_poi
     const auto restored = SwitchMaintenanceBudget(BudgetMode::query);
     if (const auto* error = std::get_if<Error>(&restored)) return *error;
     const RestoreQueryBudget restore{*this};
-    auto result = RunCheckpointLocked(cancellation);
+    auto result = [&]() -> Result<CheckpointReceipt> {
+        try {
+            return RunCheckpointLocked(cancellation);
+        } catch (...) {
+            return CaughtError();
+        }
+    }();
     if (const auto* error = std::get_if<Error>(&result); error && error->code != ErrorCode::closed)
         RecordMaintenanceFailure(*error);
     RecycleDue(4);
@@ -1345,7 +1385,7 @@ Result<std::unique_ptr<Engine>> Engine::Open(const std::filesystem::path& direct
 
 Result<std::unique_ptr<Engine>> Engine::Open(const std::filesystem::path& directory,
                                             const EngineOptions& options,
-                                            std::shared_ptr<ResourceGovernor> governor) {
+                                            std::shared_ptr<ResourceGovernor> governor) try {
     if (!ValidWalSizeLimits(options.wal))
         return Failure(ErrorCode::invalid_argument, "Invalid WAL frame or rotation bound");
     if (options.memory.total_bytes == 0)
@@ -1585,6 +1625,8 @@ Result<std::unique_ptr<Engine>> Engine::Open(const std::filesystem::path& direct
         worker->maintenance = std::thread([worker] { worker->MaintenanceLoop(); });
     }
     return engine;
+} catch (...) {
+    return CaughtError();
 }
 
 Result<WriteReceipt> Engine::Impl::ApplyWrite(WalOperation operation, VectorId id,
@@ -1729,35 +1771,38 @@ Result<WriteReceipt> Engine::Impl::ApplyWrite(WalOperation operation, VectorId i
             error->attempted_sequence = sequence;
             return *error;
         }
-    } catch (const std::bad_alloc&) {
-        // A WAL operation may already have changed the file. Require a reopen
-        // before accepting another write and let recovery determine its effect.
-        recovery_required = true;
-        return Error{ErrorCode::recovery_required, {}, 0,
-                     append_started ? WriteEffect::may_have_applied : WriteEffect::none,
-                     append_started ? std::optional<Sequence>{sequence} : std::nullopt};
-    }
 
-    slot_guard.rollback = false;
-    wal_file_bytes += frame_bytes;
-    wal_bytes_written += frame_bytes;
-    logical_update_bytes += static_cast<std::uint64_t>(values.size()) * sizeof(float);
+        slot_guard.rollback = false;
+        wal_file_bytes += frame_bytes;
+        wal_bytes_written += frame_bytes;
+        logical_update_bytes += static_cast<std::uint64_t>(values.size()) * sizeof(float);
 
-    const auto moved = delta->PublishPrefix(pin.committed_prefix + 1);
-    if (const auto* error = std::get_if<Error>(&moved)) {
+        const auto moved = delta->PublishPrefix(pin.committed_prefix + 1);
+        if (const auto* error = std::get_if<Error>(&moved)) {
+            recovery_required = true;
+            recovery_message = error->message;
+            return *error;
+        }
+        published_sequence = sequence;
+        if (!existed) {
+            ++live_count;
+            ++pending_new_ids;
+        }
+        PublishView();
+        return WriteReceipt{id, sequence};
+    } catch (...) {
+        // WAL creation, rotation or append may have changed the files.
         recovery_required = true;
-        recovery_message = error->message;
-        return *error;
+        auto error = CaughtError();
+        error.code = ErrorCode::recovery_required;
+        if (append_started) {
+            error.write_effect = WriteEffect::may_have_applied;
+            error.attempted_sequence = sequence;
+        }
+        return error;
     }
-    published_sequence = sequence;
-    if (!existed) {
-        ++live_count;
-        ++pending_new_ids;
-    }
-    PublishView();
-    return WriteReceipt{id, sequence};
-} catch (const std::bad_alloc&) {
-    return Error{ErrorCode::resource_exhausted, {}};
+} catch (...) {
+    return CaughtError();
 }
 
 Result<SearchResult> Engine::Search(std::span<const float> query,
@@ -1943,8 +1988,8 @@ Result<SearchResult> Engine::Search(std::span<const float> query,
         std::chrono::duration_cast<std::chrono::nanoseconds>(
             std::chrono::steady_clock::now() - started).count());
     return result;
-} catch (const std::bad_alloc&) {
-    return Error{ErrorCode::resource_exhausted, {}};
+} catch (...) {
+    return CaughtError();
 }
 
 Result<StoredVector> Engine::Get(VectorId id) try {
@@ -2024,23 +2069,27 @@ Result<StoredVector> Engine::Get(VectorId id) try {
         return Failure(ErrorCode::corruption,
                        "The version directory points at a row that holds another ID");
     return std::get<StoredVector>(std::move(stored));
-} catch (const std::bad_alloc&) {
-    return Error{ErrorCode::resource_exhausted, {}};
+} catch (...) {
+    return CaughtError();
 }
 
 Result<WriteReceipt> Engine::Insert(VectorId id, std::span<const float> values,
-                                   const WriteOptions& options) {
+                                    const WriteOptions& options) try {
     if (!impl_) return Failure(ErrorCode::closed, "Engine is closed");
     return impl_->ApplyWrite(WalOperation::insert, id, values, options);
+} catch (...) {
+    return CaughtError();
 }
 
 Result<WriteReceipt> Engine::Upsert(VectorId id, std::span<const float> values,
-                                   const WriteOptions& options) {
+                                    const WriteOptions& options) try {
     if (!impl_) return Failure(ErrorCode::closed, "Engine is closed");
     return impl_->ApplyWrite(WalOperation::upsert, id, values, options);
+} catch (...) {
+    return CaughtError();
 }
 
-Result<CheckpointReceipt> Engine::Checkpoint(std::chrono::milliseconds timeout) {
+Result<CheckpointReceipt> Engine::Checkpoint(std::chrono::milliseconds timeout) try {
     const auto started = MaintenanceClock::now();
     if (!impl_) return Failure(ErrorCode::closed, "Engine is closed");
     const auto admitted = impl_->AdmitOperation();
@@ -2048,9 +2097,11 @@ Result<CheckpointReceipt> Engine::Checkpoint(std::chrono::milliseconds timeout) 
     if (timeout.count() <= 0)
         return Failure(ErrorCode::invalid_argument, "Checkpoint timeout must be positive");
     return impl_->RunCheckpoint(MaintenanceDeadline(started, timeout));
+} catch (...) {
+    return CaughtError();
 }
 
-Result<EngineStats> Engine::Stats() const {
+Result<EngineStats> Engine::Stats() const try {
     if (!impl_) return Failure(ErrorCode::closed, "Engine is closed");
     const auto admitted = impl_->AdmitOperation();
     if (!admitted) return Failure(ErrorCode::closed, "Engine is closed");
@@ -2123,19 +2174,25 @@ Result<EngineStats> Engine::Stats() const {
               DeltaRecordBytes(impl.manifest.dimension)
         : 0;
     return stats;
+} catch (...) {
+    return CaughtError();
 }
 
-Result<Success> Engine::QuiesceReads(std::chrono::steady_clock::time_point deadline) {
+Result<Success> Engine::QuiesceReads(std::chrono::steady_clock::time_point deadline) try {
     if (!impl_) return Failure(ErrorCode::closed, "Engine is closed");
     const auto admitted = impl_->AdmitOperation();
     if (!admitted) return Failure(ErrorCode::closed, "Engine is closed");
     std::shared_lock guard(impl_->mutex);
     return impl_->reader->Quiesce(deadline);
+} catch (...) {
+    return CaughtError();
 }
 
-Result<Success> Engine::Close() {
+Result<Success> Engine::Close() try {
     if (!impl_) return Failure(ErrorCode::closed, "Engine is closed");
     return impl_->Shutdown();
+} catch (...) {
+    return CaughtError();
 }
 
 }  // namespace agent_io

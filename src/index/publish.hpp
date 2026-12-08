@@ -29,6 +29,7 @@ Result<Generation> NextManifestGeneration(const std::filesystem::path& directory
 decltype(&::MoveFileExW)& SegmentRename();
 Result<PublishedManifest> PublishManifest(const std::filesystem::path& directory,
                                           const Manifest& manifest,
-                                          const MaintenanceCancellation& cancellation);
+                                          const MaintenanceCancellation& cancellation,
+                                          bool* replacement_attempted = nullptr);
 
 }  // namespace agent_io

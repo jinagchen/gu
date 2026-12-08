@@ -35,8 +35,10 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <new>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <thread>
 #include <vector>
 
@@ -659,6 +661,57 @@ void TestCheckpointPublicationFailureBoundaries() {
     Require(write && write->sequence == 2, "restart allows the next write sequence");
     Require(std::holds_alternative<CheckpointReceipt>(engine->Checkpoint(5s)),
             "restart allows another checkpoint after failed adoption");
+}
+
+void TestEngineApiFailureBoundaries() {
+    using namespace std::chrono_literals;
+    auto fixture = Prepare("api-faults");
+    const auto options = Options();
+    struct RestoreHashHook {
+        decltype(digest_test::on_hash) previous = digest_test::on_hash;
+        ~RestoreHashHook() { digest_test::on_hash = previous; }
+    };
+    {
+        const RestoreHashHook restore;
+        digest_test::on_hash = [](const std::filesystem::path&) { throw std::bad_alloc{}; };
+        const auto opened = Engine::Open(fixture.index, options);
+        const auto* error = std::get_if<Error>(&opened);
+        Require(error && error->code == ErrorCode::resource_exhausted,
+                "Open reports allocation failure after acquiring the directory lock");
+    }
+    auto engine = OpenFixture(fixture, options);
+    if (!engine) return;
+    const VectorId id = 900002;
+    const auto values = FarVector(fixture, 0);
+    Require(std::holds_alternative<WriteReceipt>(engine->Insert(id, values, WriteOptions{})),
+            "exception fixture confirms a write");
+    {
+        const RestoreHashHook restore;
+        static thread_local unsigned manifest_hashes;
+        manifest_hashes = 0;
+        digest_test::on_hash = [](const std::filesystem::path& path) {
+            if (path.filename() == "manifest-2.json" && ++manifest_hashes == 2)
+                throw std::system_error(ERROR_ACCESS_DENIED, std::system_category());
+        };
+        const auto checkpoint = engine->Checkpoint(5s);
+        const auto* error = std::get_if<Error>(&checkpoint);
+        Require(error && error->code == ErrorCode::recovery_required &&
+                    error->system_error == ERROR_ACCESS_DENIED,
+                "an exception while adopting CURRENT reports recovery and preserves the system code");
+    }
+    RequirePublished(fixture, 2, 1);
+    const auto blocked = engine->Upsert(id, values, WriteOptions{});
+    const auto* error = std::get_if<Error>(&blocked);
+    Require(error && error->code == ErrorCode::recovery_required,
+            "writes stop after an exception while adopting CURRENT");
+    static_cast<void>(engine->Close());
+    engine = OpenFixture(fixture, options);
+    if (!engine) return;
+    Require(QueryIds(*engine, values, 1) == std::vector<VectorId>{id},
+            "reopening restores the acknowledged write");
+    const auto resumed = engine->Upsert(id, values, WriteOptions{});
+    const auto* receipt = std::get_if<WriteReceipt>(&resumed);
+    Require(receipt && receipt->sequence == 2, "reopening permits the next write sequence");
 }
 
 void TestMaintenanceDrainsFullManifest() {
@@ -2636,6 +2689,7 @@ int main(int argc, char** argv) {
     run("CheckpointHidesUnrecalledReplacement", &TestCheckpointHidesUnrecalledReplacement);
     run("CheckpointRetriesAfterFailedCurrentWrite", &TestCheckpointRetriesAfterFailedCurrentWrite);
     run("CheckpointPublicationFailureBoundaries", &TestCheckpointPublicationFailureBoundaries);
+    run("EngineApiFailureBoundaries", &TestEngineApiFailureBoundaries);
     run("MaintenanceDrainsFullManifest", &TestMaintenanceDrainsFullManifest);
     run("CompactionKeepsSubthresholdWalTail", &TestCompactionKeepsSubthresholdWalTail);
     run("CompactionRenameFailure", &TestCompactionRenameFailure);
