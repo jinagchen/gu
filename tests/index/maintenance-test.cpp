@@ -805,6 +805,114 @@ void TestCompactionKeepsSubthresholdWalTail() {
     Require(stored && stored->version == 3, "the WAL tail remains visible after compaction");
 }
 
+std::atomic<int> merge_rename_fault{0};
+
+BOOL WINAPI InjectMergeRenameFailure(LPCWSTR source, LPCWSTR destination, DWORD flags) {
+    // SegmentRename is thread-local. Restore the native function for any
+    // later checkpoint on this maintenance thread.
+    SegmentRename() = &MoveFileExW;
+    const auto error = merge_rename_fault.load();
+    if (!error) return MoveFileExW(source, destination, flags);
+    SetLastError(static_cast<DWORD>(error));
+    return FALSE;
+}
+
+void ObserveMergeRename(MaintenanceEvent event,
+                        std::chrono::steady_clock::time_point) noexcept {
+    if (event == MaintenanceEvent::compaction_started)
+        SegmentRename() = &InjectMergeRenameFailure;
+}
+
+void TestCompactionRenameFailure() {
+    using namespace std::chrono_literals;
+    for (const int error : {ERROR_SHARING_VIOLATION, ERROR_ACCESS_DENIED}) {
+        auto fixture = Prepare("merge-rename-" + std::to_string(error));
+        auto engine = OpenFixture(fixture, Options());
+        if (!engine) return;
+        constexpr VectorId base = 942000;
+        for (std::uint32_t i = 0; i < 3; ++i) {
+            Require(std::holds_alternative<WriteReceipt>(
+                        engine->Insert(base + i, FarVector(fixture, i), WriteOptions{})),
+                    "write is confirmed");
+            if (i < 2)
+                Require(std::holds_alternative<CheckpointReceipt>(engine->Checkpoint(5s)),
+                        "initial segment is checkpointed");
+        }
+        Require(!AsError(engine->Close()), "fixture closes with a WAL tail");
+        const auto check_values = [&] {
+            for (std::uint32_t i = 0; i < 3; ++i) {
+                const auto got = engine->Get(base + i);
+                const auto* row = std::get_if<StoredVector>(&got);
+                Require(row && row->version == i + 1 && row->values == FarVector(fixture, i),
+                        "confirmed version and payload remain visible");
+            }
+        };
+        auto options = PolicyOptions(8, 2, false, 0);
+        options.preserve_base_on_merge = true;
+        merge_rename_fault.store(error);
+        maintenance_test::observer.store(&ObserveMergeRename);
+        engine = OpenFixture(fixture, options);
+        if (!engine) {
+            maintenance_test::observer.store(nullptr);
+            merge_rename_fault.store(0);
+            return;
+        }
+        Require(WaitFor([&] {
+                    const auto stats = engine->Stats();
+                    const auto* state = std::get_if<EngineStats>(&stats);
+                    return state && state->maintenance_failures > 0;
+                }, 5s), "background merge reports the rename failure");
+        {
+            const auto stats = engine->Stats();
+            const auto* state = std::get_if<EngineStats>(&stats);
+            Require(state && state->last_maintenance_system_error == error &&
+                        state->last_maintenance_error == "Cannot move the merged segment into place",
+                    "maintenance statistics preserve the exact native error");
+            Require(state && state->compactions_completed == 0 && state->merge_bytes_written == 0 &&
+                        state->active_disk_segments == 3 && state->checkpoint_sequence == 2 &&
+                        state->published_sequence == 3,
+                    "failed merge does not publish or advance the checkpoint");
+        }
+        RequirePublished(fixture, 3, 2);
+        Require(SegmentDirectories(fixture) == 3, "failed move adds no published directory");
+        check_values();
+        if (error == ERROR_ACCESS_DENIED) {
+            Require(!AsError(engine->Close()), "restart after failed move");
+            maintenance_test::observer.store(nullptr);
+            merge_rename_fault.store(0);
+            engine = OpenFixture(fixture, options);
+            if (!engine) return;
+        } else {
+            merge_rename_fault.store(0);
+        }
+        Require(WaitFor([&] {
+                    const auto stats = engine->Stats();
+                    const auto* state = std::get_if<EngineStats>(&stats);
+                    return state && state->compactions_completed == 1;
+                }, 5s), "merge succeeds on a later native move");
+        maintenance_test::observer.store(nullptr);
+        if (error == ERROR_SHARING_VIOLATION) {
+            const auto stats = engine->Stats();
+            const auto* state = std::get_if<EngineStats>(&stats);
+            Require(state && state->maintenance_failures > 0 &&
+                        state->last_maintenance_system_error == error,
+                    "successful retry retains evidence of the earlier failure");
+        }
+        RequirePublished(fixture, 4, 2);
+        check_values();
+        Require(!AsError(engine->Close()), "merged index closes");
+        engine = OpenFixture(fixture, Options());
+        if (!engine) return;
+        check_values();
+        const auto next = engine->Upsert(base, FarVector(fixture, 4), WriteOptions{});
+        const auto* receipt = std::get_if<WriteReceipt>(&next);
+        Require(receipt && receipt->sequence == 4, "recovery can continue writing");
+        Require(std::holds_alternative<CheckpointReceipt>(engine->Checkpoint(5s)),
+                "recovery can continue checkpointing");
+        std::printf("merge rename injected Win32 error=%d\n", error);
+    }
+}
+
 void TestCompactionMergesSmallestPair() {
     using namespace std::chrono_literals;
     auto fixture = Prepare("compaction-smallest-pair");
@@ -2508,6 +2616,11 @@ int main(int argc, char** argv) {
         std::printf("maintenance: %d checks, %d failures\n", g_checks, g_failures);
         return g_failures == 0 ? 0 : 1;
     }
+    if (argc == 2 && std::string_view(argv[1]) == "--merge-rename") {
+        run("CompactionRenameFailure", &TestCompactionRenameFailure);
+        std::printf("maintenance: %d checks, %d failures\n", g_checks, g_failures);
+        return g_failures == 0 ? 0 : 1;
+    }
     run("CheckpointTimesOutWaitingForMaintenance", &TestCheckpointTimesOutWaitingForMaintenance);
     run("CheckpointTimesOutWhileStaged", &TestCheckpointTimesOutWhileStaged);
     run("CheckpointFinishesAfterCurrentReplacement", &TestCheckpointFinishesAfterCurrentReplacement);
@@ -2525,6 +2638,7 @@ int main(int argc, char** argv) {
     run("CheckpointPublicationFailureBoundaries", &TestCheckpointPublicationFailureBoundaries);
     run("MaintenanceDrainsFullManifest", &TestMaintenanceDrainsFullManifest);
     run("CompactionKeepsSubthresholdWalTail", &TestCompactionKeepsSubthresholdWalTail);
+    run("CompactionRenameFailure", &TestCompactionRenameFailure);
     run("CompactionMergesSmallestPair", &TestCompactionMergesSmallestPair);
     run("RestartAfterCheckpointDoesNotReplay", &TestRestartAfterCheckpointDoesNotReplay);
     run("MergesKeepSegmentsBounded", &TestMergesKeepSegmentsBounded);

@@ -52,6 +52,7 @@ public:
     std::atomic<std::uint32_t> active{0}, maximum{0};
     std::chrono::milliseconds delay{0};
     bool fail = false, malformed = false, regress = false, write = false;
+    bool maintenance_failure = false;
     ErrorCode failure_code = ErrorCode::io_error;
     std::uint32_t rendezvous = 0;
     VectorId QueryId(std::uint64_t row) const noexcept override { return UINT64_MAX - row; }
@@ -82,6 +83,11 @@ public:
         stats.io_reads_submitted = regress ? (ordinal == 0 ? 100 : 0) : calls.load();
         stats.io_read_bytes_completed = stats.io_reads_submitted * 4096;
         if (write && ordinal) stats.published_sequence = 1;
+        if (maintenance_failure) {
+            stats.maintenance_failures = 1;
+            stats.last_maintenance_error = "Cannot move the merged segment into place";
+            stats.last_maintenance_system_error = 32;
+        }
         return stats;
     }
     Result<Success> Drain(Clock::time_point) override {
@@ -442,6 +448,23 @@ void ValidationAndBudgets() {
     Require(std::holds_alternative<Error>(RunStaticBenchmark(options, writing, sink,
         Take(CreateResourceGovernor(Budget())))), "Static run accepted a write");
 }
+
+void MaintenanceErrorSamples() {
+    auto options = Options();
+    options.purpose = "measurement";
+    Target target;
+    Sink sink;
+    target.maintenance_failure = true;
+    const auto report = Take(RunStaticBenchmark(options, target, sink,
+        Take(CreateResourceGovernor(Budget()))));
+    Require(report.end_stats.last_maintenance_system_error == 32,
+            "End statistics lost the native maintenance error");
+    Require(std::any_of(sink.samples.begin(), sink.samples.end(), [](const auto& sample) {
+        return sample.find("\"last_maintenance_system_error\":32") != std::string::npos &&
+               sample.find("\"last_maintenance_error\":\"Cannot move the merged segment into place\"")
+                   != std::string::npos;
+    }), "Resource samples lost the native maintenance error");
+}
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -458,6 +481,7 @@ int main(int argc, char** argv) {
         MixedWriteDrain();
         LoggerBackpressure();
         ValidationAndBudgets();
+        MaintenanceErrorSamples();
         std::puts("PASS: phases, concurrency, admission, logging, deadlines, budgets and Stats");
         return 0;
     } catch (const std::exception& error) {

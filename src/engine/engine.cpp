@@ -249,6 +249,7 @@ struct Engine::Impl {
     mutable std::mutex maintenance_stats_mutex;
     std::uint64_t maintenance_errors = 0;
     std::string last_maintenance_error;
+    int last_maintenance_system_error = 0;
     std::atomic<std::uint64_t> small_merges_skipped{0};
     std::atomic<std::uint64_t> maintenance_peak{0};
     std::atomic<std::uint64_t> recycle_pending{0};
@@ -627,6 +628,7 @@ void Engine::Impl::RecordMaintenanceFailure(const Error& error) {
     std::lock_guard stats(maintenance_stats_mutex);
     ++maintenance_errors;
     last_maintenance_error = error.message;
+    last_maintenance_system_error = error.system_error;
 }
 
 void Engine::Impl::QueueRecycle(const std::filesystem::path& path, std::uint64_t graph_bytes) {
@@ -2088,6 +2090,7 @@ Result<EngineStats> Engine::Stats() const {
         std::lock_guard maintenance(impl.maintenance_stats_mutex);
         stats.maintenance_failures = impl.maintenance_errors;
         stats.last_maintenance_error = impl.last_maintenance_error;
+        stats.last_maintenance_system_error = impl.last_maintenance_system_error;
     }
     stats.small_merges_skipped = impl.small_merges_skipped.load();
     stats.maintenance_workspace_peak_bytes = impl.maintenance_peak.load();

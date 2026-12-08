@@ -210,6 +210,7 @@ struct EngineStats {
     std::uint64_t last_checkpoint_stage_ns = 0;
     std::uint64_t last_merge_stage_ns = 0;
     std::string last_maintenance_error;
+    int last_maintenance_system_error = 0;
     bool rebuild_budget_active = false;
 };
 
