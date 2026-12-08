@@ -1,0 +1,30 @@
+{
+  "requested_by_user": true,
+  "stopped_utc": "2026-12-07T10:33:18.243624+00:00",
+  "last_complete_sample_s": 242.1990279,
+  "durable_terminal_record_counts": {
+    "insert.ok": 238,
+    "query.ok": 1934,
+    "upsert.ok": 237
+  },
+  "final_job_metrics_available": false,
+  "independent_evaluation_completed": false,
+  "recovery_completed": false,
+  "partial_diagnostics": [
+    {
+      "file": "queries.jsonl",
+      "reason": "unterminated_line",
+      "line": 1935
+    },
+    {
+      "file": "writes.jsonl",
+      "reason": "unterminated_line",
+      "line": 476
+    },
+    {
+      "file": "samples.jsonl",
+      "reason": "unterminated_line",
+      "line": 2214
+    }
+  ]
+}

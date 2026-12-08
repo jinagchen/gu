@@ -6,3 +6,10 @@ docs/evidence/stage8-formal/20261206/** -text whitespace=cr-at-eol
 docs/evidence/stage8-formal/20261206/**/*.log whitespace=cr-at-eol,-blank-at-eol,-blank-at-eof
 docs/evidence/stage8-formal/20261206/*.log whitespace=cr-at-eol,-blank-at-eol,-blank-at-eof
 tools/environment/*.patch -text whitespace=-blank-at-eol
+
+docs/evidence/stage8-formal/20261207-short/** -text whitespace=cr-at-eol
+docs/evidence/stage8-formal/20261207-short/*.log whitespace=cr-at-eol,-blank-at-eol,-blank-at-eof
+docs/evidence/stage8-formal/20261207-memory-formal/** -text whitespace=cr-at-eol
+docs/evidence/stage8-formal/20261207-memory-formal/**/*.log whitespace=cr-at-eol,-blank-at-eol,-blank-at-eof
+docs/evidence/stage8-formal/20261208-memory-formal-97-retry/** -text whitespace=cr-at-eol
+docs/evidence/stage8-formal/20261208-memory-formal-97-retry/**/*.log whitespace=cr-at-eol,-blank-at-eol,-blank-at-eof

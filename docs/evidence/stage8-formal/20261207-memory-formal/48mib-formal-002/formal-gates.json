@@ -1,0 +1,22 @@
+{
+  "performance_failures": [],
+  "runner_gate_failures": [],
+  "maintenance_failures": 1,
+  "maintenance_failures_pass": false,
+  "complete_terminal_records_pass": true,
+  "independent_evaluation_pass": true,
+  "duration_pass": true,
+  "trace_events": 18000,
+  "trace_body_sha256": "3ab9275729646d3357cc42d98b2ee695f0e3fdeaada0cd809b45451c6b2f0d40",
+  "prior_73mib_trace_match": true,
+  "diagnostic_complete": true,
+  "recall_pass": true,
+  "merges_pass": true,
+  "overlap_pass": true,
+  "same_limit_recovery_pass": true,
+  "effective_config_pass": true,
+  "additional_failures": [
+    "maintenance_failures_pass"
+  ],
+  "verdict": "failed"
+}

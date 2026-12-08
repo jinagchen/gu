@@ -1,0 +1,29 @@
+{
+  "verdict": "pass",
+  "run_incomplete": false,
+  "requires_review": false,
+  "checks": {
+    "protocol_types": "pass",
+    "request_conservation": "pass",
+    "clock_monotonic": "pass",
+    "version_within_snapshot": "pass",
+    "neighbour_versions_current": "pass",
+    "neighbour_distances_recomputed": "pass",
+    "write_sequence_prefix": "pass",
+    "acknowledged_write_visibility": "pass",
+    "publication_real_time_order": "pass",
+    "independent_answer_join": "pass"
+  },
+  "resource_evidence": {
+    "job_limit_commit_bytes": "76546048",
+    "kernel_peak_job_commit_bytes": "23379968",
+    "kernel_peak_exceeds_limit": false,
+    "memory_acceptance": "not_evaluated"
+  },
+  "recall_at_k": {
+    "k": 10,
+    "mean": 0.9682812500000042,
+    "mean_ok_only": 0.96828125
+  },
+  "source_sha256": "6744da49592db97dbd6dc0f74e151b1a27785f6c49466d932f8ef722500e5fd6"
+}

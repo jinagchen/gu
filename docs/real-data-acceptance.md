@@ -2,7 +2,46 @@
 
 2026 年 12 月 6 日已完成 SIFT1M 73 MiB 动态主组三次 30 分钟正式重复及同限恢复。各批次的提交、配置和判定分别记录。
 
-[12 月 6 日正式动态主组](#12-月-6-日正式动态主组) | [11 月 30 日正式验收进度](#11-月-30-日正式验收进度) | [11 月 29 日真实数据补验](#11-月-29-日真实数据补验)
+[12 月 8 日 97 MiB 第三轮补测](#12-月-8-日-97-mib-第三轮补测) | [12 月 7 日两侧内存正式动态实验](#12-月-7-日两侧内存正式动态实验) | [12 月 7 日内存与读写消融短测](#12-月-7-日内存与读写消融短测) | [12 月 6 日正式动态主组](#12-月-6-日正式动态主组) | [11 月 30 日正式验收进度](#11-月-30-日正式验收进度) | [11 月 29 日真实数据补验](#11-月-29-日真实数据补验)
+
+## 12 月 8 日 97 MiB 第三轮补测
+
+沿用 12 月 7 日预登记门槛、候选 `1203f21eeb94f73c944bca4d4a8867d346db8e93`、原始 DiskANN 图和一致的 18,000 条事件轨迹，重建独立起始索引并完成 1,800 秒计时。97 MiB 档三次完整正式重复均通过，48 MiB 档为两次通过、一次因维护失败未通过。73 MiB 档此前三次正式重复均通过。
+
+| 跑次 | Recall@10 | 查询 QPS | 读 / 写 P99 (ms) | 写放大 | 维护失败 | 正式判定 |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| [97 MiB #3 补测](evidence/stage8-formal/20261208-memory-formal-97-retry/97mib-formal-003-retry/competition.json) | 96.78472% | 8.000 | 169.190 / 59.980 | 47.00× | 0 | 通过 |
+
+本轮 14,400 次查询和 3,600 次写入全部成功，共完成 32 次合并。在线和恢复 Job 峰值分别为 33.51 MiB 和 16.54 MiB，均处于 97 MiB 限额内。独立评分通过，重启核验 3,597 个最新 ID 并续写至 3601。引擎完成读取 152,943,964,160 B，逻辑写入 86,627,648 B，3,758 次预取全部被消费，采样积压峰值为 53,760 B。[完整补测归档](evidence/stage8-formal/20261208-memory-formal-97-retry/README.md)
+
+## 12 月 7 日内存与读写消融短测
+
+候选 `1203f21eeb94f73c944bca4d4a8867d346db8e93` 在相同 SIFT1M 原始图上完成五次独立 240 秒短测。各轮 1920 次查询、480 次写入全部成功，Recall@10 为 96.828%，查询吞吐 8 QPS，独立评分通过且同限恢复核对 480 个最新 ID 并续写至 481。前四轮达到 73 MiB 原参考性能线，停顿刷盘组写放大 600.23× 超过上限 128×。
+
+| 跑次 | 读 P99 (ms) | 写 P99 (ms) | 写放大 | 合并 | 短测参考线 |
+| --- | ---: | ---: | ---: | ---: | --- |
+| [48 MiB](evidence/stage8-formal/20261207-short/01-48mib/competition.json) | 86.959 | 16.869 | 15.71× | 2 | 通过 |
+| [97 MiB](evidence/stage8-formal/20261207-short/02-97mib/competition.json) | 72.905 | 16.824 | 15.71× | 2 | 通过 |
+| [73 MiB 对照](evidence/stage8-formal/20261207-short/03-73mib/competition.json) | 86.211 | 17.113 | 15.71× | 2 | 通过 |
+| [关闭预取](evidence/stage8-formal/20261207-short/04-73mib-prefetch0/competition.json) | 80.187 | 16.866 | 15.71× | 2 | 通过 |
+| [停顿刷盘](evidence/stage8-formal/20261207-short/05-73mib-settle-flush/competition.json) | 118.724 | 17.812 | 600.23× | 426 | 写放大未达标 |
+
+[完整短测归档](evidence/stage8-formal/20261207-short/README.md)记录配置、独立计分、恢复、Job、磁盘量级及诊断。两侧内存档在正式长跑前采用与 73 MiB 相同的性能通过线分别登记，见 [48 MiB](evidence/stage8-formal/20261207-memory-formal/sift1m-10-thresholds.json)、[97 MiB](evidence/stage8-formal/20261207-memory-formal/sift1m-20-thresholds.json) 及 [正式批次](evidence/stage8-formal/20261207-memory-formal/README.md)。
+
+## 12 月 7 日两侧内存正式动态实验
+
+在登记相同性能线以及零维护失败、独立评分和同限恢复条件后，48 MiB 首轮通过，继续串行复测。两档共完成五轮 1,800 秒计时，四轮达到全部登记条件。48 MiB 第 2 轮发生一次合并目录移动失败，按预登记的零维护失败条件判为未通过。97 MiB 第 3 轮按用户要求中止，最后完整资源采样为 242.199 秒。
+
+| 跑次 | 读 P99 (ms) | 写 P99 (ms) | 维护失败 | 正式判定 |
+| --- | ---: | ---: | ---: | --- |
+| [48 MiB #1](evidence/stage8-formal/20261207-memory-formal/48mib-formal-001/competition.json) | 187.728 | 69.768 | 0 | 通过 |
+| [48 MiB #2](evidence/stage8-formal/20261207-memory-formal/48mib-formal-002/competition.json) | 241.595 | 121.657 | 1 | 未通过 |
+| [48 MiB #3](evidence/stage8-formal/20261207-memory-formal/48mib-formal-003/competition.json) | 177.762 | 67.159 | 0 | 通过 |
+| [97 MiB #1](evidence/stage8-formal/20261207-memory-formal/97mib-formal-001/competition.json) | 158.056 | 46.626 | 0 | 通过 |
+| [97 MiB #2](evidence/stage8-formal/20261207-memory-formal/97mib-formal-002/competition.json) | 202.517 | 83.910 | 0 | 通过 |
+| [97 MiB #3](evidence/stage8-formal/20261207-memory-formal/97mib-formal-003/cancellation.json) | — | — | — | 用户中止 |
+
+完成计时的五轮均为 14,400 次查询和 3,600 次写入成功、零拒绝和零操作失败，独立 Recall@10 为 96.78472%，写放大为 47.00×，各完成 32 次合并。同限恢复逐个核验 3,597 个最新 ID 并续写到 3601。详见[正式批次报告](evidence/stage8-formal/20261207-memory-formal/README.md)与[失败诊断](evidence/stage8-formal/20261207-memory-formal/48mib-formal-002/failure-diagnosis.md)。
 
 ## 12 月 6 日正式动态主组
 
@@ -22,7 +61,7 @@
 
 三轮在线引擎完成读取分别为 155,465,404,416、156,684,029,952、156,719,128,576 B，每轮 WAL、检查点与合并逻辑写入合计 86,627,648 B。该口径统计引擎 I/O，实际 SSD 设备读写量未测量。
 
-归档范围及完整批次清单见[证据索引](evidence/stage8-formal/20261206/README.md)。另需完成 48、97 MiB 正式扩展、其他读写比例和并发、消融与过载、Agent 比例限额及独立 Windows 环境复现。
+归档范围及完整批次清单见[证据索引](evidence/stage8-formal/20261206/README.md)。两侧内存正式扩展结果见 12 月 7 日和 8 日记录。其他读写比例和并发、消融与过载、Agent 比例限额及独立 Windows 环境复现仍待补充证据。
 
 ## 11 月 30 日正式验收进度
 

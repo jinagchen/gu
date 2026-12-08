@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "limit_commit_bytes": 50331648,
+  "kernel_peak_job_commit_bytes": 31653888,
+  "sampled_peak_private_bytes": 31105024,
+  "sampled_peak_working_set_bytes": 42905600,
+  "total_processes": 2,
+  "sample_interval_ms": 5,
+  "elapsed_ms": 1804109,
+  "timed_out": false,
+  "exit_code": 0
+}
