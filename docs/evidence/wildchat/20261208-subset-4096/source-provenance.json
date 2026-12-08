@@ -1,0 +1,153 @@
+{
+  "commit": "74ae6650b2db00f5f245371d52c158006c24b9d7",
+  "dataset_repo": "allenai/WildChat-1M",
+  "dataset_revision": "f12f35c1a0a6084770f68fa40a6167d36b1984e1",
+  "download_endpoint": "https://hf-mirror.com",
+  "download_endpoints_tried": [
+    "https://huggingface.co",
+    "https://hf-mirror.com"
+  ],
+  "shards": [
+    {
+      "path": "data/train-00000-of-00014.parquet",
+      "bytes": 230174129,
+      "sha256": "26f20268b34238aa38fe898eed618232c1f6be52371ea398e1bbd983f15c1882"
+    },
+    {
+      "path": "data/train-00001-of-00014.parquet",
+      "bytes": 215399142,
+      "sha256": "f10fa35bb52703baad5e3177d3382d63b855fce9e9d1b9ab1fe2f0e762464f2a"
+    },
+    {
+      "path": "data/train-00002-of-00014.parquet",
+      "bytes": 205701692,
+      "sha256": "9a4912ec14c1012970f57b6710518dda17dbf6cdfb9b6e694880f5456b0b031f"
+    },
+    {
+      "path": "data/train-00003-of-00014.parquet",
+      "bytes": 216891660,
+      "sha256": "3f2d50ee227e32848f6c4fdb0f8ea543b379b2219bec72be9446e232d3d2a670"
+    },
+    {
+      "path": "data/train-00004-of-00014.parquet",
+      "bytes": 208292393,
+      "sha256": "08c7e0c31edc120606d67cfa82486471d82945a7a414761501ea44b1ab0cd804"
+    },
+    {
+      "path": "data/train-00005-of-00014.parquet",
+      "bytes": 200855598,
+      "sha256": "1caab40d8d4f01d76d8e1fa03e80f31b2f4d8b8b4c47cb3aa0280f4467e04555"
+    },
+    {
+      "path": "data/train-00006-of-00014.parquet",
+      "bytes": 189507683,
+      "sha256": "0bd2fff31c74feb6b44b0397b4e7ab6285dd69ccbe4cc8b5f19c42cdbf691303"
+    },
+    {
+      "path": "data/train-00007-of-00014.parquet",
+      "bytes": 188410403,
+      "sha256": "f498ea6771be5bf00d259ec76bd9fba51ceaa99c76147a0bb95fd7fa1769b984"
+    },
+    {
+      "path": "data/train-00008-of-00014.parquet",
+      "bytes": 180994027,
+      "sha256": "a69578183dde5de1aa94134da2d7c2d13f00d88a577ef91140a492fbbbf10792"
+    },
+    {
+      "path": "data/train-00009-of-00014.parquet",
+      "bytes": 268963848,
+      "sha256": "d2eb8868323274c60c9fd5437eaf2159a08ac278598b1197bc20ac04c633648a"
+    },
+    {
+      "path": "data/train-00010-of-00014.parquet",
+      "bytes": 336477988,
+      "sha256": "328b0d702d91ffd47e51aff2de56d74d0f2b874a31f2530f1948474a582f0467"
+    },
+    {
+      "path": "data/train-00011-of-00014.parquet",
+      "bytes": 299818606,
+      "sha256": "a458b915aeab7a4a81bd18770f33c3ebb908c91e67d916db5525819c88dbe778"
+    },
+    {
+      "path": "data/train-00012-of-00014.parquet",
+      "bytes": 282697282,
+      "sha256": "5353f1a829ac86de165c2fb537a30d7d756259dbe37a8a0fa6ec791321a37d6e"
+    },
+    {
+      "path": "data/train-00013-of-00014.parquet",
+      "bytes": 336039603,
+      "sha256": "440be579bf012a6e98d179b8dd0bedd73634e5527f7000c067d19c88b5cefa6c"
+    }
+  ],
+  "model_repo": "BAAI/bge-small-en-v1.5",
+  "model_revision": "5c38ec7c405ec4b44b94cc5a9bb96e735b38267a",
+  "model_files": [
+    {
+      "file": "config.json",
+      "bytes": 743,
+      "sha256": "094f8e891b932f2000c92cfc663bac4c62069f5d8af5b5278c4306aef3084750",
+      "verified_pinned": true
+    },
+    {
+      "file": "model.safetensors",
+      "bytes": 133466304,
+      "sha256": "3c9f31665447c8911517620762200d2245a2518d6e7208acc78cd9db317e21ad",
+      "verified_pinned": true
+    },
+    {
+      "file": "special_tokens_map.json",
+      "bytes": 125,
+      "sha256": "b6d346be366a7d1d48332dbc9fdf3bf8960b5d879522b7799ddba59e76237ee3",
+      "verified_pinned": true
+    },
+    {
+      "file": "tokenizer_config.json",
+      "bytes": 366,
+      "sha256": "9261e7d79b44c8195c1cada2b453e55b00aeb81e907a6664974b4d7776172ab3",
+      "verified_pinned": true
+    },
+    {
+      "file": "tokenizer.json",
+      "bytes": 711396,
+      "sha256": "d241a60d5e8f04cc1b2b3e9ef7a4921b27bf526d9f6050ab90f9267a1f9e5c66",
+      "verified_pinned": true
+    },
+    {
+      "file": "vocab.txt",
+      "bytes": 231508,
+      "sha256": "07eced375cec144d27c900241f3e339478dec958f92fddbc551f295c992038a3",
+      "verified_pinned": true
+    }
+  ],
+  "checked_source_files": [
+    {
+      "path": "tools/benchmark/prepare-data.py",
+      "sha256": "b6c5e26b3bcde697b62394a7241c01d38872bc65c582c7c029ff1d2a33690ac1"
+    },
+    {
+      "path": "tools/benchmark/run-competition.py",
+      "sha256": "10668fc92f667e6d2cd1f8deedc398d43c20ae5a32e9c485ea5cd1fe24b9bcb3"
+    },
+    {
+      "path": "tools/benchmark/wildchat-1m.lock.json",
+      "sha256": "e16102f766fa8f874c62301915377beb34933a5e4b646e61bedaae8d6bf37947"
+    },
+    {
+      "path": "evaluation/check.py",
+      "sha256": "12240169870a05f4dbba3c3f71d4b0962d22f17009290687ae0916c0cc0cd6be"
+    },
+    {
+      "path": "evaluation/requirements.lock.txt",
+      "sha256": "4c58fcbbf15c5fcf0e94bfc79fdca72f6b4c8dba6a68857071203e5410ea8c8e"
+    },
+    {
+      "path": "configs/examples/build-run.json",
+      "sha256": "54ffe0a508a04f4a267b38579d468b1142f4f0c22e76dc65bf1fd34ee540cd94"
+    },
+    {
+      "path": "configs/examples/static-run.json",
+      "sha256": "b45254b150367ee79fa0ce66b5e020cba049c324646ac8029bb8fe6d03ad7338"
+    }
+  ],
+  "diskann_expected_revision": "4c31367b6c3df5395bf8b786299988a5d001ec5a"
+}

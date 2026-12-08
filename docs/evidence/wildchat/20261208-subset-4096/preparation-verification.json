@@ -1,0 +1,60 @@
+{
+  "dataset_manifest_sha256": "0fc66de53093e6aa291ffb77d8792e0b76ea9eea56692488c623ce7e6aa14b63",
+  "inventory_manifest": "inventory\\selection.json",
+  "inventory_targets_met": true,
+  "inventory_selected_rows": {
+    "initial": 500000,
+    "write": 2048,
+    "query": 2048
+  },
+  "inventory_selected_sessions": {
+    "initial": 58506,
+    "write": 238,
+    "query": 234
+  },
+  "original_parquet_rows": 837987,
+  "parquet_rows_by_shard": {
+    "data/train-00000-of-00014.parquet": 59855,
+    "data/train-00001-of-00014.parquet": 59857,
+    "data/train-00002-of-00014.parquet": 59857,
+    "data/train-00003-of-00014.parquet": 59857,
+    "data/train-00004-of-00014.parquet": 59857,
+    "data/train-00005-of-00014.parquet": 59856,
+    "data/train-00006-of-00014.parquet": 59856,
+    "data/train-00007-of-00014.parquet": 59856,
+    "data/train-00008-of-00014.parquet": 59856,
+    "data/train-00009-of-00014.parquet": 59856,
+    "data/train-00010-of-00014.parquet": 59856,
+    "data/train-00011-of-00014.parquet": 59856,
+    "data/train-00012-of-00014.parquet": 59856,
+    "data/train-00013-of-00014.parquet": 59856
+  },
+  "vector_shapes": {
+    "initial": [
+      4096,
+      384
+    ],
+    "write": [
+      128,
+      384
+    ],
+    "query": [
+      128,
+      384
+    ]
+  },
+  "disjoint_sessions": {
+    "initial": 447,
+    "write": 15,
+    "query": 15
+  },
+  "planned_operations": {
+    "insert": 64,
+    "query": 512,
+    "upsert": 64
+  },
+  "distinct_held_out_queries_in_trace": 128,
+  "distinct_revisit_queries_in_trace": 30,
+  "distinct_write_payload_rows": 128,
+  "trace_sha256": "a79d0a301e69e190c8566b9496c92a9dc3021f84fde776f4052dca28dcafe9ff"
+}

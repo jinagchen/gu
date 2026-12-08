@@ -1,0 +1,137 @@
+{
+  "candidate": "74ae6650b2db00f5f245371d52c158006c24b9d7",
+  "binary_build_commit": "704ce65b7b93675afa783216fe7afd39c35ae4ed",
+  "scope": "WildChat 4096, one local diagnostic rehearsal",
+  "status": "pass",
+  "queries": {
+    "total": 512,
+    "ok": 512,
+    "failed": 0,
+    "rejected": 0
+  },
+  "writes": {
+    "acknowledged": 128,
+    "first_sequence": 1,
+    "last_sequence": 128,
+    "uncertain": false
+  },
+  "recall_at_10": 1.0,
+  "exact_scored_queries": 512,
+  "distinct_scored_snapshots": 74,
+  "evaluation_checks": {
+    "protocol_types": "pass",
+    "request_conservation": "pass",
+    "clock_monotonic": "pass",
+    "version_within_snapshot": "pass",
+    "neighbour_versions_current": "pass",
+    "neighbour_distances_recomputed": "pass",
+    "write_sequence_prefix": "pass",
+    "acknowledged_write_visibility": "pass",
+    "publication_real_time_order": "pass",
+    "independent_answer_join": "pass"
+  },
+  "distance_check": {
+    "max_abs_error": 0.0,
+    "tolerance": "1e-6 + 1e-9*max(|reported|,|expected|)"
+  },
+  "recovery": {
+    "open_ns": "31663300",
+    "latest_sequence": "128",
+    "checked_latest_ids": "128",
+    "continued_sequence": "129"
+  },
+  "phases": {
+    "diskann": {
+      "schema_version": 1,
+      "limit_commit_bytes": 1073741824,
+      "kernel_peak_job_commit_bytes": 127598592,
+      "sampled_peak_private_bytes": 127578112,
+      "sampled_peak_working_set_bytes": 115048448,
+      "total_processes": 2,
+      "sample_interval_ms": 5,
+      "elapsed_ms": 8657,
+      "timed_out": false,
+      "exit_code": 0
+    },
+    "convert": {
+      "schema_version": 1,
+      "limit_commit_bytes": 1073741824,
+      "kernel_peak_job_commit_bytes": 3235840,
+      "sampled_peak_private_bytes": 3182592,
+      "sampled_peak_working_set_bytes": 14061568,
+      "total_processes": 2,
+      "sample_interval_ms": 5,
+      "elapsed_ms": 203,
+      "timed_out": false,
+      "exit_code": 0
+    },
+    "online": {
+      "schema_version": 1,
+      "limit_commit_bytes": 50331648,
+      "kernel_peak_job_commit_bytes": 17862656,
+      "sampled_peak_private_bytes": 16744448,
+      "sampled_peak_working_set_bytes": 29679616,
+      "total_processes": 2,
+      "sample_interval_ms": 5,
+      "elapsed_ms": 20484,
+      "timed_out": false,
+      "exit_code": 0
+    },
+    "recover": {
+      "schema_version": 1,
+      "limit_commit_bytes": 50331648,
+      "kernel_peak_job_commit_bytes": 5398528,
+      "sampled_peak_private_bytes": 4825088,
+      "sampled_peak_working_set_bytes": 17895424,
+      "total_processes": 2,
+      "sample_interval_ms": 5,
+      "elapsed_ms": 109,
+      "timed_out": false,
+      "exit_code": 0
+    }
+  },
+  "disk_samples": {
+    "diskann": {
+      "peak_observed_logical_bytes": 30846026,
+      "peak_observed_index_logical_bytes": 0,
+      "scope": "run directory and published index subtree",
+      "samples": 169,
+      "sampling_sleep_ms": 50
+    },
+    "convert": {
+      "peak_observed_logical_bytes": 47757595,
+      "peak_observed_index_logical_bytes": 16910221,
+      "scope": "run directory and published index subtree",
+      "samples": 8,
+      "sampling_sleep_ms": 50
+    },
+    "online": {
+      "peak_observed_logical_bytes": 49183609,
+      "peak_observed_index_logical_bytes": 17733383,
+      "scope": "run directory and published index subtree",
+      "samples": 333,
+      "sampling_sleep_ms": 50
+    },
+    "recover": {
+      "peak_observed_logical_bytes": 49493813,
+      "peak_observed_index_logical_bytes": 17463108,
+      "scope": "run directory and published index subtree",
+      "samples": 3,
+      "sampling_sleep_ms": 50
+    }
+  },
+  "wall_seconds": 38.4490962,
+  "final_run_logical_bytes": 49496842.0,
+  "final_index_logical_bytes": 17463108,
+  "sha256": {
+    "trace.jsonl": "a79d0a301e69e190c8566b9496c92a9dc3021f84fde776f4052dca28dcafe9ff",
+    "ground-truth.jsonl": "f0f430f2c6e25154df8c0cca8b1f9d0f910c48a69f8cbaa9962dcb7403a7943e",
+    "queries.jsonl": "f0c8de6f6f7d8b314fb719801f2d9c9928c2bed9170d30e5fa9c9f6d7a093dcc",
+    "writes.jsonl": "8efae64475ef5769cfc284ccc9289ff968726c020f30618ce552cfe1541a1635",
+    "receipts.jsonl": "8efae64475ef5769cfc284ccc9289ff968726c020f30618ce552cfe1541a1635",
+    "latest-receipts.jsonl": "fbe3f59d76acd85171ba2ba7c1c071154669c53b6f116d0616471cf2fa58e40c",
+    "evaluation.json": "aceba2cf9229c8c99ba4d9ae769833f4a2ee10a8ea58166b0b09d7aa2aa5fe55",
+    "vamana_disk.index": "aaea0384593907433f587c81fd3614c559fc6a6790ce4d84e04eb7df451f562b"
+  },
+  "subset_manifest_sha256": "0fc66de53093e6aa291ffb77d8792e0b76ea9eea56692488c623ce7e6aa14b63"
+}

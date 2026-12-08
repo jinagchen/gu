@@ -1,0 +1,107 @@
+[
+  {
+    "path": "binary-provenance.json",
+    "bytes": 712,
+    "sha256": "0c23171735cc7f0c86110da2e7344f04d53b31597e9e82b3ad014a5a0055ad9f"
+  },
+  {
+    "path": "build.json",
+    "bytes": 1030,
+    "sha256": "710f7fcb303ab3af1f39c9a51575d3ef9901d843daf2feaeba1f997acce7541f"
+  },
+  {
+    "path": "competition.json",
+    "bytes": 2856,
+    "sha256": "359f9d40d9a6b57a25970c204bb6e46de698343809f4beff8c654bbcf236b84e"
+  },
+  {
+    "path": "convert-disk.json",
+    "bytes": 173,
+    "sha256": "f5da6d103d6ae0d3c11a3ff995fc431ec6afce65b60184d2297ea2dfec29a9f8"
+  },
+  {
+    "path": "convert-job.json",
+    "bytes": 316,
+    "sha256": "0cbf27f33b7fa81155b21ffaa27e99ac9e886d2a0e275271e4698340b82ef67d"
+  },
+  {
+    "path": "counters.json",
+    "bytes": 1022,
+    "sha256": "e922f28a443fa7e253ecf6d38db8a183a590d6112da83025a6c64cdfcec69303"
+  },
+  {
+    "path": "dataset.json",
+    "bytes": 3358,
+    "sha256": "0fc66de53093e6aa291ffb77d8792e0b76ea9eea56692488c623ce7e6aa14b63"
+  },
+  {
+    "path": "diskann-disk.json",
+    "bytes": 168,
+    "sha256": "5499cf6d14ebc66f1d053f0c966a3954f3d26ee2c167b959488b25ec66dd9301"
+  },
+  {
+    "path": "diskann-job.json",
+    "bytes": 322,
+    "sha256": "79dafedf5bcfbcba4a47f6c08683307831050605d553c694197bc64f1c2c5e3c"
+  },
+  {
+    "path": "inventory-selection.json",
+    "bytes": 2081,
+    "sha256": "7d0d82747b451c0db91a4426d274247b93b74a9c41f48cae4dfd1df19013bc82"
+  },
+  {
+    "path": "online-disk.json",
+    "bytes": 175,
+    "sha256": "bd12fb79416264f6e275fb7c1f8793a1308613c68421cac6c5cb9d4b51ea7fba"
+  },
+  {
+    "path": "online-job.json",
+    "bytes": 318,
+    "sha256": "a1b4522e2531771d7447c15f0df4a5eccb7b3d0faa6b6b59f288819320489faf"
+  },
+  {
+    "path": "preparation-verification.json",
+    "bytes": 1715,
+    "sha256": "5f14904ab88cac2021ee3a35042cb3d4342266a0b53def608e1d9e06320a75fd"
+  },
+  {
+    "path": "README.md",
+    "bytes": 3371,
+    "sha256": "6dfabfed12b3286df68faf9526393b113bda0fd7c20a76bb0a4afcf0ca86d85b"
+  },
+  {
+    "path": "recover-disk.json",
+    "bytes": 173,
+    "sha256": "e8e5abb00b68c042f82470c27d371d9c6008a0446b8ee7ecd272d56b1c4fab97"
+  },
+  {
+    "path": "recover-job.json",
+    "bytes": 314,
+    "sha256": "44a8cbe16df07bf8a1521c829b6116623cc7f363e7cb0fd027a427ab7233b9fb"
+  },
+  {
+    "path": "recover.log",
+    "bytes": 102,
+    "sha256": "79878c09b357e529fce65e747537d440725b15a9c40bfd78637938d9a571fe7e"
+  },
+  {
+    "path": "registration.json",
+    "bytes": 3631,
+    "sha256": "55b58110fc324bc0b29751f0767b3b0c38b3eed1de973c4f8b21fc02d1c8e011"
+  },
+  {
+    "path": "run-config.json",
+    "bytes": 2621,
+    "sha256": "e72b9263510daddac2cc7a488c3e4477658809eb4be663313a0ed4fa1b70e1f9"
+  },
+  {
+    "path": "source-provenance.json",
+    "bytes": 5249,
+    "sha256": "a6cfa08698bb86787afbe584aa1c0435fd75a6300f13096fcb2cdcb9371685d6"
+  },
+  {
+    "path": "verification.json",
+    "bytes": 4704,
+    "sha256": "7cbccb43689ad2e6e9b02088e945ca5fefbbbfd5a0389bb89159185c8b1d0932"
+  }
+]

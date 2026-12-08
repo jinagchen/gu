@@ -1,0 +1,16 @@
+{
+  "tested_commit": "74ae6650b2db00f5f245371d52c158006c24b9d7",
+  "binary_build_commit": "704ce65b7b93675afa783216fe7afd39c35ae4ed",
+  "source_delta_excluded": [
+    "docs/**",
+    ".gitattributes"
+  ],
+  "binaries_sha256": {
+    "vector_bench.exe": "d280512b660c6a9ff87f2bc1cbc50478bd5ffcda122c2a7eba7c599e6602b722",
+    "vector_build.exe": "2849c604c2da71e0d79016ab55be1250d19ddd4d8beaacdae23bd87557151d8c",
+    "job_runner.exe": "f43bc7c756776a50ba6527e309d96f7f07275ed6aa4e8fd38d46a67affe4cf1b"
+  },
+  "diskann_commit": "4c31367b6c3df5395bf8b786299988a5d001ec5a",
+  "diskann_sha256": "1544b7ef620cb1c6ceb2e1f7a0f6d5609d69548cb58119157df31cedb24e8006",
+  "pre_run_free_bytes": 109537718272
+}
