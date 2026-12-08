@@ -254,6 +254,8 @@ engine_counters 恰有 io_reads_submitted、io_read_bytes_completed、io_read_er
 
 真实引擎测量可附带 `engine` 对象。对象中的指标用无符号十进制字符串表示，包括检查点和合并进度、已知图文件字节数、缓存和预取计数。采样时间与请求记录共用测量时钟，`stats_collection_ns` 记录读取引擎统计的耗时。这些附加指标用于诊断，独立计分和原有通过线沿用原口径。
 
+`engine.last_maintenance_system_error` 是采样时最近一次维护失败的原始系统错误码，`"0"` 表示没有可用的系统错误码。`summary.json` 的 `maintenance` 对象同时给出最近一次失败的 `last_error` 消息和 `last_system_error` 整数，后者缺失时为 `null`。
+
 environment.json 须记录 job_limit_commit_bytes、sample_interval_ms、测量域、参与进程、线程/依赖配置及日志设备；无法观测的系统缓存不得填 0。外部 Job 启动器的最终 JSON 原样保留并在环境中引用，不能把进程采样峰值改名为整个 Job 的内核峰值。多进程采样由启动器求和，不能只记录主进程以漏掉重建子进程。
 
 ### 7 可执行自检与 B 的后续工作

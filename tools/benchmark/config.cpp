@@ -762,7 +762,8 @@ boost::json::object Summary(const BenchmarkOptions& options, const BenchmarkRepo
                            : json::value(report.end_stats.last_maintenance_error)},
         {"last_system_error", report.end_stats.last_maintenance_system_error == 0
                                   ? json::value(nullptr)
-                                  : json::value(report.end_stats.last_maintenance_system_error)}};
+                                  : json::value(static_cast<std::uint32_t>(
+                                        report.end_stats.last_maintenance_system_error))}};
     constexpr const char* error_codes[] = {
         "invalid_argument", "not_found", "already_exists", "resource_exhausted",
         "deadline_exceeded", "search_incomplete", "io_error", "corruption",

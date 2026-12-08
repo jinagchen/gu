@@ -460,9 +460,7 @@ void MaintenanceErrorSamples() {
     Require(report.end_stats.last_maintenance_system_error == 32,
             "End statistics lost the native maintenance error");
     Require(std::any_of(sink.samples.begin(), sink.samples.end(), [](const auto& sample) {
-        return sample.find("\"last_maintenance_system_error\":32") != std::string::npos &&
-               sample.find("\"last_maintenance_error\":\"Cannot move the merged segment into place\"")
-                   != std::string::npos;
+        return sample.find("\"last_maintenance_system_error\":\"32\"") != std::string::npos;
     }), "Resource samples lost the native maintenance error");
 }
 }  // namespace

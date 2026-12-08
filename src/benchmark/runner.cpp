@@ -499,12 +499,8 @@ class Phase {
             field("checkpoints_completed", stats.checkpoints_completed);
             field("compactions_completed", stats.compactions_completed);
             field("maintenance_failures", stats.maintenance_failures);
-            line.Raw(",\"last_maintenance_error\":");
-            if (stats.last_maintenance_error.empty()) line.Raw("null");
-            else line.Text(stats.last_maintenance_error);
-            line.Raw(",\"last_maintenance_system_error\":");
-            if (stats.last_maintenance_system_error == 0) line.Raw("null");
-            else line.Signed(stats.last_maintenance_system_error);
+            field("last_maintenance_system_error",
+                  static_cast<std::uint32_t>(stats.last_maintenance_system_error));
             field("last_checkpoint_captured_rows", stats.last_checkpoint_captured_rows);
             field("last_checkpoint_output_rows", stats.last_checkpoint_output_rows);
             field("last_merge_input_rows", stats.last_merge_input_rows);
