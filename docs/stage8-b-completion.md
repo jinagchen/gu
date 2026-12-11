@@ -1,8 +1,8 @@
 # 第八阶段 B 侧交付：系统验证与正式实验
 
-2026 年 11 月 29 日交付。本批次针对[验收矩阵](acceptance-matrix.md)的待验项，后续正式跑次要求见[实施方案的实验矩阵](implementation-plan-2026-11-28.md#4-实验矩阵与判定)。A 侧的前序交付见[第四](stage4-static.md#b-侧静态检索与独立评测)、[五](stage5-read-path.md#b-侧独立复核与规模复测)、[六](stage6-write-recovery.md#b-侧动态写入与引擎恢复)、[七](stage7-maintenance.md#b-侧检查点合并与回收)阶段；本文件是**验证角色**的交付：把已有能力放到同一套协议、同一台机器、同一份夹具上跑完一张矩阵，并把每个结论追溯到具体工件。
+历史快照：2026 年 11 月 29 日交付。本文件只记录当时的合成负载矩阵，不代表当前系统状态。当前实现和验收见[总体设计](architecture.md)、[验收矩阵](acceptance-matrix.md)与[真实数据验收](real-data-acceptance.md)。
 
-本文记录第八阶段 B 分支于 2026 年 11 月 29 日运行的合成负载矩阵，以下结果对应当时的源码和工具链。合并版本的正式进展见[真实数据验收](real-data-acceptance.md#11-月-30-日正式验收进度)。逐项条件见[验收矩阵](acceptance-matrix.md)。
+本文记录 2026 年 11 月 29 日运行的合成负载矩阵，以下结果对应当时的源码和工具链。后续实现与测试历史见[开发记录](development-record.md)。
 
 本批次的两个主要结果如下。
 
@@ -212,7 +212,7 @@
 
 **回归**：`tests/index/maintenance-test.cpp::TestCheckpointDoesNotReturnStaleVersions`。2048 条 × 16 维，把 24 条向量搬到远处后显式检查点，要求（a）没有任何邻居报告比活跃写入更旧的版本，（b）精确 top-10 完全跟随新位置。套件 732 项断言、0 失败。
 
-**对前序结论的影响**：阶段六、七的"查询跨合并不变"结论是在"upsert 只做小幅扰动、且复核查询数远小于 ID 数"的夹具上得到的，**没有覆盖"搬到远处"这一情形**；本次修复后该结论才成立。第七阶段结论已注明夹具限制，验收矩阵以补充回归为准。[第七阶段结论](stage7-maintenance.md#结论) · [验收矩阵](acceptance-matrix.md#5-逐项证据索引)
+**对早期结论的影响**：此前小幅 upsert 夹具没有覆盖向量远距离移动。该历史问题已修复并加入回归；当前证据范围见[验收矩阵](acceptance-matrix.md#5-逐项证据索引)。
 
 ### 夹具的分数与行号不一致（测量缺陷，非引擎缺陷）
 
@@ -294,7 +294,7 @@ python tools/evaluation/stage8-aggregate.py --root D:/agent-io-stage8-repro/matr
 python tools/evaluation/stage8-figures.py --report D:/agent-io-stage8-repro/report
 ```
 
-单个代表性单元格（报告里"另一位成员能复现"的那一条）：
+单个代表性单元格复现示例：
 
 ```bash
 python tools/evaluation/stage8-run.py --output D:/agent-io-stage8/repro-one \

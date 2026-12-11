@@ -1,10 +1,10 @@
 # 磁盘格式和恢复协议
 
-设计版本 FORMAT-1，日期 2026 年 11 月 10 日，对应 DESIGN-1.1。`vector_build` 发布静态索引的 `CURRENT`、清单、段及版本目录。Engine 实现 WAL 确认与重放、检查点、代次切换及正常回收。2026 年 11 月 28 日复测范围见[前七阶段问题清单](stages-1-7-issue-register.md)。
+设计版本 FORMAT-1，日期 2026 年 11 月 10 日，对应 DESIGN-1.1。`vector_build` 发布静态索引的 `CURRENT`、清单、段及版本目录。Engine 实现 WAL 确认与重放、检查点、代次切换及正常回收。当前验证范围见[验收矩阵](acceptance-matrix.md)。
 
-2026 年 11 月 11 日增加 A 侧编码/解码、追加、同步、轮换和回收交接。2026 年 11 月 23 日实现 [WAL 底层](stage6-write-recovery.md#a-侧-wal-底层)。2026 年 11 月 26 日补齐 [Engine 恢复和 WAL 文件头发布](stage6-write-recovery.md#2026-年-11-月-26-日恢复修复)。FORMAT-1 的字段、字节序和 CRC 范围保持原定义。
+早期契约演进和实现交付见[开发记录](development-record.md)。FORMAT-1 的字段、字节序和 CRC 范围以本文件及实现为准。
 
-2026 年 11 月 17 日冻结补充：清单 JSON 与 INDEX-B-1.2 的定长内存类型逐字段对应，规则见第 2.1 节。WAL 和版本目录字节布局不变；此前未实现清单编码，本次首次明确其完整 schema。[阶段三冻结记录](stage3-freeze.md)列出交接结论与后续实现验收。
+2026 年 11 月 17 日冻结补充：清单 JSON 与 INDEX-B-1.2 的定长内存类型逐字段对应，规则见第 2.1 节。WAL 和版本目录字节布局不变；早期冻结记录的结论见[开发记录](development-record.md)。
 
 ## 1 所有权与目录
 
@@ -205,4 +205,4 @@ CRC32C 使用 Castagnoli 多项式，标准初始值及最终异或均为 0xffff
 
 原 Linux 发布方案不作为 Windows 已具备的保证，详见 [Windows 平台约定](architecture.md#13-windows-平台约定)。
 
-WAL 文件轮换默认 64 MiB，单帧默认上限 1 MiB，组边界轮换；底层实现和故障测试见 [第六阶段 A](stage6-write-recovery.md#a-侧-wal-底层)。图原生格式、每块校验方案、数据文件填充可行性、运行时目标卷对齐和构建内存开销仍随 B 的适配与实现验证。改变 FORMAT-1 字段、字节序或 CRC 范围须升级格式，不靠编译器结构体布局隐式变更。
+WAL 文件轮换默认 64 MiB，单帧默认上限 1 MiB，组边界轮换；实现及故障测试范围见[开发记录](development-record.md)和[动态 Engine/WAL 回归测试](../tests/index/dynamic-engine-test.cpp)。改变 FORMAT-1 字段、字节序或 CRC 范围须升级格式，不靠编译器结构体布局隐式变更。

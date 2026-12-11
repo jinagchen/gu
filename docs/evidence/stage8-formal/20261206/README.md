@@ -8,6 +8,6 @@
 
 完整原始工件在本机 `D:/recallflow-maintenance-20261206/main-batch/`（修复后）和 `D:/recallflow-local-20261206-190615a/formal-001/`（修复前）。原补丁位于 `D:/recallflow-maintenance-20261206/candidate.patch`。为了控制仓库体积，本目录提供结果与可审查的元数据，索引、输入向量、轨迹、逐条查询、写入、收据、资源采样、独立真值和完整 `evaluation.json` 留在原始工件目录。
 
-修复后各跑次的原文件大小和 SHA-256 记录在 `batch.json` 的 `runs[].evidence`。对于已归档的文件，复制时已逐一核对清单中的大小和 SHA-256，保留原始字节。需要独立重算时，将原始跑次目录复制到独立工作目录，按照[真实数据验收](../../../real-data-acceptance.md#12-月-6-日正式动态主组)及[复现命令](../../../performance-closure-plan.md#5-异机复测命令)核验或从修复提交重新运行。
+修复后各跑次的原文件大小和 SHA-256 记录在 `batch.json` 的 `runs[].evidence`。对于已归档的文件，复制时已逐一核对清单中的大小和 SHA-256，保留原始字节。需要独立重算时，将原始跑次目录复制到独立工作目录，按照[真实数据验收](../../../real-data-acceptance.md#12-月-6-日正式动态主组)及[本机复现指南](../../../performance-closure-plan.md#5-本机复测命令)核验或从修复提交重新运行。
 
 批次清单及修复前对照的命令、二进制位置中，Windows 用户名以 `<USER>` 表示；跑次证据与哈希保持原始字节。

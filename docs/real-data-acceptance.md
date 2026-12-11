@@ -1,14 +1,20 @@
 # 真实数据验收与复现
 
-2026 年 12 月 6 日已完成 SIFT1M 73 MiB 动态主组三次 30 分钟正式重复及同限恢复。各批次的提交、配置和判定分别记录。
+SIFT1M 使用 100 万条初始向量。各正式动态轮次计时 30 分钟，在线和重启使用同一 Windows Job 提交内存限额，首建独立计量。[本机复测命令](performance-closure-plan.md#5-本机复测命令)
 
-2026 年 12 月 8 日已在当前 Windows 本机完成 WildChat 4,096 条演练、SIFT1M 48 MiB 正式复测和 97 MiB 第三轮补测。后续复测和发布候选版的离线复验均在本机执行。[本机复测命令](performance-closure-plan.md#5-本机复测命令)
+| SIFT1M 内存档 | 受测版本 | 正式轮次 | Recall@10 |
+| --- | --- | --- | ---: |
+| [48 MiB](#12-月-8-日-48-mib-正式复测) | `704ce65` | 3/3 通过 | 96.785% |
+| [73 MiB](#12-月-6-日-正式动态主组) | `190615a` 加维护补丁，后提交为 `1203f21` | 3/3 通过 | 96.855%–97.003% |
+| [97 MiB](#97-mib-正式动态验收) | `1203f21` | 3/3 通过 | 96.785% |
 
-12 月 8 日登记的发布候选 `072ca19` 已于 12 月 9 日完成本机复验，包括构建、回归、离线演示和 73 MiB SIFT1M 正式跑次及同限恢复。复验结果和各档历史数据见[发布候选与实测结果表](release-candidate-20261208.md)。
+发布候选 `072ca19` 另在 2026 年 12 月 9 日通过一轮 73 MiB 正式跑次和同限恢复。[候选复验](submission-guide.md#本机候选复验)
 
-[12 月 8 日 WildChat 4,096 条本机演练](#12-月-8-日-wildchat-4096-条本机演练) | [12 月 8 日 48 MiB 正式复测](#12-月-8-日-48-mib-正式复测) | [12 月 8 日 97 MiB 第三轮补测](#12-月-8-日-97-mib-第三轮补测) | [12 月 7 日两侧内存正式动态实验](#12-月-7-日两侧内存正式动态实验) | [12 月 7 日内存与读写消融短测](#12-月-7-日内存与读写消融短测) | [12 月 6 日正式动态主组](#12-月-6-日正式动态主组) | [11 月 30 日正式验收进度](#11-月-30-日正式验收进度) | [11 月 29 日真实数据补验](#11-月-29-日真实数据补验)
+[12 月 8 日 WildChat 4,096 条本机演练](#12-月-8-日-wildchat-4096-条本机演练) | [12 月 8 日 48 MiB 正式复测](#12-月-8-日-48-mib-正式复测) | [97 MiB 正式动态验收](#97-mib-正式动态验收) | [12 月 7 日 48 MiB 原批次](#12-月-7-日-48-mib-原批次) | [12 月 7 日内存与读写消融短测](#12-月-7-日-内存与读写消融短测) | [12 月 6 日正式动态主组](#12-月-6-日-正式动态主组) | [11 月 30 日历史跑次](#11-月-30-日-历史跑次) | [11 月 29 日真实数据补验](#11-月-29-日-真实数据补验)
 
-## 12 月 8 日 WildChat 4,096 条本机演练
+<a id="12-月-8-日-wildchat-4096-条本机演练"></a>
+
+## Agent 数据
 
 固定 WildChat-1M 和 BGE 快照，编码 4,096 条初始向量、128 条保留查询和 128 条写入向量。48 MiB 诊断档通过首建和独立评分，512 次查询全部成功，Recall@10 为 100%。64 次插入、64 次更新全部确认。同限重启核对全部 128 个最新值和版本，续写序号为 129。在线和恢复 Job 提交峰值分别为 17.04 MiB 和 5.15 MiB。该结果登记为真实 Agent 子集演练。[本轮报告与证据](evidence/wildchat/20261208-subset-4096/README.md)
 
@@ -20,15 +26,21 @@
 
 本次代码改动补齐原始系统错误码上报。注入验证了目录移动失败后原代次和已确认写入的完整性，以及后续合并和重启恢复。历史失败的 Win32 根因仍未知。原候选 `1203f21` 的 48 MiB 判定为两过一败，两档三轮通过的 73 MiB 和 97 MiB 记录也属于原候选。[复测归档与排查记录](evidence/stage8-formal/20261208-memory-formal-48-retest/README.md)
 
-## 12 月 8 日 97 MiB 第三轮补测
+<a id="12-月-8-日-97-mib-第三轮补测"></a>
 
-沿用 12 月 7 日预登记门槛、候选 `1203f21eeb94f73c944bca4d4a8867d346db8e93`、原始 DiskANN 图和一致的 18,000 条事件轨迹，重建独立起始索引并完成 1,800 秒计时。97 MiB 档三次完整正式重复均通过，48 MiB 档为两次通过、一次因维护失败未通过。73 MiB 档此前三次正式重复均通过。
+## 97 MiB 正式动态验收
+
+2026 年 12 月 7–8 日，候选 `1203f21eeb94f73c944bca4d4a8867d346db8e93` 按预登记门槛完成三轮 1,800 秒正式测试，**3/3 通过**。各轮使用同源 DiskANN 图和同一 18,000 条事件轨迹，从独立的初始索引开始。[97 MiB 预登记](evidence/stage8-formal/20261207-memory-formal/sift1m-20-thresholds.json)
 
 | 跑次 | Recall@10 | 查询 QPS | 读 / 写 P99 (ms) | 写放大 | 维护失败 | 正式判定 |
 | --- | ---: | ---: | ---: | ---: | ---: | --- |
-| [97 MiB #3 补测](evidence/stage8-formal/20261208-memory-formal-97-retry/97mib-formal-003-retry/competition.json) | 96.78472% | 8.000 | 169.190 / 59.980 | 47.00× | 0 | 通过 |
+| [第 1 轮](evidence/stage8-formal/20261207-memory-formal/97mib-formal-001/competition.json) | 96.78472% | 7.999 | 158.056 / 46.626 | 47.00× | 0 | 通过 |
+| [第 2 轮](evidence/stage8-formal/20261207-memory-formal/97mib-formal-002/competition.json) | 96.78472% | 8.000 | 202.517 / 83.910 | 47.00× | 0 | 通过 |
+| [第 3 轮](evidence/stage8-formal/20261208-memory-formal-97-retry/97mib-formal-003-retry/competition.json) | 96.78472% | 8.000 | 169.190 / 59.980 | 47.00× | 0 | 通过 |
 
-本轮 14,400 次查询和 3,600 次写入全部成功，共完成 32 次合并。在线和恢复 Job 峰值分别为 33.51 MiB 和 16.54 MiB，均处于 97 MiB 限额内。独立评分通过，重启核验 3,597 个最新 ID 并续写至 3601。引擎完成读取 152,943,964,160 B，逻辑写入 86,627,648 B，3,758 次预取全部被消费，采样积压峰值为 53,760 B。[完整补测归档](evidence/stage8-formal/20261208-memory-formal-97-retry/README.md)
+每轮 14,400 次查询和 3,600 次写入全部成功，完成 32 次合并，在线和恢复均在 97 MiB 内，重启核验 3,597 个最新 ID 并续写至 3601。[第 1、2 轮证据](evidence/stage8-formal/20261207-memory-formal/README.md) · [第 3 轮证据](evidence/stage8-formal/20261208-memory-formal-97-retry/README.md)
+
+<a id="12-月-7-日-内存与读写消融短测"></a>
 
 ## 12 月 7 日内存与读写消融短测
 
@@ -44,20 +56,22 @@
 
 [完整短测归档](evidence/stage8-formal/20261207-short/README.md)记录配置、独立计分、恢复、Job、磁盘量级及诊断。两侧内存档在正式长跑前采用与 73 MiB 相同的性能通过线分别登记，见 [48 MiB](evidence/stage8-formal/20261207-memory-formal/sift1m-10-thresholds.json)、[97 MiB](evidence/stage8-formal/20261207-memory-formal/sift1m-20-thresholds.json) 及 [正式批次](evidence/stage8-formal/20261207-memory-formal/README.md)。
 
-## 12 月 7 日两侧内存正式动态实验
+<a id="12-月-7-日-两侧内存正式动态实验"></a>
 
-在登记相同性能线以及零维护失败、独立评分和同限恢复条件后，48 MiB 首轮通过，继续串行复测。两档共完成五轮 1,800 秒计时，四轮达到全部登记条件。48 MiB 第 2 轮发生一次合并目录移动失败，按预登记的零维护失败条件判为未通过。97 MiB 第 3 轮按用户要求中止，最后完整资源采样为 242.199 秒。
+## 12 月 7 日 48 MiB 原批次
+
+候选 `1203f21` 在 48 MiB 档完成三轮 1,800 秒计时。第 2 轮发生一次合并目录移动失败，按预登记的零维护失败条件判为未通过。
 
 | 跑次 | 读 P99 (ms) | 写 P99 (ms) | 维护失败 | 正式判定 |
 | --- | ---: | ---: | ---: | --- |
 | [48 MiB #1](evidence/stage8-formal/20261207-memory-formal/48mib-formal-001/competition.json) | 187.728 | 69.768 | 0 | 通过 |
 | [48 MiB #2](evidence/stage8-formal/20261207-memory-formal/48mib-formal-002/competition.json) | 241.595 | 121.657 | 1 | 未通过 |
 | [48 MiB #3](evidence/stage8-formal/20261207-memory-formal/48mib-formal-003/competition.json) | 177.762 | 67.159 | 0 | 通过 |
-| [97 MiB #1](evidence/stage8-formal/20261207-memory-formal/97mib-formal-001/competition.json) | 158.056 | 46.626 | 0 | 通过 |
-| [97 MiB #2](evidence/stage8-formal/20261207-memory-formal/97mib-formal-002/competition.json) | 202.517 | 83.910 | 0 | 通过 |
-| [97 MiB #3](evidence/stage8-formal/20261207-memory-formal/97mib-formal-003/cancellation.json) | — | — | — | 用户中止 |
 
-完成计时的五轮均为 14,400 次查询和 3,600 次写入成功、零拒绝和零操作失败，独立 Recall@10 为 96.78472%，写放大为 47.00×，各完成 32 次合并。同限恢复逐个核验 3,597 个最新 ID 并续写到 3601。详见[正式批次报告](evidence/stage8-formal/20261207-memory-formal/README.md)与[失败诊断](evidence/stage8-formal/20261207-memory-formal/48mib-formal-002/failure-diagnosis.md)。
+三轮均为 14,400 次查询和 3,600 次写入成功、零拒绝和零操作失败，独立 Recall@10 为 96.78472%，写放大为 47.00×，各完成 32 次合并。同限恢复逐个核验 3,597 个最新 ID 并续写到 3601。[正式批次报告](evidence/stage8-formal/20261207-memory-formal/README.md) · [失败诊断](evidence/stage8-formal/20261207-memory-formal/48mib-formal-002/failure-diagnosis.md)
+
+<a id="12-月-6-日正式动态主组"></a>
+<a id="12-月-6-日-正式动态主组"></a>
 
 ## 12 月 6 日正式动态主组
 
@@ -77,19 +91,22 @@
 
 三轮在线引擎完成读取分别为 155,465,404,416、156,684,029,952、156,719,128,576 B，每轮 WAL、检查点与合并逻辑写入合计 86,627,648 B。该口径统计引擎 I/O，实际 SSD 设备读写量未测量。
 
-归档范围及完整批次清单见[证据索引](evidence/stage8-formal/20261206/README.md)。两侧内存正式扩展结果见 12 月 7 日和 8 日记录。其他读写比例和并发、消融与过载、Agent 比例限额及独立 Windows 环境复现仍待补充证据。
+归档范围及完整批次清单见[证据索引](evidence/stage8-formal/20261206/README.md)。两侧内存正式扩展结果见 12 月 7 日和 8 日记录。其他读写比例和并发、消融与过载及 Agent 比例限额仍待补充证据。当前验收范围为本机 Windows；跨环境可移植性尚未验证，不作为本机验收结论。
 
-## 11 月 30 日正式验收进度
+<a id="11-月-30-日-正式验收进度"></a>
+<a id="11-月-30-日-历史跑次"></a>
 
-2026 年 11 月 30 日，使用已合并第 8 分支的 `main` 提交 `a378b1ff01a831b9a8ba191270f4000f1d1f8951`。按用户要求，本轮测试已停止，第八阶段正式验收待完成。合成矩阵、历史真实数据和本轮运行的提交与配置均已保留。[B 侧合成矩阵](stage8-b-completion.md) · [11 月 29 日真实数据补验](#11-月-29-日真实数据补验) · [验收矩阵](acceptance-matrix.md)
+## 11 月 30 日历史跑次
 
-| 验收组 | 当前证据 | 后续判定所需证据 |
+以下表格记录 2026 年 11 月 30 日时的历史状态，不代表当前验收进度。后续 SIFT1M 正式结果、候选复验及当前待验项目见本页开头的汇总和[验收矩阵](acceptance-matrix.md)。[历史 B 侧合成矩阵](stage8-b-completion.md) · [11 月 29 日真实数据补验](#11-月-29-日真实数据补验)
+
+| 验收组 | 当时证据 | 当时待办 |
 | --- | --- | --- |
 | SIFT1M 静态 | 历史 73 MiB 档完成 60 秒预热、300 秒测量和 3,000 条查询。Recall@10 为 0.97350。完整 10,000 条公开查询的精确距离排名已独立核对 | 合并版本的 48、97 MiB 静态窗口及正式重复 |
 | SIFT1M 动态 | 历史三档短时混合已独立计分并同限恢复。本轮 73 MiB 测量中止，原始日志已清理 | 73 MiB 三次正式重复逐次通过召回、预登记性能和同限恢复，再扩展两侧限额及读写配置 |
 | Agent 对话 | 锁定 OASST1 和 BGE 的 1、2、3 MiB 比例限额测试均未进入计时。48 MiB 诊断组独立 Recall@10 为 0.990625，同限恢复与续写成功 | 在原比例上限和约定真实数据下完成计时、独立计分与同限恢复 |
 | 消融和过载 | 11 月 29 日已完成全量 SIFT1M 短时对照，含读后端、CLOCK、预取、维护策略和投递速率 | 同条件重复、后台读配额对照、并发阶梯和稳态过载边界 |
-| 成员复现 | 本机已做离线重建和客户端演示。复现命令见下文 | 另一位成员在独立 Windows 环境完成代表性跑次并登记复核 |
+| 交叉复现 | 当时已在本机完成离线重建和客户端演示 | 后续代表性复现状态见[候选复验](submission-guide.md#本机候选复验)及[当前验收矩阵](acceptance-matrix.md#5-逐项证据索引) |
 
 ### SIFT1M 正式动态主组
 
@@ -112,35 +129,14 @@
 
 复核了固定 OASST1 压缩档与 `message-map.jsonl`。整份数据共有 10,364 棵树和 88,838 条消息，其中 41,305 条为英语。即使取每棵树英语消息最多的一条路径，并把查询、更新和所有过滤项都计入初始库，上限也只有 15,292 条。其 10% 理论上限约 2.24 MiB，仍低于裸启动提交峰值。修改该语料的切分无法解决 10% 档。48 MiB 诊断组的同限恢复核对了 24 个最新 ID，并续写到序号 25。残留问题的判定仍为比例限额失败。[原数据、模型版本及获取方式](third-party.md#评测数据与模型)
 
-### 交叉复现
+### 历史复现环境
 
-在 ASCII 路径检出上面的提交，配置 x64 Release 并按项目入口运行 CTest。正式运行时另备 DiskANN 0.6.1 的 `build_disk_index.exe`、已安装评测依赖的 Python、四份 SIFT1M 源文件和原始压缩档。将下列路径替换为本机路径，使用新的输出目录。三个重复在同一台机器依次运行，计时期间避免同机编译、构图和其他基准。
+历史跑次使用 ASCII 路径、x64 Release、DiskANN 0.6.1、项目锁定的 Python 环境和 SIFT1M 数据。当前复现命令、前置条件及正式登记入口见[本机复现指南](performance-closure-plan.md#5-本机复测命令)；每轮使用新的输出目录，顺序执行并保留失败或中止工件。
 
-```powershell
-$repo = 'D:/recallflow-stage8/source'
-$binaries = 'D:/recallflow-stage8/build/Release'
-$diskann = 'D:/diskann/x64/Release/build_disk_index.exe'
-$python = 'D:/recallflow-stage8/venv/Scripts/python.exe'
-$work = 'D:/recallflow-stage8/results'
-$registration = 'D:/recallflow-stage8/sift1m-15-thresholds.json'
-& $python "$repo/tools/benchmark/prepare-data.py" sift1m `
-  --source 'D:/datasets/sift' --archive 'D:/datasets/sift.tar.gz' --output "$work/data"
-if ($LASTEXITCODE -ne 0) { throw 'SIFT1M preparation failed' }
+正式复现命令、参数说明和当前证据入口统一见[本机复现指南](performance-closure-plan.md#5-本机复测命令)。保留每轮的运行配置、轨迹、Job、请求与收据、资源采样、独立真值、`competition.json` 和退出码；失败或中止的尝试也应保留。已有答案可在相同源码版本的工件副本上用 `python -m evaluation.check --run <目录> --packed` 复核。[开发环境与 CTest 命令](../README.md#开发环境) · [实验矩阵与扩展条件](performance-closure-plan.md#6-扩展实验与通过条件)
 
-foreach ($repeat in 1..3) {
-    $id = "sift1m-15-formal-retry-$repeat"
-    & $python "$repo/tools/benchmark/run-competition.py" `
-      --run "$work/$id" --run-id $id --dataset "$work/data" `
-      --binaries $binaries --diskann $diskann --percent 15 --workers 8 `
-      --read-percent 80 --rate 10 --duration-ms 1800000 --seed 20261128 `
-      --backend windows_iocp --prefetch 4 --candidates 64 --fixed-checkpoint `
-      --checkpoint-rows 96 --segment-budget 4 --build-mib 4096 --build-threads 6 `
-      --formal --registration $registration
-    if ($LASTEXITCODE -ne 0) { throw "Formal run failed: $id" }
-}
-```
-
-使用预登记文件原件填入 `$registration`。每轮保留运行配置、轨迹、Job、原始查询和写入记录、收据、资源采样、独立真值、`competition.json` 和进程退出码。已有答案时可从相同提交用 `python -m evaluation.check --run <目录> --packed` 复核。成员复验应交回提交号、环境、工件清单及判定，失败和中止的跑次一并保留。[开发环境与 CTest 命令](../README.md#开发环境) · [实施与验收方案](implementation-plan-2026-11-28.md#4-实验矩阵与判定)
+<a id="11-月-29-日真实数据补验"></a>
+<a id="11-月-29-日-真实数据补验"></a>
 
 ## 11 月 29 日真实数据补验
 
@@ -255,11 +251,11 @@ python tools/benchmark/run-competition.py --dataset "$acc/sift1m-mirror" `
 | --- | --- | --- | --- |
 | DiskANN 的磁盘图 | 导入构图结果，按 FORMAT-1 的行布局读取，维护时保留基段、合并增量。参见 `tools/benchmark/run-competition.py` 与 `src/engine/engine.cpp`。 | 全量 SIFT1M 的同步读加 CLOCK 构型在三档提交内存内完成混合校准。规模及构建代价见本页。 | 与上游在同召回和确认语义下的对比。 |
 | CLOCK 与 Windows IOCP | 缓存命中、同块在途共享、图邻居批读和有界预取共用资源预算。参见 `src/storage/optimized_block_reader.cpp`。 | 65,536 条夹具的四组读路径对照保留了读取字节、消费的预取和退化。 | 等召回且同维护进度的全量复测，测量需求等待。 |
-| WAL 与分段合并 | 确认序号绑定 WAL 持久化和查询快照，发布后回收旧段，满槽时先合并已落段的前缀。参见 `src/engine/engine.cpp`。 | 进程强杀和 WAL 回放验证确认前缀，历史维护试验对照关闭维护、仅刷盘、交付策略和低配额。 | 大规模下的确认吞吐、尾延迟及设备级写量。见[维护消融](stage7-maintenance.md#多轮合并负载与策略消融)。 |
+| WAL 与分段合并 | 确认序号绑定 WAL 持久化和查询快照，发布后回收旧段，满槽时先合并已落段的前缀。参见 `src/engine/engine.cpp`。 | 进程强杀和 WAL 回放验证确认前缀，历史维护试验对照关闭维护、仅刷盘、交付策略和低配额。 | 大规模下的确认吞吐、尾延迟及设备级写量。见[维护与恢复对照](development-record.md#维护与恢复对照)。 |
 | 后台读配额与停顿刷盘 | 给前台需求读保留在途槽，后台整理单独限额。可切换停顿触发刷盘和固定阈值。 | 73 MiB 的 240 秒分批试验取得 14.07× 逻辑写放大，P99 高于原登记值。保留对应配置和失败记录。 | 同时控制负载、数据、时间和召回的重复对照。目前无法从不同长度的跑次归因性能差异。 |
 
 ### Agent、交付及外部条件
 
 - Agent 使用锁定的 OASST1 和 BGE。会话切分得到初始 11,153、写入 1,401、查询 1,495 条。实际向量以 PyTorch 2.6.0+cpu、Transformers 4.55.4 和 NumPy 2.2.6 生成，见 `agent-vectors/dataset.json`，清单 SHA-256 为 `f21e14914bb847841926dc12362dd9395a6e525e9b0ba911d2876e2c96b3d22c`。原始载荷 17,131,008 B，三个比例向下取整为 1、2 和 3 MiB。真实负载的三个档均在计时前失败。1、2 MiB 档失败于 Windows 进程启动，3 MiB 档报 `bad allocation`。当前入口还需要 4 MiB 固定工作区预约。证据见 `agent-{10,15,20}/online-job.json` 和 `online.log`。
 - Agent 48 MiB 诊断档使用相同全量数据，12 秒 80:20 轨迹包含 3 秒热点窗口和集中写入。96 条查询及 24 条写入均成功，Recall@10 为 0.990625，60 条查询与写入重叠，两次合并。同限恢复核对 24 个最新 ID 并续写到序号 25。在线和恢复提交峰值为 21,479,424 B 和 4,845,568 B。该档使用 `--fixture-mib 48`，比例验收保持失败。证据见 `agent-diagnostic-48/competition.json`。
-- 本次验证使用的离线包 `offline-package-final/` 含 33 个固定 wheel，已于 2026 年 12 月 1 日移至本机回收站。构建当时的包清单 SHA-256 为 `ec5be46ad618190863d1aa211ecfc5af9a3584600d58da207bd4027a3ed1f73e`。`offline-check-final/` 的日志覆盖源码重建、全新 venv 通过 `pip --no-index` 安装、包内二进制和重建二进制分别通过 HTTP 与 LangChain 演示。独立 Windows 环境断网复验待执行。
+- 本次验证使用的离线包 `offline-package-final/` 含 33 个固定 wheel，已于 2026 年 12 月 1 日移至本机回收站。构建当时的包清单 SHA-256 为 `ec5be46ad618190863d1aa211ecfc5af9a3584600d58da207bd4027a3ed1f73e`。`offline-check-final/` 的日志覆盖源码重建、全新 venv 通过 `pip --no-index` 安装、包内二进制和重建二进制分别通过 HTTP 与 LangChain 演示。该离线复验在本机完成；未验证另一台机器上的断网复现。

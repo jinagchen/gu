@@ -2,7 +2,7 @@
 
 契约版本 API-1.2，日期 2026 年 11 月 11 日，对应 DESIGN-1.1 [总体设计](architecture.md)。1.1 确定 Windows IOCP；1.2 补充第三阶段 A 的 BlockReader、文件回收、预算模式、读取调度、WAL 编码与基准交接。接口是项目内部源代码契约，不承诺跨编译器 ABI 稳定。
 
-截至 2026 年 11 月 28 日，`Engine` 已接通静态检索、动态写入、检查点及后台整理。`Open` 持有独占 `LOCK`，校验索引并恢复 WAL。已验范围及规模限制见[验收矩阵](acceptance-matrix.md#5-逐项证据索引)。
+`Engine` 支持静态检索、动态写入、检查点及后台整理。`Open` 持有独占 `LOCK`，校验索引并恢复 WAL。已验范围及规模限制见[验收矩阵](acceptance-matrix.md#5-逐项证据索引)。
 
 ## 1 类型和返回值
 
@@ -44,7 +44,7 @@ write_effect 默认 none。只有写入可能进入 WAL 后的不可确定错误
 
 `Checkpoint(timeout)` 从进入 API 起用 `steady_clock` 计算一个截止时间，覆盖维护锁、视图锁、增量扫描、构段和发布准备。替换 `CURRENT` 前到期返回 `deadline_exceeded`，原视图和可恢复的 WAL 保留，未发布的段按暂存回收策略处理。同步 I/O 只能在返回后检查期限。一旦开始尝试替换 `CURRENT`，引擎继续核实发布结果并接管已发布的视图。如果无法确认活动代次或接管新视图，返回 `recovery_required`。
 
-索引首次创建由 `vector_build` 负责，输入参数、独立 Job 限额与 staging 发布规则见 [B 侧契约](stage3-freeze.md#b-侧索引与动态评测契约)及 [build-run.json](../configs/examples/build-run.json)；拒绝矩阵见[第四阶段 B 交付](stage4-static.md#b-侧静态检索与独立评测)。`Insert` 和 `Upsert` 确认前同步 WAL 并发布，`Checkpoint` 将已确认前缀落段并发布清单。没有删除、事务组和历史 Search API。
+索引首次创建由 `vector_build` 负责，输入参数和独立 Job 限额见 [build-run.json](../configs/examples/build-run.json)。`Insert` 和 `Upsert` 确认前同步 WAL 并发布，`Checkpoint` 将已确认前缀落段并发布清单。没有删除、事务组和历史 Search API。
 
 Get 返回的 `version` 是该向量最后修改序号，`snapshot_sequence` 是操作读取的整体快照，两者不必相同。Search 的每个版本不得大于 S，且不得存在同一 ID 的更高可见版本。
 
@@ -54,7 +54,7 @@ Get 返回的 `version` 是该向量最后修改序号，`snapshot_sequence` 是
 
 MemoryBudget 各分区均以字节指定，总和必须等于 total_bytes。`total_bytes=0` 或缺必需分区不能通过 Open。`cache_bytes` 包含数据块、对齐余量、缓冲和 CLOCK 项的预约。实际数据驻留见 `cache_resident_bytes`。
 
-API-1.2 新增 rebuild_memory（缺省 null）、ResourceLimits、ReadScheduling、WalOptions。查询和重建模式声明相同总限额。`rebuild_memory` 启用后台任务，缺省时仍可在查询预算内手动调用 `Checkpoint`。应在正式规模复核模式切换与新旧代次并存的峰值。预算定义见 [A 侧契约第 3 节](stage3-freeze.md#a-侧存储与基准契约)。
+API-1.2 新增 rebuild_memory（缺省 null）、ResourceLimits、ReadScheduling、WalOptions。查询和重建模式声明相同总限额。`rebuild_memory` 启用后台任务，缺省时仍可手动调用 `Checkpoint`。预算定义见本节及[资源配置示例](../configs/examples/resource-modes.json)。
 
 配置了 `rebuild_memory` 时，手动检查点和自动维护都先切换同一个 governor，再按 rebuild 的 workspace 和 `background_workspace_bytes` 预约构段内存。仍驻留的增量槽、缓存、读租约和查询预约继续计费。资源装不下时返回 `resource_exhausted`，本次不创建暂存段。构段资源释放后尝试切回 query。如果仍有预约阻止恢复，继续按 rebuild 分区计费，并暂停新的维护。后台任务每个维护周期尝试恢复一次。`EngineStats.rebuild_budget_active` 表示当前生效的分区。
 
@@ -67,6 +67,7 @@ API-1.2 新增 rebuild_memory（缺省 null）、ResourceLimits、ReadScheduling
 | max_inflight_reads | >0；所有优先级总上限 |
 | max_prefetch_reads | ≤ 总在途量，必须为需求读和后台推进保留额度；为 0 时关闭推测 |
 | max_delta_segments | `Open` 要求 >0。活动磁盘段总数超过此阈值时，自动维护尝试合并。磁盘段资源上限另由 `resources.max_disk_segments` 控制 |
+| max_retained_generations | 兼容配置字段；Engine 当前不将其执行为代数硬上限，不能用它替代磁盘段或工作区预算 |
 | preserve_base_on_merge | 可选布尔值，默认 `false`，沿用全量合并。设为 `true` 时保留基段，至少两个增量段才可合并，并可缩小相邻增量批次以匹配预算。竞赛运行脚本显式设为 `true`。 |
 | group_commit_window | 保留的组提交参数。当前 Engine 逐条追加并同步，配置此字段不会改变确认节奏 |
 | k | >0；结果工作区必须能容纳，超配置能力明确报错 |
@@ -95,7 +96,7 @@ Close 按顺序关闭 WAL、排空读取并释放实例锁，某一步失败后�
 
 ## 5 底层读取与日志接口
 
-内部契约声明见 [storage.hpp](../include/agent_io/storage.hpp)，这些接口供 A/B 对接，不作为上层稳定 API。
+内部契约声明见 [storage.hpp](../include/agent_io/storage.hpp)，这些接口供 Engine 内部模块使用，不作为上层稳定 API。
 
 BlockKey 使用不复用的 FileId、对齐偏移和长度。FileId 由进程内文件注册表按每次打开递增分配，同一实际文件共享注册项；文件关闭后 ID 不再在本进程复用。跨进程缓存不存在，重启后重新分配即可。这样无需把“图代次”直接当成缓存唯一身份，也不会因 fd 被操作系统复用命中旧块。
 
@@ -111,7 +112,7 @@ ReadRequest 持有 FileLease 和 BufferLease，校验 `block.file_id == file.Id(
 | WalWriter::Sync | 同步所有此前追加的数据并返回状态；组提交由上层控制 |
 | WalWriter::Rotate / Close | 组边界同步后轮换、关闭；错误后禁止通过轮换绕过恢复 |
 
-`BlockReader::ReadBatch` 返回按输入排序的只读块租约，`TryPrefetch` 非阻塞准入。文件引用与存储资源按 [A 侧契约](stage3-freeze.md#a-侧存储与基准契约)管理。真实动态混合基准已覆盖写入发布、快照读取及检查点和合并。查询按捕获时的 `live_count` 确定成功所需条数，候选不足返回 `search_incomplete`。
+`BlockReader::ReadBatch` 返回按输入排序的只读块租约，`TryPrefetch` 非阻塞准入。文件引用和存储资源由本契约及[公开头文件](../include/agent_io/storage.hpp)定义。真实动态混合基准已覆盖写入发布、快照读取及检查点和合并。查询按捕获时的 `live_count` 确定成功所需条数，候选不足返回 `search_incomplete`。
 
 `EngineStats` 报告后台读提交数及在途峰值、维护失败次数和最近错误、按最小额度跳过合并数、成功预约的维护工作区峰值及待删除段数。工作区峰值按保守估算计入 governor 的 workspace 区，实际进程峰值和代次共存成本另行测量。暂存前还会检查目标卷可用空间和配置的剩余空间下限。
 
@@ -125,7 +126,7 @@ BufferLease 的可写入口只供后端或填充者使用，缓存发布后只�
 
 ## 6 契约演进
 
-2026 年 11 月 17 日冻结组合：API-1.2 / STORAGE-A-1.1 / INDEX-B-1.2 / FORMAT-1 / EVAL-1.1，对应 DESIGN-1.1。11 月 21 日落地清单和段格式、首建发布、静态 Engine 及读优化；11 月 23 日另行交付 [WAL 编解码与 writer](stage6-write-recovery.md#a-侧-wal-底层)。本次状态同步不改变版本或字段语义。
+2026 年 11 月 17 日冻结组合：API-1.2 / STORAGE-A-1.1 / INDEX-B-1.2 / FORMAT-1 / EVAL-1.1，对应 DESIGN-1.1。早期契约和交付记录见[开发记录](development-record.md)。本节字段和语义以当前头文件实现为准。
 
 公开类型或语义改变时修改 API 版本并更新头文件、文档、基准与调用示例。单纯新增计数不改变已存在字段含义。阶段二若证实依赖无法走该读接口，先记录决策并修改契约，不在实现中绕过后仍声称符合设计。
 

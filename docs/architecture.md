@@ -2,13 +2,7 @@
 
 [模块与快照](#2-架构与模块) | [后台维护](#7-刷盘合并与-checkpoint) | [内存与背压](#9-内存磁盘与背压) | [13 Windows 平台约定](#13-windows-平台约定)
 
-设计基线 DESIGN-1.1，日期 2026 年 11 月 10 日。对应 REQ-1.0，团队两人，C++20 核心与 Python 离线评测。本机原生 Windows 平台确定时采用 API-1.1；接口随后修订为 [API-1.2](interface-contract.md)，并于 2026 年 11 月 17 日随设计冻结。
-
-截至 2026 年 11 月 23 日，阶段二本机工程可行性与阶段三设计已验收，真实静态 Engine、首次构建、独立召回与读优化对照已跑通，WAL 底层可链接。动态增量、写入发布、WAL 重放与后台合并在该日期之后接入。当前进展见 [README](../README.md#项目状态)，平台限制见 [Windows 平台约定](#13-windows-平台约定)。
-
-[A 侧契约](stage3-freeze.md#a-侧存储与基准契约)定义块读取、文件与资源生命周期、WAL 和基准输出；[B 侧契约](stage3-freeze.md#b-侧索引与动态评测契约)定义索引适配、增量前缀、快照、工作区、首次构建及动态工件。两侧交付与复核证据统一记录在[第三阶段冻结记录](stage3-freeze.md#6-ab-交付与复核)。
-
-2026 年 11 月 17 日先修订 INDEX-B-1.1 的序号、前缀与工作区边界，随后按用户指示完成 A/B 联合复核，冻结 DESIGN-1.1。最终契约为 STORAGE-A-1.1 / INDEX-B-1.2，补齐清单 schema 与逻辑读取计量；范围、五处交接与验收证据见[冻结记录](stage3-freeze.md)。本次冻结不表示完整 Engine 已实现。
+设计基线 DESIGN-1.1，接口基线 API-1.2，磁盘格式 FORMAT-1。当前实现与验证范围见[项目状态](../README.md#项目状态)、[接口契约](interface-contract.md)、[存储协议](storage-protocol.md)和[真实数据验收](real-data-acceptance.md)。设计冻结和早期组件交付的历史证据见[开发记录](development-record.md)。
 
 ## 1 设计目标
 
@@ -38,19 +32,19 @@ flowchart TD
     E --> S[计量与内存预算]
 ```
 
-| 模块 | 职责与边界 | 主责 |
-| --- | --- | --- |
-| Engine | 参数校验、准入、状态机、对外错误和生命周期 | A/B |
-| QueryCoordinator | 捕获快照、跨段搜索、版本过滤、精排、结果补充 | B |
-| IndexAdapter | 封装成熟图算法和既有索引格式，暴露候选及存储访问 | B |
-| BlockReader | 块缓存、在途去重、预取准入，处理失败与等待者 | A |
-| ReadBackend | 实际读取、对齐缓冲和完成通知，隐藏 Windows HANDLE/OVERLAPPED 细节 | A |
-| WriteCoordinator | 顺序写入发布，序号、冲突、资源预留与错误状态 | B |
-| WalWriter | 顺序记录、短写处理、同步和错误上报 | A |
-| DeltaStore | 稳定内存槽、已提交前缀、逻辑版本与冻结 | B |
-| Maintenance | 刷盘、合并、清单发布、回收与背压 | A/B |
-| Benchmark | C++ 发请求与计时，独立保存运行工件 | A |
-| Evaluation | Python 精确答案、动态重放、召回、图表与实验管理 | B |
+| 模块 | 职责与边界 |
+| --- | --- |
+| Engine | 参数校验、准入、状态机、对外错误和生命周期 |
+| QueryCoordinator | 捕获快照、跨段搜索、版本过滤、精排、结果补充 |
+| IndexAdapter | 封装成熟图算法和既有索引格式，暴露候选及存储访问 |
+| BlockReader | 块缓存、在途去重、预取准入，处理失败与等待者 |
+| ReadBackend | 实际读取、对齐缓冲和完成通知，隐藏 Windows HANDLE/OVERLAPPED 细节 |
+| WriteCoordinator | 顺序写入发布，序号、冲突、资源预留与错误状态 |
+| WalWriter | 顺序记录、短写处理、同步和错误上报 |
+| DeltaStore | 稳定内存槽、已提交前缀、逻辑版本与冻结 |
+| Maintenance | 刷盘、合并、清单发布、回收与背压 |
+| Benchmark | C++ 发请求与计时，独立保存运行工件 |
+| Evaluation | Python 精确答案、动态重放、召回、图表与实验管理 |
 
 初版不做独立微服务，不引入 Python 原生绑定。核心库与基准程序同进程调用；服务或 Agent 适配仅是调用层，单独测接口开销。
 
@@ -163,9 +157,9 @@ Checkpoint 捕获目标 T，确保清单中持久化段已覆盖所有提交序�
 
 ## 9 内存、磁盘与背压
 
-采用既定 40% 缓存、20% 增量、20% 元数据、15% 工作区、5% 余量作为初值，所有预算显式字节化，实例化前检查总和及最小工作集。禁用缓存时减少缓存分区额度，不暗中改变总内存限额。
+Engine 按字节接受缓存、增量、元数据、工作区和预留分区；具体占比由调用方配置，不能视为固定的 API 默认比例。比赛驱动先将 Job 提交内存限额的约 80% 用作 Engine 内部预算，再分配缓存 15%、增量 10%、元数据 10%、预留 10%，工作区使用剩余 55%。禁用缓存时减少缓存分区额度，不暗中改变总内存限额。[预算生成代码](../tools/benchmark/run-competition.py)
 
-查询与重建模式按冻结的 STORAGE-A-1.1 执行，覆盖字节预算、单后台任务、缓存缩容失败、旧代次固定和回退路径。`rebuild_memory` 未配置时禁止构建新段的维护。大规模分配和真实构建仍待验证。[A 侧契约](stage3-freeze.md#a-侧存储与基准契约) · [预算配置示例](../configs/examples/resource-modes.json)
+查询与重建模式由 Engine governor 按字节预约，维护构段受 `rebuild_memory` 和后台工作区限额约束。`rebuild_memory` 未配置时，后台维护不创建新段；配置示例见[资源模式](../configs/examples/resource-modes.json)。Job 峰值及本机规模结果见[真实数据验收](real-data-acceptance.md)。
 
 增量分区包括活跃、冻结和旧查询仍引用的内存段；工作区包含查询影子表、原向量精排、I/O 缓冲、写队列和后台构建。分配器及依赖占用必须计量；总进程峰值仍由外部受限环境验证，不能把内部计数当作完整 RSS。
 
@@ -194,7 +188,9 @@ Close 阻止新请求，排空已准入操作与在途读取、结束后台工�
 - [磁盘格式与恢复协议](storage-protocol.md)：自有格式与第三方格式分界、WAL、清单发布、崩溃场景。
 - [基准与 Python 评测协议](evaluation-protocol.md)：输入、输出、快照和指标口径，含可解析示例。
 
-## 12 阶段三评审与待验证事项
+## 12 设计冻结时的状态快照
+
+本节为 2026 年 11 月 23 日的历史集成状态，不代表当前实现状态。后续交付及当前覆盖以[开发记录](development-record.md)和[验收矩阵](acceptance-matrix.md)为准。
 
 | 事项 | 2026 年 11 月 23 日的状态 | 当时的后续检查 |
 | --- | --- | --- |
@@ -202,19 +198,17 @@ Close 阻止新请求，排空已准入操作与在途读取、结束后台工�
 | 查询/更新重叠、合并尾部保留 | 已给出序号与前缀协议 | 并发交错测试和动态真实答案 |
 | WAL/清单崩溃恢复 | 首建清单已发布；WAL 底层已测试刷盘、轮换及进程终止截断尾 | Engine 重放、清单替换失败及跨代次恢复 |
 | C++ 头文件与示例协议 | 声明和工件已建立 | 本次做语法、静态契约及示例一致性检查 |
-| 图索引依赖 | DiskANN 0.6.1 准确提交及两处补丁已固定；FORMAT-1 段格式、分页版本目录与图适配已实现，首建与静态查询在 512×16 夹具上跑通，Recall@10 = 1.0 | 增量段、真实规模图与元数据计量；见[第四阶段 B 交付](stage4-static.md#b-侧静态检索与独立评测) |
+| 图索引依赖 | DiskANN 0.6.1 准确提交及两处补丁已固定；FORMAT-1 段格式、分页版本目录与图适配已实现，首建与静态查询在 512×16 夹具上跑通，Recall@10 = 1.0 | 后续真实规模测试和实现记录见[开发记录](development-record.md) |
 | 无缓冲读取、IOCP、内存限制 | 真实静态 Engine 已接入 IOCP、CLOCK、在途共享及有界预取；小夹具已在 Job 限额下完成对照和异常回归 | 超内存工作集、完整动态资源核算与严格内存比例 |
 | 正式评测与收益 | 静态基线闭环已打通，`verdict=pass` 且重复运行 0 分歧；动态运行与规模化实验未执行 | 按需求验收和实验矩阵检查 |
 
-本表记录 DESIGN-1.1 冻结后的早期集成进度。阶段六和七补齐了动态写入、恢复及合并的进程级回归。正式规模和持续混合负载的结果见[验收矩阵](acceptance-matrix.md)。
-
-真实静态查询与独立召回见[第四阶段 B 交付](stage4-static.md#b-侧静态检索与独立评测)，多 worker 读侧对照见[第五阶段 A 交付](stage5-read-path.md#a-侧读路径优化)。混合读写的小规模独立验算见[混合基准复测](stages-1-7-issue-register.md#本轮修订证据)。
+这份状态快照早于 Engine 动态写入、恢复与维护实现。其后续历史组件证据见[开发记录](development-record.md)，当前长跑结果见[验收矩阵](acceptance-matrix.md)。
 
 ## 13 Windows 平台约定
 
-决策日期：2026 年 11 月 10 日。用户确定使用本机原生 Windows 开发、运行和评测，不使用 WSL 或租用服务器作为当前运行环境。当前冻结基线为 DESIGN-1.1 / [API-1.2](interface-contract.md)；任务书正文与需求编号不变。性能和进程恢复的工程配置见[实施计划](implementation-plan-2026-11-28.md#写入与进程恢复验收)。
+决策日期：2026 年 11 月 10 日。项目使用本机原生 Windows 开发、运行和评测。当前接口和评测复现方式见[接口约定](interface-contract.md)、[评测协议](evaluation-protocol.md)及[复现指南](performance-closure-plan.md)。
 
-平台决策时采用 API-1.1。2026 年 11 月 11 日新增 [第三阶段 A 契约](stage3-freeze.md#a-侧存储与基准契约)时修订为 API-1.2，11 月 17 日随设计冻结；平台路线和本文件的持久化限制不变。
+平台决策时采用 API-1.1，后修订为 API-1.2。具体契约以[接口约定](interface-contract.md)为准。
 
 ### 1 工程与 I/O
 
@@ -238,7 +232,7 @@ Close 阻止新请求，排空已准入操作与在途读取、结束后台工�
 
 不将 Linux 的 fdatasync、rename 和目录 fsync 调用逐字搬到 Windows。
 
-Engine 完整追加 WAL 并成功执行 `FlushFileBuffers` 后发布内存视图，再确认写入。重放、最新 WAL 的合法残尾处理及恢复后续写均已通过进程级回归。见[动态恢复交付](stage6-write-recovery.md#b-侧动态写入与引擎恢复)。
+Engine 完整追加 WAL 并成功执行 `FlushFileBuffers` 后发布内存视图，再确认写入。恢复路径及其验证范围见[存储协议](storage-protocol.md)和[开发记录](development-record.md)。
 
 新段及清单使用唯一文件名，关闭或刷盘后才允许被发布清单引用。CURRENT 替换使用 ReplaceFileW，首次创建使用同卷 MoveFileExW；完整步骤见[存储协议](storage-protocol.md)。ReplaceFileW 的 REPLACEFILE_WRITE_THROUGH 标志不受支持，不能借此声称已同步目录。
 
@@ -250,7 +244,7 @@ Job Object 的 JobMemoryLimit 限制提交内存，不等同于物理内存或�
 
 独立 `job_runner` 将挂起的主进程先加入 Job Object 再恢复，子进程继承受限域，禁用逃逸。已测小数据构建、真实静态 Engine 查询和阶段二的旧索引驻留重建；Python 离线答案与绘图在查询计量域之外执行。记录 Job 内核提交峰值及每 5 ms 采样的进程私有字节和工作集；共享页和系统缓存单独披露。正式规模及动态运行待验。绕过存储层的读取或映射必须另行核算。
 
-初始探针设置 67108864 字节 job 提交限额，8 MiB 分配成功，96 MiB 提交被拒绝，错误码 1455。QueryInformationJobObject 返回的 PeakJobMemoryUsed 为 101670912 字节，大于配置值；后续独立启动器复测同类负例，拒绝后采样私有提交仅约 2 MB，内核高水位仍约 103 MB。原始值如实保留，不能将该高水位当作成功提交量或宣称“峰值物理内存始终小于 64 MiB”。正常小数据运行的提交峰值、私有提交和工作集均有独立记录，见[阶段二验收](stage2-completion.md)。
+初始探针设置 67,108,864 B Job 提交限额，8 MiB 分配成功，96 MiB 提交被拒绝，错误码 1455。`PeakJobMemoryUsed` 高于配置值；拒绝后的私有提交采样约 2 MB，内核高水位约 103 MB。不能将该高水位当作成功提交量，也不能据此宣称峰值物理内存始终小于 64 MiB。更多历史探针记录见[开发记录](development-record.md)及[阶段二证据](evidence/stage2/summary.json)。
 
 Q-02/Q-03 采用团队的内存方案 B。按受限大工作集的实际运行结果报告内存峰值及适用规模。
 

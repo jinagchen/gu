@@ -2,7 +2,7 @@
 
 [命令与配置](#1-进程和命令边界) | [请求与轨迹](#3-请求和动态轨迹) | [工件与验算](#5-输出目录和证据) | [8 C++ 基准输出字段](#8-c-基准输出字段)
 
-协议版本 EVAL-1.1，日期 2026 年 11 月 11 日。对应 DESIGN-1.1、API-1.2 与 REQ-1.0，当前执行平台为本机 Windows。2026 年 11 月 15 日已实现 A 的静态基准 CLI 和运行器，显式合成目标用于生产端验证，见[交付记录](stage4-static.md#a-侧并发基准)；2026 年 11 月 21 日 B 接通真实 Engine 目标并跑通静态基线闭环，见[第四阶段 B 交付](stage4-static.md#b-侧静态检索与独立评测)。A 生产端的字段、守恒、错误和有界输出约束见 [基准输出字段契约](#8-c-基准输出字段)；2026 年 11 月 16 日 B 补齐构建配置、动态输入轨迹、独立答案与 `evaluation.check`，见 [B 侧契约](stage3-freeze.md#b-侧索引与动态评测契约)。
+协议版本 EVAL-1.1，日期 2026 年 11 月 11 日。对应 DESIGN-1.1、API-1.2 与 REQ-1.0，执行平台为本机 Windows。早期静态基准、真实 Engine 接入和协议演进记录见[开发记录](development-record.md)。生产端字段、计数守恒、错误和有界输出约束见[基准输出字段契约](#8-c-基准输出字段)。
 
 原协议示例是用于检查字段与逻辑的手工合成数据，不是测得的吞吐、召回或延迟。新增 vector_bench 的 contract-test 会生成实际计时的合成调用记录，仍不作为磁盘检索或正式性能实验。
 
@@ -16,7 +16,7 @@ vector_bench --config <run.json> --output <new-run-directory>
 python -m evaluation.check --run <run-directory>
 ```
 
-vector_bench 的 `--target engine` 已链接真实引擎并产出 measured 工件；`--target contract-test` 仍保留为生产端自检，且拒绝 measurement。`evaluation.check` 可对运行目录做协议校验并计算召回；`vector_build` 已实现首建与发布，配置不完整退出 2，数据或环境不符退出 4。A 规定的构建受限域、发布与资源交接要求见 [A 侧契约](stage3-freeze.md#a-侧存储与基准契约)。输出目录必须是新目录，已有结果不默认覆盖；被拒绝的运行不留下空目录。
+`vector_bench --target engine` 已链接真实引擎并产出 measured 工件；`--target contract-test` 保留为生产端自检，且拒绝 measurement。`evaluation.check` 对运行目录做协议校验并计算召回；`vector_build` 执行首建与发布。输出目录必须是新目录，已有结果不默认覆盖；被拒绝的运行不留下空目录。
 
 基准程序退出码约定：0 表示请求执行完成并写出完整协议工件，2 为无效配置或目标参数（含静态目标在测量期间改变可见序号或记录写入），3 为合成目标不支持所请求的用法，4 为其他运行错误，5 为工件不完整。退出 0 不代表 Recall 达标，召回与资源验收由 Python 检查给结论；有失败请求时结果必须显式标记。
 
@@ -59,7 +59,7 @@ io_backend 当前取 synchronous 或 windows_iocp。Windows 内存约束和观�
 
 `evaluation.check` 核对各工件的运行身份、跨查询和写入的 operation_id 唯一性、轨迹与终结记录一一关联、写入操作/ID/载荷行，以及 query.ids.u64 的 ID/行号映射。trace.operations/queries 是请求数，终结记录加 pending 必须与之守恒；dataset.query_count 是源查询向量和 ID 文件行数，允许不同请求复用同一查询。所有输入文件和轨迹的哈希均校验，路径解析后也须留在运行目录内。旧 INDEX-B-1 输入轨迹须重新生成。
 
-测量成功收据必须覆盖 (measurement_start_sequence, measurement_end_sequence]，按序号重建而不要求响应顺序递增；查询 S 在该区间边界内，并按严格时钟先后验证已确认写可见性。非零起点要求显式 baseline 及逐行版本文件，详见 [B 侧契约](stage3-freeze.md#b-侧索引与动态评测契约)第 10 节。upsert 对新 ID 插入，成功查询必须返回 min(K,live_count) 个邻居。
+测量成功收据必须覆盖 (measurement_start_sequence, measurement_end_sequence]，按序号重建而不要求响应顺序递增；查询 S 在该区间边界内，并按严格时钟先后验证已确认写可见性。upsert 对新 ID 插入，成功查询必须返回 min(K,live_count) 个邻居。
 
 复审补充：时钟检查覆盖全部成功读写的发布前缀，禁止非重叠写收据倒序、后续查询快照回退或已观察前缀之后发布较低序号；重叠调用与相等刻度允许不同顺序。不完整轮次仍校验邻居类型、范围与排序。无删除模型的基线非零版本唯一、最大版本等于起点；答案不接受轨迹外操作或多余快照。正式测量还逐项检查外部 Job 指标、资源采样和预算外元数据披露的一致性；这些文件校验不能证明自述证据的来源真实性，不代表资源或性能验收。
 
@@ -131,13 +131,13 @@ Python 在执行离线召回前检查协议版本、ID/序号类型、配置与�
 
 比较性能时要求数据哈希、有效内存上限、持久化语义、目标机、运行模式与实测召回可比。结果不同源或字段缺失时拒绝自动生成“提升百分比”。
 
-`vector_bench --target engine` 支持真实静态及固定轨迹混合轮次。静态轮次的 `writes.jsonl` 为空。当前混合生产端从刚构建的第 1 代、序号 0 开始，测量期间由基准独占写入，输出实际终态、查询快照和成功收据。`benchmark_mixed` 测后按收据重建快照真值并运行独立校验。非零起点的生产端和正式规模实验待补。[复测证据](stages-1-7-issue-register.md#本轮修订证据)
+`vector_bench --target engine` 支持真实静态及固定轨迹混合轮次。静态轮次的 `writes.jsonl` 为空。当前混合生产端从刚构建的第 1 代、序号 0 开始，测量期间由基准独占写入，输出实际终态、查询快照和成功收据。`benchmark_mixed` 测后按收据重建快照真值并运行独立校验。当前基准不支持从非零起点开始测量。
 
 ## 8 C++ 基准输出字段
 
-日期：2026 年 11 月 11 日，协议 EVAL-1.1，A 生产端交付。schema_version 保持 1，新增 protocol_version="EVAL-1.1" 区分字段修订，旧 EVAL-1 示例一并升级。本文件与 [评测协议](evaluation-protocol.md)、[A 侧契约](stage3-freeze.md#a-侧存储与基准契约)共同使用。
+日期：2026 年 11 月 11 日，协议 EVAL-1.1。schema_version 保持 1，新增 protocol_version="EVAL-1.1" 区分字段修订。当前字段契约以本节及生产端为准。
 
-A 侧示例均为 purpose="contract_example" 的手工协议样例，不对应真实向量文件或运行结果。B 已于 2026 年 11 月 16 日交付动态输入轨迹、精确答案生成端和 evaluation.json 消费端（见 [B 侧动态夹具与复核](stage3-freeze.md#62-b-侧动态夹具与复核)），其样例有小型真实输入文件，但结果由精确参考生成，同样标为 contract_example，不构成引擎运行结论。
+协议示例均为 purpose="contract_example" 的手工样例，不对应真实引擎运行结果。早期夹具、答案生成与消费端交付记录见[开发记录](development-record.md)。
 
 ### 1 类型规则
 
@@ -260,7 +260,7 @@ environment.json 须记录 job_limit_commit_bytes、sample_interval_ms、测量�
 
 ### 7 可执行自检与 B 的后续工作
 
-2026 年 11 月 15 日已新增静态 C++ 生产端和实际输出检查，见[基准交付记录](stage4-static.md#a-侧并发基准)。运行 `tools/benchmark/check-benchmark.py --output <new-directory>` 会调用 C++ CLI 并验证生成工件；合成目标不代表真实 Engine 或召回验收。下面两条命令继续检查原始协议样例。
+运行 `tools/benchmark/check-benchmark.py --output <new-directory>` 会调用 C++ CLI 并验证生成工件；合成目标不代表真实 Engine 或召回验收。下面两条命令检查原始协议样例。
 
 从仓库根目录执行：
 
