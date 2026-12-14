@@ -278,6 +278,7 @@ docs/                   设计、接口、协议、实验与证据
 | 开发记录 | [开发记录](docs/development-record.md) · [合成矩阵与重跑方法](docs/stage8-b-completion.md) |
 | 候选复验与评分口径 | [候选复验记录](docs/submission-guide.md#本机候选复验) |
 | 依赖与数据 | [第三方依赖和许可证](docs/third-party.md) |
+| 提交与披露 | [AI 使用披露](docs/ai-disclosure.md) · [GitLab 提交核对](docs/submission/交付核对-20261214.md) |
 
 ## 8 许可证
 

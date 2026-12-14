@@ -1,6 +1,6 @@
 # 第三方依赖与许可证记录
 
-建立日期：2026 年 11 月 10 日；2026 年 11 月 23 日同步实际运行依赖边界。准确版本见 [依赖锁定](../configs/dependencies.lock.json) 和 [Python 锁定](../evaluation/requirements.lock.txt)。发布前按 Q-09 逐项核对分发许可和离线复现包。
+建立日期：2026 年 11 月 10 日；2026 年 11 月 23 日同步实际运行依赖边界。准确版本见 [依赖锁定](../configs/dependencies.lock.json) 和 [Python 锁定](../evaluation/requirements.lock.txt)。提交前按 Q-09 逐项核对分发许可。
 
 ## 项目许可与第三方材料
 
@@ -31,9 +31,7 @@ Python 其余包已全部固定版本；原始 wheel 和安装包中的许可证
 
 上述补丁没有修改上游图构建、邻居选择和搜索算法。比赛驱动用固定的 DiskANN 0.6.1 `build_disk_index` 构建浮点图。团队实现负责格式转换、ID 映射、Engine 检索、内存计量和增量维护。`vector_build` 和 Engine 使用项目自有 FORMAT-1 及存储后端，无需链接 DiskANN、MKL 或 OpenMP。`vector_bench` 使用 Boost.JSON，`vector_service` 使用 Boost.JSON、Asio 和 Beast。
 
-首次运行上游引导脚本需要从 GitHub、NuGet 和 Python 包源下载。若要离线重建 DiskANN，预先保留固定源码及子模块、`build/diskann/packages`、NuGet 工具及对应许可。核心交付包单独提供 Boost 头文件和许可，以及 33 个固定 Python wheel。打包会提取各 wheel 自带的许可与声明，生成带 SHA-256 的清单。完整评测 wheel 可单独加入，公开数据、模型和上游构图可执行文件由评测方按固定版本准备。
-
-2026 年 11 月 28 日的清单修订使用 Codex 辅助修改引擎、补回归和整理文档。发布候选需汇总团队其他批次的使用记录及最终分发包内的许可证。
+首次运行上游引导脚本需要从 GitHub、NuGet 和 Python 包源下载。构建所需的固定源码、子模块、依赖版本和对应许可证来源按本文件及锁定文件记录。公开数据、模型和上游构图可执行文件由评测方按固定版本准备。
 
 ## 评测数据与模型
 
