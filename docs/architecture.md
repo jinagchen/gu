@@ -2,7 +2,7 @@
 
 [模块与快照](#2-架构与模块) | [后台维护](#7-刷盘合并与-checkpoint) | [内存与背压](#9-内存磁盘与背压) | [13 Windows 平台约定](#13-windows-平台约定)
 
-设计基线 DESIGN-1.1，接口基线 API-1.2，磁盘格式 FORMAT-1。当前实现与验证范围见[项目状态](../README.md#项目状态)、[接口契约](interface-contract.md)、[存储协议](storage-protocol.md)和[真实数据验收](real-data-acceptance.md)。设计冻结和早期组件交付的历史证据见[开发记录](development-record.md)。
+设计基线 DESIGN-1.1，接口基线 API-1.2，磁盘格式 FORMAT-1。当前实现与验证范围见[实测结果](../README.md#3-实测结果)、[已知限制](../README.md#4-已知限制与待验项)、[接口契约](interface-contract.md)、[存储协议](storage-protocol.md)和[真实数据验收](real-data-acceptance.md)。设计冻结和早期组件交付的历史证据见[开发记录](development-record.md)。
 
 ## 1 设计目标
 

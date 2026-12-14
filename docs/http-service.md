@@ -17,4 +17,4 @@ ID 为正十进制 uint64 字符串。版本、快照序号、代次和纳秒耗
 
 失败响应含 `status=error`、`code`、`message`、`write_effect`、`attempted_sequence`。常见 HTTP 状态包括 400（请求非法）、404（未找到）、409（重复插入）、413（请求体过大）、431（请求头过大）、503（过载或需要恢复）、504（引擎期限耗尽）、500（引擎内部错误）。准入拒绝的 `write_effect` 为 `none`。若响应丢失或返回 `may_have_applied`，应先核对实际版本和序号再决定是否重试。正常停止会关闭监听并处理已接纳的请求，随后关闭 Engine。
 
-运行示例见 [README](../README.md#常驻服务与-langchain)。HTTP 端到端计时包含客户端、网络栈和排队费用，搜索结果中的 `engine_elapsed_ns` 单列引擎时间。
+运行示例见 [README](../README.md#55-常驻服务)。HTTP 端到端计时包含客户端、网络栈和排队费用，搜索结果中的 `engine_elapsed_ns` 单列引擎时间。

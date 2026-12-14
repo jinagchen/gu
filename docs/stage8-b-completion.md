@@ -265,7 +265,7 @@
 
 ## 复现
 
-先按 [README](../README.md#开发环境)构建 Release 和准备 Python 环境。以下命令使用当前主干的 `build/windows/Release`。原始分支的源码摘要和本次合并后的摘要分别对应各自的代码。
+先按 [README](../README.md#51-环境)构建 Release 和准备 Python 环境。以下命令使用当前主干的 `build/windows/Release`。原始分支的源码摘要和本次合并后的摘要分别对应各自的代码。
 
 运行完整矩阵、汇总和绘图。
 

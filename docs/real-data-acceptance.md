@@ -133,7 +133,7 @@ SIFT1M 使用 100 万条初始向量。各正式动态轮次计时 30 分钟，�
 
 历史跑次使用 ASCII 路径、x64 Release、DiskANN 0.6.1、项目锁定的 Python 环境和 SIFT1M 数据。当前复现命令、前置条件及正式登记入口见[本机复现指南](performance-closure-plan.md#5-本机复测命令)；每轮使用新的输出目录，顺序执行并保留失败或中止工件。
 
-正式复现命令、参数说明和当前证据入口统一见[本机复现指南](performance-closure-plan.md#5-本机复测命令)。保留每轮的运行配置、轨迹、Job、请求与收据、资源采样、独立真值、`competition.json` 和退出码；失败或中止的尝试也应保留。已有答案可在相同源码版本的工件副本上用 `python -m evaluation.check --run <目录> --packed` 复核。[开发环境与 CTest 命令](../README.md#开发环境) · [实验矩阵与扩展条件](performance-closure-plan.md#6-扩展实验与通过条件)
+正式复现命令、参数说明和当前证据入口统一见[本机复现指南](performance-closure-plan.md#5-本机复测命令)。保留每轮的运行配置、轨迹、Job、请求与收据、资源采样、独立真值、`competition.json` 和退出码；失败或中止的尝试也应保留。已有答案可在相同源码版本的工件副本上用 `python -m evaluation.check --run <目录> --packed` 复核。[环境与 CTest 命令](../README.md#51-环境) · [实验矩阵与扩展条件](performance-closure-plan.md#6-扩展实验与通过条件)
 
 <a id="11-月-29-日真实数据补验"></a>
 <a id="11-月-29-日-真实数据补验"></a>
