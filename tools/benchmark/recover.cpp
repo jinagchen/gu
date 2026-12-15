@@ -2,8 +2,8 @@
 
 #include <chrono>
 #include <charconv>
+#include <cstdio>
 #include <fstream>
-#include <iostream>
 
 namespace agent_io::bench_cli {
 namespace {
@@ -82,7 +82,12 @@ void CheckRecovery(const Config& config, const std::filesystem::path& expected) 
                         {"checked_latest_ids", std::to_string(checked)},
                         {"continued_sequence", continued ?
                             boost::json::value(std::to_string(*continued)) : boost::json::value(nullptr)}};
-    std::cout << boost::json::serialize(report) << '\n';
+    // The continuation may already be durable. Report output failure before
+    // returning success, even when the CRT buffers the entire JSON line.
+    const auto line_out = boost::json::serialize(report) + '\n';
+    if (std::fwrite(line_out.data(), 1, line_out.size(), stdout) != line_out.size() ||
+        std::fflush(stdout) != 0 || std::ferror(stdout))
+        throw ConfigError("Cannot write recovery report after engine close; check the WAL before retrying");
 }
 
 }  // namespace agent_io::bench_cli

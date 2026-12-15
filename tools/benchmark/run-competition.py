@@ -381,8 +381,12 @@ def recovery(run, args, exe, job, limit, counters, writes):
                           *(latest[identifier] for identifier in sorted(latest))])
     launch(run, job, "recover", limit, args.timeout,
            [exe, "--recover", run / "run-config.json", ledger], watch_disk=True)
-    recovered = check.load(run / "recover.log")
-    check.require(int(recovered["checked_latest_ids"]) == len(latest) and
+    report = run / "recover.log"
+    check.require(report.stat().st_size > 0,
+                  "Empty recovery report after successful exit; check the WAL before retrying")
+    recovered = check.load(report)
+    check.require(int(recovered["latest_sequence"]) == int(counters["measurement_end_sequence"]) and
+                  int(recovered["checked_latest_ids"]) == len(latest) and
                   int(recovered["continued_sequence"]) == int(counters["measurement_end_sequence"]) + 1,
                   "Recovery evidence disagrees with the ledger")
     return recovered
