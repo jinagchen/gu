@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1200" height="250" viewBox="0 0 1200 250" role="img" aria-labelledby="title desc">
+  <title id="title">RecallFlow · proj47</title>
+  <desc id="desc">一条高亮的检索路径穿过向量图，连接到分层存储的磁盘块。</desc>
+  <defs>
+    <linearGradient id="ink" x2="1" y2=".35">
+      <stop stop-color="#09172d"/><stop offset=".56" stop-color="#112d4a"/><stop offset="1" stop-color="#093b49"/>
+    </linearGradient>
+    <linearGradient id="slab" x2=".7" y2="1">
+      <stop stop-color="#23617b"/><stop offset="1" stop-color="#103649"/>
+    </linearGradient>
+    <pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse">
+      <circle cx="1" cy="1" r="1.15" fill="#94eae1" opacity=".21"/>
+    </pattern>
+    <g id="plane" stroke="#62d3d8" stroke-linejoin="round" stroke-width="1.4">
+      <path d="M-122 0 0 53 122 0V11L0 64-122 11Z" fill="#102d42"/>
+      <path d="M-122 0 0-53 122 0 0 53Z" fill="url(#slab)"/>
+      <path d="M-91.5-13.25 30.5 39.75M-61-26.5 61 26.5M-30.5-39.75 91.5 13.25M-91.5 13.25 30.5-39.75M-61 26.5 61-26.5M-30.5 39.75 91.5-13.25" opacity=".55"/>
+    </g>
+    <g id="dot"><circle r="5" fill="#143651" stroke="#80a9c4" stroke-width="2"/></g>
+    <g id="hop">
+      <circle r="13" fill="#55fbd1" opacity=".18"/>
+      <circle r="7" fill="#80ffe1" stroke="#113143" stroke-width="3"/>
+    </g>
+  </defs>
+  <rect width="1200" height="250" rx="18" fill="url(#ink)"/>
+  <rect x="504" width="696" height="250" rx="18" fill="url(#grid)"/>
+  <g font-family="Consolas, 'Courier New', monospace" font-weight="bold" font-size="18" letter-spacing="2.8">
+    <path d="M56 47H91M56 54H78" stroke="#70ebcd" stroke-width="4"/>
+    <text x="108" y="57" fill="#83efda">PROJ47</text>
+    <text x="56" y="207" fill="#bbd1e3" letter-spacing="3.5">AGENT MEMORY  /  VECTOR I/O</text>
+  </g>
+  <text x="50" y="153" fill="#f3f9ff" font-family="'Segoe UI', Arial, sans-serif" font-size="94" font-weight="700" letter-spacing="-4">Recall<tspan fill="#77efd1">Flow</tspan></text>
+  <g fill="none" stroke="#79a8c9" stroke-width="1.5" opacity=".56">
+    <path d="M524 122 602 54 710 24 792 85 876 37 914 120 823 184 728 218 638 163 524 122 590 214 638 163 602 54 694 103 710 24M524 122 694 103 728 218 590 214M638 163 792 85 823 184 694 103 876 37M792 85 914 120 886 225 823 184"/>
+  </g>
+  <use xlink:href="#dot" x="524" y="122"/><use xlink:href="#dot" x="602" y="54"/>
+  <use xlink:href="#dot" x="710" y="24"/><use xlink:href="#dot" x="876" y="37"/>
+  <use xlink:href="#dot" x="914" y="120"/><use xlink:href="#dot" x="823" y="184"/>
+  <use xlink:href="#dot" x="886" y="225"/><use xlink:href="#dot" x="728" y="218"/>
+  <use xlink:href="#dot" x="590" y="214"/>
+  <use xlink:href="#plane" x="1034" y="162" opacity=".63"/>
+  <use xlink:href="#plane" x="1034" y="120" opacity=".85"/>
+  <use xlink:href="#plane" x="1034" y="78"/>
+  <path d="M1003.5 64.75 1034 51.5 1064.5 64.75 1034 78Z" fill="#fac978"/>
+  <path d="M1034 78 1064.5 91.25 1034 104.5 1003.5 91.25Z" fill="#49d8c0"/>
+  <path d="M560 124 638 163 694 103 792 85 865 153 973 78" fill="none" stroke="#78f9d5" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
+  <use xlink:href="#hop" x="638" y="163"/><use xlink:href="#hop" x="694" y="103"/>
+  <use xlink:href="#hop" x="792" y="85"/><use xlink:href="#hop" x="865" y="153"/>
+  <path d="M942.5 78 973 64.75 1003.5 78 973 91.25Z" fill="#80ffda"/>
+  <circle cx="560" cy="124" r="9" fill="#ffcb78" stroke="#173b4a" stroke-width="3"/>
+</svg>

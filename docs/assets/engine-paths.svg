@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1120" height="336" viewBox="0 0 1120 336" role="img" aria-labelledby="title desc">
+  <title id="title">RecallFlow 的查询、写入与恢复路径</title>
+  <desc id="desc">查询按快照过滤旧版本，写入在日志同步和版本发布后返回收据，重启从清单和日志恢复。</desc>
+  <defs>
+    <g id="track" stroke="currentColor" stroke-width="3" fill="#f6f9fc">
+      <path d="M166 0H1018" opacity=".6"/>
+      <path d="m379-6 8 6-8 6m217-12 8 6-8 6m217-12 8 6-8 6" fill="none" stroke-linejoin="round"/>
+      <circle cx="274" r="7"/><circle cx="491" r="7"/><circle cx="708" r="7"/>
+      <circle cx="925" r="7" fill="currentColor"/>
+      <path d="M1017-5 1026 0 1017 5Z" fill="currentColor"/>
+    </g>
+  </defs>
+  <rect width="1120" height="336" rx="16" fill="#f6f9fc"/>
+  <path d="M26 112H1094M26 224H1094" stroke="#d6e1ec"/>
+  <g font-family="'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', sans-serif" text-anchor="middle" fill="#122c45" font-size="25" font-weight="bold">
+    <g transform="translate(0 56)" color="#007968">
+      <use xlink:href="#track"/>
+      <g stroke="currentColor" fill="none" stroke-width="4" stroke-linecap="round">
+        <circle cx="47" cy="-3" r="12"/><path d="m56 6 11 11"/>
+      </g>
+      <text x="113" y="9" fill="currentColor">查询</text>
+      <text y="-16"><tspan x="274">捕获快照</tspan><tspan x="491">收集候选</tspan><tspan x="708">过滤旧版本</tspan><tspan x="925">原向量精排</tspan></text>
+      <text y="35" font-size="20" fill="#435d71" font-weight="normal"><tspan x="274">序号与视图代次</tspan><tspan x="491">磁盘图与内存增量</tspan><tspan x="708">按 ID 查版本目录</tspan><tspan x="925">返回 Top-K</tspan></text>
+    </g>
+    <g transform="translate(0 168)" color="#245bb2">
+      <use xlink:href="#track"/>
+      <path d="M35-13H64M35-3H54M35 7H49M61 1V17M53 9H69" stroke="currentColor" stroke-width="4" stroke-linecap="round"/>
+      <text x="113" y="9" fill="currentColor">写入</text>
+      <text y="-16"><tspan x="274">检查冲突</tspan><tspan x="491">同步 WAL</tspan><tspan x="708">发布新版本</tspan><tspan x="925">返回收据</tspan></text>
+      <text y="35" font-size="20" fill="#435d71" font-weight="normal"><tspan x="274">分配写入序号</tspan><tspan x="491">顺序追加并刷盘</tspan><tspan x="708">推进已提交前缀</tspan><tspan x="925">ID 与写入序号</tspan></text>
+    </g>
+    <g transform="translate(0 280)" color="#a1560c">
+      <use xlink:href="#track"/>
+      <path d="M35-3A15 15 0 1 1 38 10M34-14V-2H46M50-7V1L56 5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="3.5"/>
+      <text x="113" y="9" fill="currentColor">恢复</text>
+      <text y="-16"><tspan x="274">定位清单</tspan><tspan x="491">打开索引段</tspan><tspan x="708">重放 WAL</tspan><tspan x="925">恢复服务</tspan></text>
+      <text y="35" font-size="20" fill="#435d71" font-weight="normal"><tspan x="274">读取 CURRENT</tspan><tspan x="491">确定检查点序号</tspan><tspan x="708">重建未落段的增量</tspan><tspan x="925">支持查询与续写</tspan></text>
+    </g>
+  </g>
+</svg>
