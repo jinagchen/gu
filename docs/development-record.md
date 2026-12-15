@@ -13,6 +13,7 @@
 | 7 后台维护 | 恢复与发布路径接通检查点、合并、回收、后台读配额。历史小夹具维护测试 415 条断言通过，后续修复合并调度、关闭竞态、跨段 Get 定位、满段恢复及旧段删除重试 | [维护回归和环境](evidence/stage7-b/) · [维护测试](../tests/index/maintenance-test.cpp) |
 | 8 系统实测 | 历史合成矩阵 19 组各三轮，16 组达到召回线，3 组低缓存退化对照低于召回线。发现大幅移动的更新落段后仍可能返回旧版本，修复后补检查点和重开回归。随后完成 SIFT1M 三档正式混跑及同限恢复 | [合成矩阵与重跑方法](stage8-b-completion.md) · [真实数据](real-data-acceptance.md) |
 | 9 候选复验 | 2026 年 12 月 9 日在本机新检出重建 `072ca19`，完成双构型回归、离线演示和一轮 73 MiB 正式复验 | [本机候选复验](submission-guide.md#本机候选复验) |
+| 12 月 15 日补测 | `2a1be8f` 完成 6 轮容量短测、6 轮预取对照和 1 轮 WildChat 诊断。OASST1 三档未进入计时。随后在 `d36224e` 修复恢复报告写入失败时返回成功的问题 | [补测记录与故障注入](evidence/20261215-supplement/README.md) |
 
 早期记录源自 A/B 分工。当前开发、测试、资料和提交由一人负责，评测与发布复现均在本机执行。需要追溯旧报告全文时，可运行 `git show b5b992a:docs/<原文件名>`。原文件名为 `stage2-completion.md`、`stage3-freeze.md`、`stage4-static.md`、`stage5-read-path.md`、`stage6-write-recovery.md`、`stage7-maintenance.md`、`stages-1-7-issue-register.md` 和 `implementation-plan-2026-11-28.md`。阶段三验证登记中的文件哈希对应冻结快照 `e0d52847254fe249608c694230390f62235af0d5`，可用 `git show e0d5284:docs/stage3-freeze.md` 查看当时正文。
 

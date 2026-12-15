@@ -16,7 +16,9 @@ SIFT1M 使用 100 万条初始向量。各正式动态轮次计时 30 分钟，�
 
 `2a1be8f` 的 [16 轮补测与日志复核](evidence/20261215-supplement/README.md)单独计数。SIFT1M 73 MiB、8 worker、80:20 的 6 轮容量短测均达到团队性能线，5 轮完成同限恢复。20 ops/s 首轮恢复日志为空，复跑通过。24 ops/s 观察到 717 次查询与写入重叠，窗口查询 19.196 QPS。预取 0/4 块各 3 轮，轨迹相同但初始图不同，未证实收益。
 
-WildChat 4,096 条在 48 MiB 诊断档完成恢复，16 秒内完成 420/512 次查询，余下 92 次在排空时完成。OASST1 三档启动失败，WildChat 50 万条比例档未测。
+20 ops/s 首轮的 WAL 中有序号 961 的有效续写，独立副本也通过了 960 个最新 ID 的核对。`d36224e` 修复了模拟输出失败时误报成功的问题。原轮缺失报告的具体原因仍未确定，仍按恢复失败计。[原始 WAL 与副本复验](evidence/20261215-supplement/README.md#20-opss-首轮恢复排查)
+
+WildChat 4,096 条在 48 MiB 诊断档完成恢复，16 秒内完成 420/512 次查询。窗口结束时 84 次尚未进入 API、8 次正在处理，排空后全部成功。OASST1 三档启动失败，WildChat 50 万条比例档未测。
 
 <a id="12-月-8-日-wildchat-4096-条本机演练"></a>
 
@@ -41,10 +43,10 @@ WildChat 4,096 条在 48 MiB 诊断档完成恢复，16 秒内完成 420/512 次
 | 跑次 | Recall@10 | 查询 QPS | 读 / 写 P99 (ms) | 写放大 | 维护失败 | 正式判定 |
 | --- | ---: | ---: | ---: | ---: | ---: | --- |
 | [第 1 轮](evidence/stage8-formal/20261207-memory-formal/97mib-formal-001/competition.json) | 96.78472% | 7.999 | 158.056 / 46.626 | 47.00× | 0 | 通过 |
-| [第 2 轮](evidence/stage8-formal/20261207-memory-formal/97mib-formal-002/competition.json) | 96.78472% | 8.000 | 202.517 / 83.910 | 47.00× | 0 | 通过 |
+| [第 2 轮](evidence/stage8-formal/20261207-memory-formal/97mib-formal-002/competition.json) | 96.78472% | 7.999 | 202.517 / 83.910 | 47.00× | 0 | 通过 |
 | [第 3 轮](evidence/stage8-formal/20261208-memory-formal-97-retry/97mib-formal-003-retry/competition.json) | 96.78472% | 8.000 | 169.190 / 59.980 | 47.00× | 0 | 通过 |
 
-每轮 14,400 次查询和 3,600 次写入全部成功，完成 32 次合并，在线和恢复均在 97 MiB 内，重启核验 3,597 个最新 ID 并续写至 3601。[第 1、2 轮证据](evidence/stage8-formal/20261207-memory-formal/README.md) · [第 3 轮证据](evidence/stage8-formal/20261208-memory-formal-97-retry/README.md)
+第 1、2 轮各有 14,399 次查询在 1,800 秒窗口内完成，剩余 1 次在排空时完成；第 3 轮在窗口内完成全部 14,400 次查询。每轮最终成功完成 14,400 次查询和 3,600 次写入，完成 32 次合并，在线和恢复均在 97 MiB 内，重启核验 3,597 个最新 ID 并续写至 3601。[第 1、2 轮证据](evidence/stage8-formal/20261207-memory-formal/README.md) · [第 3 轮证据](evidence/stage8-formal/20261208-memory-formal-97-retry/README.md)
 
 <a id="12-月-7-日-内存与读写消融短测"></a>
 
