@@ -1,0 +1,4 @@
+run,events,lost,cancelled,ticks,max_tick_gap_ns,contacts,max_contact_ns,gate_miss,view_miss,retrieved,max_retry_ns,skip0,skip1,skip2,skip3,skip4,skip5,cp,merge,cpu_first,cpu_last,start_cpu_ns,end_cpu_ns,stop_ns,closed_ns,raw
+D1,3055,0,1,91,358603000,0,0,43,0,0,0,0,0,34,0,0,9,12,5,625000,87187500,10400,8050711300,8059658400,8060376900,D:\rf-mixed-20261221-175042\diag\runs\D1\mixed-9fa5cd4042804bcea6ba610990e0bf08\mix-80\probe.csv
+D2,2973,0,0,97,251641100,73,46200,84,1,0,0,0,0,80,0,0,5,5,2,468750,82031250,79400,7978267000,8034913100,8035348600,D:\rf-mixed-20261221-175042\diag\runs\D2\mixed-209377fbd6534cb38b66bd7c94d38387\mix-80\probe.csv
+D3,3305,0,0,60,479482100,49,141100,64,1,61,25739500,0,0,2,0,0,2,13,6,625000,87812500,77800,8055954400,8110093800,8110488900,D:\rf-mixed-20261221-175042\diag3\runs\D3\mixed-d0f867d4841d4612b4e54633d7a46b12\mix-80\probe.csv

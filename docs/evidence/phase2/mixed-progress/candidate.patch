@@ -1,0 +1,146 @@
+--- a/src/engine/engine.cpp
++++ b/src/engine/engine.cpp
+@@ -1427,6 +1427,20 @@
+ }
+ 
+ void Engine::Impl::MaintenanceLoop() {
++    // A writer can own the admission gate on every poll, including the one
++    // just after a checkpoint. Give both probes one bounded chance to queue
++    // behind it. No maintenance or publication lock is held during this wait.
++    const auto poll_view = [this] {
++        std::shared_lock guard(mutex, std::try_to_lock);
++        if (!guard.owns_lock()) {
++            maintenance_test::Observe(maintenance_test::Event::background_view_busy);
++            const auto wait = (std::min)(options.maintenance_interval, std::chrono::milliseconds(50));
++            if (!stopping.load() && wait.count() > 0)
++                static_cast<void>(guard.try_lock_until(MaintenanceClock::now() + wait));
++        }
++        return guard;
++    };
++
+     // Records seen by the previous wakeup. A stream that stopped leaving new
+     // records has settled: whatever it left behind is flushed even when it is
+     // below the trigger, so a bounded burst cannot sit in the delta forever.
+@@ -1438,6 +1452,7 @@
+                                     [this] { return stopping.load(); });
+         }
+         if (stopping.load()) break;
++        maintenance_test::Observe(maintenance_test::Event::background_tick);
+         if (governor->Mode() == BudgetMode::rebuild) {
+             // Another task may still own rebuild. Otherwise retry once after
+             // collecting leases released since the previous attempt.
+@@ -1452,7 +1467,7 @@
+         std::uint32_t capacity = 0;
+         std::uint32_t segments = 0;
+         {
+-            const std::shared_lock guard(mutex, std::try_to_lock);
++            const auto guard = poll_view();
+             if (!guard.owns_lock()) continue;
+             if (stopping.load()) break;
+             if (recovery_required || !delta) continue;
+@@ -1476,7 +1491,7 @@
+             if (stopping.load()) break;
+             previous_committed = 0;
+             if (governor->Mode() == BudgetMode::rebuild) continue;
+-            const std::shared_lock guard(mutex, std::try_to_lock);
++            const auto guard = poll_view();
+             if (!guard.owns_lock()) continue;
+             segments = manifest.segment_count;
+         }
+--- a/src/engine/maintenance_test_hook.hpp
++++ b/src/engine/maintenance_test_hook.hpp
+@@ -6,6 +6,8 @@
+ namespace agent_io::maintenance_test {
+ 
+ enum class Event {
++    background_tick,
++    background_view_busy,
+     checkpoint_started,
+     compaction_started,
+     checkpoint_staged,
+--- a/tests/index/dynamic-engine-test.cpp
++++ b/tests/index/dynamic-engine-test.cpp
+@@ -1211,6 +1211,63 @@
+             "close releases the index lock and preserves the active write for reopen");
+ }
+ 
++void TestMaintenanceViewContention() {
++    using namespace std::chrono_literals;
++    using Event = maintenance_test::Event;
++    auto fixture = Prepare("maintenance-view-contention");
++    auto options = Options();
++    options.rebuild_memory = options.memory;
++    options.checkpoint_trigger_vectors = 1;
++    options.max_delta_segments = 1;
++    auto engine = OpenFixture(fixture, options);
++    if (!engine) return;
++
++    // A real writer owns the view at the poll. Let it finish as soon as the
++    // first attempt misses. Detect a lost turn by event order, not elapsed time.
++    struct Rendezvous {
++        std::binary_semaphore busy{0}, released{0}, merged{0};
++        bool hit = false, timed_out = false, skipped = false, checkpoint = false;
++    } sync;
++    static Rendezvous* active;
++    active = &sync;
++    maintenance_test::observer.store([](Event event, auto) noexcept {
++        if (event == Event::background_view_busy && !active->hit) {
++            active->hit = true;
++            active->busy.release();
++            active->timed_out = !active->released.try_acquire_for(5s);
++        } else if (event == Event::background_tick && active->hit && !active->checkpoint) {
++            active->skipped = true;
++        } else if (event == Event::checkpoint_started) {
++            active->checkpoint = true;
++        } else if (event == Event::compaction_started) {
++            active->merged.release();
++        }
++    });
++    std::binary_semaphore entered(0), resume(0);
++    auto writer = std::async(std::launch::async, [&] {
++        WalFaultScope fault(NativeFault::none);
++        g_flush_entered = &entered;
++        g_flush_resume = &resume;
++        return engine->Insert(kTailConfirmed, kFirstValues, {});
++    });
++    const bool collided = entered.try_acquire_for(5s) && sync.busy.try_acquire_for(5s);
++    resume.release();
++    const auto receipt = writer.get();
++    sync.released.release();
++    const bool progressed = sync.merged.try_acquire_for(5s);
++    const auto closed = engine->Close();
++    maintenance_test::observer.store(nullptr);
++    active = nullptr;
++    Require(collided && !sync.timed_out, "writer and maintenance met at the view");
++    Require(HasReceipt(receipt, kTailConfirmed, 1), "contending writer confirmed once");
++    Require(sync.checkpoint && !sync.skipped, "a transient view conflict must not lose the due checkpoint turn");
++    Require(progressed && !AsError(closed), "maintenance reached compaction and closed cleanly");
++    engine = OpenFixture(fixture, Options());
++    Require(engine && HasVector(*engine, kTailConfirmed, 1, kFirstValues),
++            "confirmed vector survived maintenance and close");
++}
++
++
+ void TestViewAdmissionHonorsDeadlines() {
+     using namespace std::chrono_literals;
+     auto fixture = Prepare("view-admission");
+@@ -1952,6 +2009,11 @@
+         std::printf("query budget: %d checks, %d failures\n", g_checks, g_failures);
+         return g_failures == 0 ? 0 : 1;
+     }
++    if (argc == 2 && std::string_view(argv[1]) == "--maintenance-view") {
++        TestMaintenanceViewContention();
++        std::printf("maintenance view: %d checks, %d failures\n", g_checks, g_failures);
++        return g_failures ? 1 : 0;
++    }
+     if (argc == 2 && std::string_view(argv[1]) == "--close-only") {
+         TestCloseResults();
+         TestWriteAdmissionTimeoutAndClose(false);
+@@ -1991,6 +2053,7 @@
+     TestWriteAdmissionTimeoutAndClose(false);
+     TestWriteAdmissionTimeoutAndClose(true);
+     TestWriteAdmissionTimeoutAndClose(false, &kReaderDrainError);
++    TestMaintenanceViewContention();
+     TestViewAdmissionHonorsDeadlines();
+     TestRecoveryIoFailuresAndRetry();
+     TestCompleteUnrepliedFrameReplays();

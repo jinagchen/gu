@@ -1,0 +1,18 @@
+--- a/src/engine/engine.cpp
++++ b/src/engine/engine.cpp
+@@ -1478,6 +1478,7 @@
+         {
+             probe::rendezvous();
+             std::shared_lock guard(mutex, std::try_to_lock);
++            if (!guard.owns_lock()) static_cast<void>(guard.try_lock_until(MaintenanceClock::now()+options.maintenance_interval));
+             probe::log("probe_result",guard.owns_lock());
+             if (!guard.owns_lock()) {probe::log("skip2");continue;}
+             if (stopping.load()) break;
+@@ -1507,6 +1508,7 @@
+             if (governor->Mode() == BudgetMode::rebuild) {probe::log("skip4");continue;}
+             probe::rendezvous();
+             std::shared_lock guard(mutex, std::try_to_lock);
++            if (!guard.owns_lock()) static_cast<void>(guard.try_lock_until(MaintenanceClock::now()+options.maintenance_interval));
+             probe::log("probe_result",guard.owns_lock());
+             if (!guard.owns_lock()) {probe::log("skip5");continue;}
+             segments = manifest.segment_count;
