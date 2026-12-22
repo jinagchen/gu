@@ -1,4 +1,5 @@
 #include "engine-target.hpp"
+#include "../../src/benchmark/observation.hpp"
 
 #include "../../src/index/digest.hpp"
 #include "../../src/index/reader.hpp"
@@ -147,6 +148,7 @@ Result<BenchmarkSearchResult> EngineBenchmarkTarget::Search(std::uint64_t row,
     if (expected > output.size())
         return Failure(ErrorCode::invalid_argument, "Result slot is smaller than K");
     std::copy_n(search.neighbors.begin(), expected, output.begin());
+    if (observation::enabled) observation::demand = search.metrics;
     BenchmarkSearchResult summary;
     summary.snapshot_sequence = search.snapshot_sequence;
     summary.view_generation = search.view_generation;

@@ -76,8 +76,14 @@ void CheckRecovery(const Config& config, const std::filesystem::path& expected) 
         if (*continued != latest + 1)
             throw ConfigError("Recovered engine did not resume at the next sequence");
     }
+    const auto final = Take(engine->Stats());
     Take(engine->Close());
-    const object report{{"open_ns", std::to_string(open_ns)},
+    const object report{{"compact_requested", config.engine.compact_delta},
+                        {"compact_effective", final.compact_delta}, {"cold_rows", final.compact_cold_rows},
+                        {"build_ns", final.compact_build_ns}, {"peak", final.compact_peak},
+                        {"bound", final.compact_bound}, {"refused", final.compact_refused},
+                        {"failed", final.compact_failed}, {"mismatch", final.compact_mismatch},
+                        {"open_ns", std::to_string(open_ns)},
                         {"latest_sequence", std::to_string(latest)},
                         {"checked_latest_ids", std::to_string(checked)},
                         {"continued_sequence", continued ?

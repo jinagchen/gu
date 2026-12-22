@@ -380,7 +380,8 @@ def recovery(run, args, exe, job, limit, counters, writes):
     fx.dump_rows(ledger, [{"latest_sequence": counters["measurement_end_sequence"]},
                           *(latest[identifier] for identifier in sorted(latest))])
     launch(run, job, "recover", limit, args.timeout,
-           [exe, "--recover", run / "run-config.json", ledger], watch_disk=True)
+           [exe, "--recover", run / "run-config.json", ledger,
+            "--compact-delta", getattr(args, "compact_delta", "off")], watch_disk=True)
     report = run / "recover.log"
     check.require(report.stat().st_size > 0,
                   "Empty recovery report after successful exit; check the WAL before retrying")
@@ -392,13 +393,9 @@ def recovery(run, args, exe, job, limit, counters, writes):
     return recovered
 
 
-def execute(args):
+def build_index(args, count, dimension):
     run = args.run
-    limit, count, dimension, writes_expected = setup(args)
-    if args.prepare_only:
-        return
     job = args.binaries / "job_runner.exe"
-    exe = args.binaries / "vector_bench.exe"
     with (run / "inputs" / FILES["vectors"]).open("rb") as source, (
             run / "diskann-input.bin").open("xb") as target:
         target.write(struct.pack("<II", count, dimension))
@@ -413,10 +410,40 @@ def execute(args):
            [args.binaries / "vector_build.exe", "--config", run / "build.json",
             "--report", run / "build-report.json", "--diskann-graph", graph,
             "--diskann-sha256", check.digest(graph)], watch_disk=True)
-    launch(run, job, "online", limit, args.timeout,
-           [exe, "--config", run / "run-config.json", "--output", run,
-            "--job-metrics", run / "online-job.json"], watch_disk=True)
-    finish(args, limit, dimension, writes_expected)
+
+
+def execute(args):
+    run = args.run
+    limit, count, dimension, writes_expected = setup(args)
+    if args.prepare_only:
+        return
+    if args.reuse_seed or args.export_seed:
+        import initial_graph
+    if args.reuse_seed:
+        try:
+            initial_graph.clone(args)
+            if args.preflight:
+                from phase1_capacity import validate_run
+                validate_run(args)
+        except (KeyError, ValueError, OSError, TypeError) as issue:
+            fx.dump(run / "seed-rejection.json", {"error": str(issue)})
+            raise
+    else:
+        build_index(args, count, dimension)
+        if args.export_seed:
+            initial_graph.seal(args)
+            return
+    try:
+        launch(run, args.binaries / "job_runner.exe", "online", limit, args.timeout,
+               [args.binaries / "vector_bench.exe", "--config", run / "run-config.json",
+                "--output", run, "--job-metrics", run / "online-job.json",
+                "--compact-delta", args.compact_delta,
+                *(["--observe", args.observe] if args.observe else [])], watch_disk=True)
+        finish(args, limit, dimension, writes_expected)
+    finally:
+        if args.reuse_seed:
+            initial_graph.verify(args)
+            fx.dump(run / "seed-after.json", {"verified_sha256": args.seed_sha256})
 
 
 def finish(args, limit, dimension, writes_expected):
@@ -503,11 +530,26 @@ def main():
     parser.add_argument("--timeout", type=int, default=2400)
     parser.add_argument("--formal", action="store_true")
     parser.add_argument("--registration", type=Path)
-    parser.add_argument("--prepare-only", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--prepare-only", action="store_true")
+    mode.add_argument("--export-seed", action="store_true")
+    mode.add_argument("--reuse-seed", type=Path)
+    parser.add_argument("--seed-sha256")
+    parser.add_argument("--compact-delta", choices=("off", "on"), default="off")
+    parser.add_argument("--seed-converter", type=Path)
+    parser.add_argument("--observe", choices=("events", "detail"))
+    parser.add_argument("--preflight", type=Path)
+    parser.add_argument("--negative-control", action="store_true")
     parser.add_argument("--build-type", choices=("Debug", "Release"), default="Release")
     parser.add_argument("--binaries", type=Path)
     parser.add_argument("--diskann", type=Path)
     args = parser.parse_args()
+    if args.seed_converter and not args.reuse_seed:
+        parser.error("--seed-converter requires --reuse-seed")
+    if bool(args.seed_sha256) != bool(args.reuse_seed) or (args.preflight and not args.reuse_seed):
+        parser.error("Use --reuse-seed and --seed-sha256 together for preflight or reuse")
+    if args.negative_control and not args.preflight:
+        parser.error("Negative controls require --preflight")
     if min(args.rate, args.hotspot_seconds, args.duration_ms, args.workers) <= 0 or args.warmup_ms < 0:
         parser.error("rate, duration, workers and hotspot duration must be positive")
     if args.dataset and args.read_percent == 100 and args.rate * args.duration_ms % 1000:

@@ -1,4 +1,5 @@
 #include "runner_test_hook.hpp"
+#include "observation.hpp"
 
 #include <windows.h>
 #include <psapi.h>
@@ -395,13 +396,20 @@ class Phase {
                 slot.receipt.reset();
                 slot.uncertain = false;
                 lock.unlock();
+                std::optional<observation::Scope> observed;
+                if (measured_ && observation::detail)
+                    observed.emplace("api", request.ordinal);
                 if (slot.operation != BenchmarkOperation::query) {
                     ExecuteWrite(slot, request);
                     if (before_write_publication_)
                         before_write_publication_(cancel_.get_token());
                 } else {
+                    if (measured_ && observation::enabled) observation::demand = {};
                     ExecuteQuery(slot, request);
+                    if (measured_ && observation::enabled && slot.status == RequestStatus::ok)
+                        observation::RecordDemand(request.ordinal);
                 }
+                observed.reset();
                 lock.lock();
                 report_.requires_review |= slot.uncertain;
                 --active_;
@@ -458,6 +466,15 @@ class Phase {
         const auto* engine_stats = std::get_if<EngineStats>(&result);
         if (engine_stats) {
             const auto& stats = *engine_stats;
+            if (measured_ && observation::enabled) {
+                FILETIME created{}, ended{}, kernel{}, user{};
+                if (GetProcessTimes(GetCurrentProcess(), &created, &ended, &kernel, &user)) {
+                    const auto ticks = [](FILETIME t) {
+                        return (std::uint64_t{t.dwHighDateTime} << 32) + t.dwLowDateTime;
+                    };
+                    observation::RecordResources(sampled_ns, ticks(kernel) + ticks(user), stats);
+                } else ++observation::dropped;
+            }
             report_.sampled_peak_pending_writes =
                 (std::max)(report_.sampled_peak_pending_writes, stats.pending_write_count);
             report_.sampled_peak_merge_backlog_bytes =
@@ -483,6 +500,15 @@ class Phase {
         else line.Text("Process memory or current Job Object measurement unavailable");
         if (engine_stats && options_.purpose == "measurement") {
             const auto& stats = *engine_stats;
+            if (measured_ && observation::enabled) {
+                FILETIME created{}, ended{}, kernel{}, user{};
+                if (GetProcessTimes(GetCurrentProcess(), &created, &ended, &kernel, &user)) {
+                    const auto ticks = [](FILETIME t) {
+                        return (std::uint64_t{t.dwHighDateTime} << 32) + t.dwLowDateTime;
+                    };
+                    observation::RecordResources(sampled_ns, ticks(kernel) + ticks(user), stats);
+                } else ++observation::dropped;
+            }
             line.Raw(",\"engine\":{\"stats_collection_ns\":");
             line.Decimal(stats_collection_ns);
             const auto field = [&line](std::string_view key, std::uint64_t value) {
@@ -712,6 +738,9 @@ public:
         }
         std::unique_lock lock(mutex_);
         origin_ = Clock::now();
+        if (measured_ && observation::enabled)
+            observation::origin.store(static_cast<std::uint64_t>(
+                std::chrono::duration_cast<Ns>(origin_.time_since_epoch()).count()));
         deadline_ = origin_ + Ns(cutoff_ns_);
         auto total = Planned(duration_, options_.target_ops_per_second);
         if (trace_ && trace_->source) {

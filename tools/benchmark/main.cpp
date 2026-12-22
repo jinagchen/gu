@@ -1,4 +1,5 @@
 #include "config.hpp"
+#include "../../src/benchmark/observation.hpp"
 #include "engine-target.hpp"
 #include "recover.hpp"
 #include "agent_io/synchronous_storage.hpp"
@@ -35,6 +36,7 @@ template<class T> T Take(Result<T> result) {
 }
 
 struct Arguments {
+    std::wstring observe, compact;
     std::filesystem::path config, output, job_metrics;
     std::wstring target = L"engine";
     std::uint32_t delay_ms = 0, error_every = 0;
@@ -101,6 +103,12 @@ Arguments ParseArguments(int argc, wchar_t** argv) {
         else if (name == L"--output") { once(output_seen); options.output = value; }
         else if (name == L"--target") { once(target_seen); options.target = value; }
         else if (name == L"--job-metrics") { once(job_seen); options.job_metrics = value; }
+        else if (name == L"--compact-delta" && options.compact.empty() &&
+                 (std::wstring_view(value) == L"on" || std::wstring_view(value) == L"off"))
+            options.compact = value;
+        else if (name == L"--observe" && options.observe.empty() &&
+                 (std::wstring_view(value) == L"detail" || std::wstring_view(value) == L"events"))
+            options.observe = value;
         else if (name == L"--test-delay-ms") {
             once(delay_seen); options.delay_ms = OptionNumber(value); options.test_flags = true;
         } else if (name == L"--test-error-every") {
@@ -359,6 +367,15 @@ std::uint64_t CliWorkspaceBytes(const Config& config) {
 
 int RunEngine(const Arguments& arguments, const Config& config, bool& output_created) {
     auto governor = Take(CreateResourceGovernor(config.memory, config.engine.rebuild_memory));
+    std::shared_ptr<const BudgetReservation> observation_memory;
+    if (!arguments.observe.empty()) {
+        if (!config.mixed || arguments.output != std::filesystem::current_path())
+            throw ConfigError("Observation requires a mixed run in the working directory");
+        const auto bytes = (config.benchmark.limits.workers + 2ULL) * 16384;
+        observation_memory = Take(governor->TryReserve({MemoryRegion::workspace, bytes}));
+        observation::enabled = true;
+        observation::detail = arguments.observe == L"detail";
+    }
     const auto cli_memory = Take(governor->TryReserve(
         {MemoryRegion::workspace, CliWorkspaceBytes(config)}));
     std::shared_ptr<const BudgetReservation> trace_memory;
@@ -456,7 +473,21 @@ int RunEngine(const Arguments& arguments, const Config& config, bool& output_cre
     standard_log << summary << '\n';
     if (!report.diagnostic.empty()) error_log << report.diagnostic << '\n';
     if (std::holds_alternative<Error>(target->Stats())) report.run_incomplete = true;
+    if (observation_memory || !arguments.compact.empty()) {
+        const auto s = Take(target->Stats());
+        WriteJson(arguments.output / "compact.json", json::object{
+            {"requested", arguments.compact == L"on"}, {"effective", s.compact_delta},
+            {"built", s.compact_built}, {"bound", s.compact_bound}, {"refused", s.compact_refused},
+            {"unsupported", s.compact_unsupported}, {"failed", s.compact_failed},
+            {"cancelled", s.compact_cancelled}, {"mismatch", s.compact_mismatch},
+            {"resident", s.compact_bytes}, {"peak", s.compact_peak}, {"old_peak", s.compact_old_peak},
+            {"build_ns", s.compact_build_ns}, {"active", s.delta_resident_bytes}});
+    }
     target.reset();
+    if (observation_memory)
+        WriteJson(arguments.output / "observation.json", json::object{
+            {"detail", observation::detail}, {"streams", observation::streams.load()},
+            {"dropped", observation::dropped.load()}, {"bytes", observation_memory->Charge().bytes}});
     standard_log.close();
     error_log.close();
     if (!standard_log || !error_log) return 5;
@@ -474,9 +505,16 @@ int RunEngine(const Arguments& arguments, const Config& config, bool& output_cre
 }  // namespace
 
 int wmain(int argc, wchar_t** argv) {
-    if (argc == 4 && std::wstring_view(argv[1]) == L"--recover") {
+    if ((argc == 4 || argc == 6) && std::wstring_view(argv[1]) == L"--recover") {
         try {
-            CheckRecovery(ReadConfig(argv[2]), argv[3]);
+            auto config = ReadConfig(argv[2]);
+            if (argc == 6) {
+                const std::wstring_view value(argv[5]);
+                if (std::wstring_view(argv[4]) != L"--compact-delta" || (value != L"on" && value != L"off"))
+                    throw ConfigError("Invalid compact mode");
+                config.engine.compact_delta = value == L"on";
+            }
+            CheckRecovery(config, argv[3]);
             return 0;
         } catch (const std::exception& error) {
             std::fprintf(stderr, "Recovery check: %s\n", error.what());
@@ -497,6 +535,7 @@ int wmain(int argc, wchar_t** argv) {
     try {
         auto arguments = ParseArguments(argc, argv);
         auto config = ReadConfig(arguments.config);
+        config.engine.compact_delta = arguments.compact == L"on";
         if (arguments.target == L"engine") {
             if (arguments.test_flags)
                 throw ConfigError("Test flags require --target contract-test");
