@@ -1,0 +1,149 @@
+{
+  "Debug": {
+    "build_exit": 0,
+    "source": "dd4e7e1eaf4eccfc165e9f0a2ebac68f70f67050e4441425a94ae136dde8eb30",
+    "binary": "7050f318c167e520c34ac902557d880d63b01c7fe0122d151356d2f9028ab232",
+    "plan": "8209351a455201af4d8c328804f85a4ac2346349633139562ba48f5a911e80d9",
+    "discovered": [
+      "stage3_a_contracts",
+      "stage3_a_regressions",
+      "stage3_b_contracts",
+      "stage3_b_regressions",
+      "stage3_manifest_contract",
+      "stage5_read_path_checks",
+      "benchmark_runner",
+      "benchmark_cli",
+      "benchmark_mixed",
+      "langchain_adapter",
+      "langchain_http",
+      "vector_service_http",
+      "index_engine",
+      "index_json_numbers",
+      "dynamic_engine",
+      "compact_segments",
+      "compact_barrier",
+      "wal_cross_F00",
+      "wal_cross_F01",
+      "wal_cross_F10",
+      "wal_cross_F11",
+      "wal_cross_K00",
+      "wal_cross_K01",
+      "wal_cross_K10",
+      "wal_cross_K11",
+      "maintenance",
+      "build_contract",
+      "synchronous_storage",
+      "wal",
+      "windows_environment_probe",
+      "job_process_tree",
+      "job_commit_rejection"
+    ],
+    "pre_storage": [
+      {
+        "name": "synchronous_storage",
+        "classname": "synchronous_storage",
+        "time": "1.08914",
+        "status": "run"
+      },
+      {
+        "name": "wal",
+        "classname": "wal",
+        "time": "0.399897",
+        "status": "run"
+      }
+    ],
+    "full": "not run"
+  },
+  "Release": {
+    "build_exit": 0,
+    "source": "dd4e7e1eaf4eccfc165e9f0a2ebac68f70f67050e4441425a94ae136dde8eb30",
+    "binary": "17f19db3d4135c484d163cfd4eae9e593caa4197c8003977f61b920e5226ca7f",
+    "plan": "8fa9f6e96fe9153c938cd5352eecb685714533ade735fefd14bd9636435e870c",
+    "discovered": [
+      "stage3_a_contracts",
+      "stage3_a_regressions",
+      "stage3_b_contracts",
+      "stage3_b_regressions",
+      "stage3_manifest_contract",
+      "stage5_read_path_checks",
+      "benchmark_runner",
+      "benchmark_cli",
+      "benchmark_mixed",
+      "langchain_adapter",
+      "langchain_http",
+      "vector_service_http",
+      "index_engine",
+      "index_json_numbers",
+      "dynamic_engine",
+      "compact_segments",
+      "compact_barrier",
+      "wal_cross_F00",
+      "wal_cross_F01",
+      "wal_cross_F10",
+      "wal_cross_F11",
+      "wal_cross_K00",
+      "wal_cross_K01",
+      "wal_cross_K10",
+      "wal_cross_K11",
+      "maintenance",
+      "build_contract",
+      "synchronous_storage",
+      "wal",
+      "windows_environment_probe",
+      "job_process_tree",
+      "job_commit_rejection"
+    ],
+    "pre_storage": [
+      {
+        "name": "synchronous_storage",
+        "classname": "synchronous_storage",
+        "time": "1.07168",
+        "status": "run"
+      },
+      {
+        "name": "wal",
+        "classname": "wal",
+        "time": "0.307779",
+        "status": "run"
+      }
+    ],
+    "full": "not run"
+  },
+  "first_failure": {
+    "stderr": "WAL cross child: Maintenance would exceed the available staging disk budget",
+    "child_exit": 2,
+    "ctest_exit": 8,
+    "free_bytes": 38623617024,
+    "minimum_bytes": 42951774240,
+    "inventory": {
+      "CURRENT": [
+        188,
+        "5d8f7d841fc66db6dd8ce78c1d3342e2daf873a842cd2c86ac1a591e651f193c"
+      ],
+      "LOCK": [
+        0,
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ],
+      "manifests/manifest-1.json": [
+        951,
+        "868e8b5bc62b3f31835852b68378f222a562570e6b1890502c6778bec55cccad"
+      ],
+      "segments/08e16cc4-6423-4cad-8298-1ae1c806d56c/graph.bin": [
+        786432,
+        "1c97a31fbd330a6668ee528c5cb0cd152d79b55357ede42801b63b38d3e735ca"
+      ],
+      "segments/08e16cc4-6423-4cad-8298-1ae1c806d56c/segment.json": [
+        770,
+        "d82f9cfe352144ea5edb7d44a2979e55b55ff557388613edf6740171dabffbeb"
+      ],
+      "segments/08e16cc4-6423-4cad-8298-1ae1c806d56c/versions.bin": [
+        8192,
+        "328f816d37b4c8dbc250b3045e15f5413a4ef6be5ecb74347eaa02a822d1470f"
+      ],
+      "wal/wal-1-e19e305d-6cbd-4d0c-8cf1-544d3241884b.log": [
+        168,
+        "49307ac70254dc311864e75df40cb34fb67ac54897ba588119430e6f9147455f"
+      ]
+    }
+  }
+}

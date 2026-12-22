@@ -1,0 +1,17 @@
+﻿config,cell,requested,effective,route,hits,fault_exit,recovery_exit,target_effect,frame,expected,actual,source,result,log
+Debug,F00,0->0,not observed,not observed,0,2,,not attempted,X1 only; CRC OK,C1 S2 -> S3 X3=-100 Y2=99 -> Z4=-99 (x8),generation 1 X1=100,failure-inventory.json,BLOCKED before checkpoint,D:\rf-wal-cross-20261220-192655\runs\first-Debug-single\F00\fault.err
+Debug,F01,0->1,not observed,not observed,,,,not attempted,,C1 S2 -> S3 X3=-100 Y2=99 -> Z4=-99 (x8),,,NOT RUN,
+Debug,F10,1->0,not observed,not observed,,,,not attempted,,C1 S2 -> S3 X3=-100 Y2=99 -> Z4=-99 (x8),,,NOT RUN,
+Debug,F11,1->1,not observed,not observed,,,,not attempted,,C1 S2 -> S3 X3=-100 Y2=99 -> Z4=-99 (x8),,,NOT RUN,
+Debug,K00,0->0,not observed,not observed,,,,not attempted,,C1 S2 -> S3 X3=-100 Y2=99 -> Z4=-99 (x8),,,NOT RUN,
+Debug,K01,0->1,not observed,not observed,,,,not attempted,,C1 S2 -> S3 X3=-100 Y2=99 -> Z4=-99 (x8),,,NOT RUN,
+Debug,K10,1->0,not observed,not observed,,,,not attempted,,C1 S2 -> S3 X3=-100 Y2=99 -> Z4=-99 (x8),,,NOT RUN,
+Debug,K11,1->1,not observed,not observed,,,,not attempted,,C1 S2 -> S3 X3=-100 Y2=99 -> Z4=-99 (x8),,,NOT RUN,
+Release,F00,0->0,not observed,not observed,,,,not attempted,,C1 S2 -> S3 X3=-100 Y2=99 -> Z4=-99 (x8),,,NOT RUN,
+Release,F01,0->1,not observed,not observed,,,,not attempted,,C1 S2 -> S3 X3=-100 Y2=99 -> Z4=-99 (x8),,,NOT RUN,
+Release,F10,1->0,not observed,not observed,,,,not attempted,,C1 S2 -> S3 X3=-100 Y2=99 -> Z4=-99 (x8),,,NOT RUN,
+Release,F11,1->1,not observed,not observed,,,,not attempted,,C1 S2 -> S3 X3=-100 Y2=99 -> Z4=-99 (x8),,,NOT RUN,
+Release,K00,0->0,not observed,not observed,,,,not attempted,,C1 S2 -> S3 X3=-100 Y2=99 -> Z4=-99 (x8),,,NOT RUN,
+Release,K01,0->1,not observed,not observed,,,,not attempted,,C1 S2 -> S3 X3=-100 Y2=99 -> Z4=-99 (x8),,,NOT RUN,
+Release,K10,1->0,not observed,not observed,,,,not attempted,,C1 S2 -> S3 X3=-100 Y2=99 -> Z4=-99 (x8),,,NOT RUN,
+Release,K11,1->1,not observed,not observed,,,,not attempted,,C1 S2 -> S3 X3=-100 Y2=99 -> Z4=-99 (x8),,,NOT RUN,
