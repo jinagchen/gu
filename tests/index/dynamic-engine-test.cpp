@@ -90,14 +90,20 @@ struct Fixture {
 
 std::uint64_t g_serial = 0;
 
-Fixture Prepare(const std::string& name) {
+Fixture Prepare(const std::string& name, std::filesystem::path fresh_root = {}) {
     Fixture fixture;
-    fixture.root = std::filesystem::temp_directory_path() /
-        ("agent_io_dynamic_" + name + "_" + std::to_string(GetCurrentProcessId()) + "_" +
-         std::to_string(++g_serial));
-    std::error_code error;
-    std::filesystem::remove_all(fixture.root, error);
-    std::filesystem::create_directories(fixture.root, error);
+    if (fresh_root.empty()) {
+        fixture.root = std::filesystem::temp_directory_path() /
+            ("agent_io_dynamic_" + name + "_" + std::to_string(GetCurrentProcessId()) + "_" +
+             std::to_string(++g_serial));
+        std::error_code error;
+        std::filesystem::remove_all(fixture.root, error);
+        std::filesystem::create_directories(fixture.root, error);
+    } else {
+        fixture.root = std::move(fresh_root);
+        if (!std::filesystem::create_directory(fixture.root))
+            throw std::runtime_error("refuse to reuse a fault fixture");
+    }
     fixture.index = fixture.root / "index";
     fixture.staging = fixture.root / "index.staging";
 
@@ -1361,6 +1367,8 @@ void TestCompleteUnrepliedFrameReplays() {
             "writer continues after replaying the unreplied frame");
 }
 
+#include "wal-cross.inl"
+
 void TestNewWalPublicationFailures() {
     for (const NativeFault mode : {NativeFault::publish, NativeFault::attach}) {
         const bool published = mode == NativeFault::attach;
@@ -1925,6 +1933,8 @@ void TestProcessCrashRecovery() {
 }  // namespace
 
 int main(int argc, char** argv) {
+    if (argc == 4 && std::string_view(argv[1]) == "--wal-cross")
+        return wal_cross::Run(argv[2], argv[3]);
     if (argc == 3 && (std::string_view(argv[1]) == "--kill-current" ||
                       std::string_view(argv[1]) == "--kill-staged"))
         return CompactCrashChild(argv[2], std::string_view(argv[1]) == "--kill-current");
