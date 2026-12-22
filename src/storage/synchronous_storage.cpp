@@ -1,4 +1,5 @@
 #include "agent_io/optimized_storage.hpp"
+#include "../benchmark/observation.hpp"
 
 #include <windows.h>
 #include <malloc.h>
@@ -90,6 +91,9 @@ public:
         const auto limits = Limits(state_->mode == BudgetMode::query
             ? state_->query : *state_->rebuild);
         auto wanted = state_->used;
+        if (charge.region == MemoryRegion::workspace && observation::active &&
+            observation::active->requested == charge.bytes && !observation::active->granted)
+            observation::active->available = limits[region] - wanted[region];
         if (reservation_overhead > limits[2] - wanted[2]) return Exhausted();
         wanted[2] += reservation_overhead;
         if (charge.bytes > limits[region] - wanted[region]) return Exhausted();

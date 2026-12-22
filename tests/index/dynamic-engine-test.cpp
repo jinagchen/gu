@@ -9,6 +9,7 @@
 #include "agent_io/storage.hpp"
 
 #include "../../src/engine/query_test_hook.hpp"
+#include "../../src/engine/maintenance_test_hook.hpp"
 #include "../../src/engine/shutdown_test_hook.hpp"
 #include "../../src/index/builder.hpp"
 #include "../../src/index/format.hpp"
@@ -24,10 +25,13 @@
 #include <filesystem>
 #include <fstream>
 #include <future>
+#include <iomanip>
+#include <iostream>
 #include <iterator>
 #include <limits>
 #include <memory>
 #include <semaphore>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -495,6 +499,52 @@ void PauseAdmittedQuery() noexcept {
     using namespace std::chrono_literals;
     query_entered->release();
     static_cast<void>(query_resume->try_acquire_for(10s));
+}
+
+void TestCompactReaderBarrier() {
+    using namespace std::chrono_literals;
+    auto fixture = Prepare("compact-barrier");
+    auto options = Options();
+    options.compact_delta = true;
+    auto engine = OpenFixture(fixture, options);
+    if (!engine) return;
+    const auto id = fixture.identifiers.front();
+    auto q = VectorFor(fixture, 0);
+    q[0] = 100;
+    auto distant = q;
+    distant[0] = -500;
+    Require(std::get<WriteReceipt>(engine->Upsert(id, q, {})).sequence == 1, "initial version");
+    Require(std::holds_alternative<CheckpointReceipt>(engine->Checkpoint(5s)), "publish first version");
+    std::binary_semaphore entered(0), resume(0), writing(0), staging(0);
+    auto read = std::async(std::launch::async, [&] {
+        query_entered = &entered;
+        query_resume = &resume;
+        query_test::after_admission = &PauseAdmittedQuery;
+        return engine->Search(q, {});
+    });
+    Require(entered.try_acquire_for(5s), "reader holds view");
+    auto write = std::async(std::launch::async, [&] {
+        writing.release();
+        return engine->Upsert(id, distant, {});
+    });
+    auto publish = std::async(std::launch::async, [&] {
+        staging.release();
+        return engine->Checkpoint(5s);
+    });
+    Require(writing.try_acquire_for(2s) && staging.try_acquire_for(2s) &&
+            write.wait_for(50ms) == std::future_status::timeout &&
+            publish.wait_for(50ms) == std::future_status::timeout, "writer and publisher wait for reader");
+    resume.release();
+    auto old = std::get<SearchResult>(read.get());
+    Require(old.snapshot_sequence == 1 && old.metrics.scanned_rows == 1 &&
+            old.neighbors.front().id == id && old.neighbors.front().version == 1, "old snapshot stable");
+    Require(std::get<WriteReceipt>(write.get()).sequence == 2 &&
+            std::holds_alternative<CheckpointReceipt>(publish.get()), "writer and checkpoint finish");
+    Require(std::holds_alternative<CheckpointReceipt>(engine->Checkpoint(5s)), "drain latest prefix");
+    auto now = std::get<SearchResult>(engine->Search(q, {}));
+    auto stored = std::get<StoredVector>(engine->Get(id));
+    Require(now.snapshot_sequence == 2 && now.neighbors.front().id != id &&
+            stored.version == 2 && stored.values == distant, "latest version visible after barrier");
 }
 
 void TestSearchGetShareAdmission() {
@@ -1263,6 +1313,42 @@ int RecoveryFaultChild(const char* index_path, NativeFault fault) {
     return 2;
 }
 
+maintenance_test::Event crash_event{};
+int CompactCrashChild(const char* path, bool after) {
+    auto options = Options();
+    options.compact_delta = true;
+    auto engine = std::get<0>(Engine::Open(path, options));
+    if (!HasReceipt(engine->Insert(kTailConfirmed, kFirstValues, {}), kTailConfirmed, 1)) return 2;
+    crash_event = after ? maintenance_test::Event::current_replaced : maintenance_test::Event::checkpoint_staged;
+    maintenance_test::observer = [](maintenance_test::Event event, std::chrono::steady_clock::time_point) noexcept {
+        if (event == crash_event) TerminateProcess(GetCurrentProcess(), 47);
+    };
+    static_cast<void>(engine->Checkpoint(std::chrono::seconds(5)));
+    return 3;
+}
+
+void TestCompactCrashes() {
+    for (bool after : {false, true}) for (bool enabled : {false, true}) {
+        auto fixture = Prepare("compact-kill");
+        auto code = RunTerminatingChild(fixture, after ? L"--kill-current" : L"--kill-staged");
+        Require(code == 47, "interrupted checkpoint child at exact boundary");
+        auto copy = fixture;
+        copy.index = fixture.root / "recovery";
+        std::filesystem::copy(fixture.index, copy.index, std::filesystem::copy_options::recursive);
+        auto options = Options();
+        options.compact_delta = enabled;
+        auto engine = OpenFixture(copy, options);
+        if (!engine) return;
+        const auto stats = std::get<EngineStats>(engine->Stats());
+        std::printf("kill after_current=%d reopen=%d exit=%lu seq=%llu checkpoint=%llu\n",
+                    after, enabled, code, stats.published_sequence, stats.checkpoint_sequence);
+        Require(stats.published_sequence == 1 && stats.checkpoint_sequence == (after ? 1u : 0u) &&
+                HasVector(*engine, kTailConfirmed, 1, kFirstValues), "WAL or CURRENT provides exact value");
+        Require(HasReceipt(engine->Insert(kTailContinued, kNextValues, {}), kTailContinued, 2),
+                "continuation follows confirmed prefix");
+    }
+}
+
 void TestCompleteUnrepliedFrameReplays() {
     auto fixture = Prepare("unreplied");
     Require(RunTerminatingChild(fixture, L"--unreplied-child") == kUnrepliedCrashExit,
@@ -1839,6 +1925,17 @@ void TestProcessCrashRecovery() {
 }  // namespace
 
 int main(int argc, char** argv) {
+    if (argc == 3 && (std::string_view(argv[1]) == "--kill-current" ||
+                      std::string_view(argv[1]) == "--kill-staged"))
+        return CompactCrashChild(argv[2], std::string_view(argv[1]) == "--kill-current");
+    if (argc == 2 && std::string_view(argv[1]) == "--compact") {
+        TestCompactCrashes();
+        TestCompactReaderBarrier();
+        TestWriteFaultsAtEngineBoundary();
+        TestCompleteUnrepliedFrameReplays();
+        std::printf("compact barrier and WAL faults: %d checks, %d failures\n", g_checks, g_failures);
+        return g_failures ? 1 : 0;
+    }
     if (argc == 2 && std::string_view(argv[1]) == "--query-budget") {
         TestDeltaSearchWorkspace();
         TestSearchGetShareAdmission();

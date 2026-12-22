@@ -113,6 +113,7 @@ struct EngineOptions {
     bool maintenance_settle_flush = true;
     std::chrono::milliseconds maintenance_interval{50};
     std::chrono::milliseconds group_commit_window{1};
+    bool compact_delta = false;
 };
 
 struct SearchOptions {
@@ -133,6 +134,8 @@ struct Neighbor {
 };
 
 struct QueryMetrics {
+    std::uint64_t disk_delta_rows = 0, scanned_rows = 0, scanned_segments = 0, graph_segments = 0;
+    std::uint64_t refine_demands = 0, version_demands = 0;
     std::uint64_t cache_hits = 0;
     std::uint64_t cache_misses = 0;
     std::uint64_t logical_block_demands = 0;
@@ -167,6 +170,11 @@ struct CheckpointReceipt {
 };
 
 struct EngineStats {
+    bool compact_delta = false;
+    std::uint64_t compact_bytes = 0, compact_peak = 0, compact_old_peak = 0,
+        compact_built = 0, compact_build_ns = 0, compact_refused = 0, compact_unsupported = 0,
+        compact_failed = 0, compact_cancelled = 0, compact_mismatch = 0, compact_bound = 0,
+        compact_cold_rows = 0;
     Sequence published_sequence = 0;
     Sequence checkpoint_sequence = 0;
     Generation view_generation = 0;

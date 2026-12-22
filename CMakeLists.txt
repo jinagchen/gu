@@ -13,7 +13,7 @@ target_compile_features(agent_io_index_contracts PRIVATE cxx_std_20)
 
 add_library(agent_io_index STATIC
     src/index/json.cpp src/index/digest.cpp src/index/format.cpp
-    src/index/manifest.cpp src/index/scratch.cpp src/index/adapter.cpp
+    src/index/manifest.cpp src/index/scratch.cpp src/index/adapter.cpp src/index/compact.cpp
     src/index/builder.cpp src/index/delta.cpp src/index/recovery.cpp
     src/index/graph.cpp src/index/diskann_import.cpp src/index/segment_writer.cpp src/index/publish.cpp)
 target_include_directories(agent_io_index PUBLIC include)
@@ -224,6 +224,9 @@ endif()
 set_tests_properties(index_json_numbers PROPERTIES TIMEOUT 30)
 add_test(NAME dynamic_engine COMMAND dynamic_engine_test)
 set_tests_properties(dynamic_engine PROPERTIES TIMEOUT 180)
+add_test(NAME compact_segments COMMAND maintenance_test --compact)
+add_test(NAME compact_barrier COMMAND dynamic_engine_test --compact)
+set_tests_properties(compact_segments compact_barrier PROPERTIES TIMEOUT 180)
 add_test(NAME maintenance COMMAND maintenance_test)
 set_tests_properties(maintenance PROPERTIES TIMEOUT 300)
 if(TARGET vector_build AND EXISTS "${AGENT_IO_TEST_PYTHON}")

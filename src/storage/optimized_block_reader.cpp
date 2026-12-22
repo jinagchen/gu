@@ -1,4 +1,5 @@
 #include "agent_io/optimized_storage.hpp"
+#include "../benchmark/observation.hpp"
 
 #include <algorithm>
 #include <condition_variable>
@@ -441,6 +442,13 @@ class Reader final : public OptimizedBlockReader {
                 item.pending->pins.splice(item.pending->pins.end(), pins, item.pin);
             }
         }
+        // On successful Dispatch every newly staged key completed exactly once,
+        // even if another waiter submitted it. Do not retain TLS in Pending.
+        auto* metric = observation::Current();
+        std::uint64_t fresh_bytes = 0;
+        const auto fresh = staged.size();
+        if (metric)
+            for (const auto& entry : staged) fresh_bytes += entry.first.byte_count;
         pending_.merge(staged);
         if (background_calls_) changed_.notify_all();
         struct Cleanup {
@@ -452,8 +460,18 @@ class Reader final : public OptimizedBlockReader {
                 reader.Detach(items);
             }
         } cleanup{*this, items, lock};
+        const auto dispatch_start = metric ? observation::Now() : 0;
         auto result = Dispatch(items, deadline, lock);
+        if (metric) metric->dispatch_ns += observation::Now() - dispatch_start;
         if (auto* error = std::get_if<Error>(&result)) return std::move(*error);
+        if (metric) {
+            std::uint64_t hits = 0;
+            for (const auto& item : items) hits += item.hit;
+            metric->hits += hits;
+            metric->shared += items.size() - hits - fresh;
+            metric->issued += fresh;
+            metric->bytes += fresh_bytes;
+        }
 
         if (!demand) return output;
         for (const auto& item : items) {

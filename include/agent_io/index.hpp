@@ -206,6 +206,7 @@ struct ExpansionRequest {
 };
 
 struct ExpansionResult {
+    std::uint64_t disk_delta_rows = 0, scanned_rows = 0, scanned_segments = 0, graph_segments = 0;
     std::vector<Candidate> candidates;
     // Successful demand acquisitions, including cache hits and shared reads.
     // Backend submissions and completed bytes belong to EngineStats only.

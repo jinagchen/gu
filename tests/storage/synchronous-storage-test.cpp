@@ -548,6 +548,17 @@ void CheckPrefetch(Fixture& fixture) {
     Require(stats.prefetch_submitted == 2 && stats.prefetch_consumed == 1 &&
         stats.prefetch_ready_at_demand == 1 && stats.peak_prefetch_reads == 1,
         "Prefetch statistics exceed actual admissions or use");
+    const auto context = std::make_shared<QueryReadState>();
+    const auto submitted = backend->Stats().io_reads_submitted;
+    auto mixed = std::async(std::launch::async, [&] {
+        QueryReadScope scope(context);
+        const std::array<BlockLocation, 3> batch{first, second, second};
+        return Take(reader->ReadBatch(batch, {ReadPriority::demand, deadline()}));
+    });
+    backend->Finish(false);
+    Require(mixed.get().size() == 3 && context->cache_hits == 1 && context->cache_misses == 2 &&
+            backend->Stats().io_reads_submitted == submitted + 1,
+            "one hit, one fresh key and one shared demand count as three logical acquisitions");
     Take(reader->Drain());
     std::puts("PASS: prefetch quota, sharing, timeout ownership, short completion and retry");
 }

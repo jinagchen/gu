@@ -12,6 +12,7 @@
 #include "../../src/engine/maintenance_test_hook.hpp"
 #include "../../src/index/builder.hpp"
 #include "../../src/index/delta.hpp"
+#include "../../src/index/compact.hpp"
 #include "../../src/index/digest.hpp"
 #include "../../src/index/digest_test_hook.hpp"
 #include "../../src/index/maintenance_cancellation.hpp"
@@ -46,6 +47,7 @@ namespace {
 
 using namespace agent_io;
 
+bool compact_cases = false;
 int g_checks = 0;
 int g_failures = 0;
 
@@ -165,6 +167,7 @@ Fixture Prepare(const std::string& name, std::uint32_t count = 384,
 
 EngineOptions Options(std::uint64_t delta_bytes = 8u << 20, bool maintenance = false) {
     EngineOptions options;
+    options.compact_delta = compact_cases;
     const std::uint64_t total = 96u << 20;
     const std::uint64_t cache = 8u << 20;
     const std::uint64_t metadata = 8u << 20;
@@ -2605,6 +2608,123 @@ void TestSustainedWriteRate() {
 // stream that pauses gets flushed even when it never reached the trigger. This
 // is the arms-on/arms-off comparison for it, on a workload small enough to be
 // decided by that rule alone.
+void TestCompactMixed() {
+    using namespace std::chrono_literals;
+    for (const auto dim : {8u, 128u, 384u}) {
+        auto fixture = Prepare("compact-mixed", 24, dim, 8);
+        auto options = Options();
+        options.resources.max_retained_delta_vectors = 512;
+        auto engine = OpenFixture(fixture, options);
+        if (!engine) return;
+        SearchOptions search;
+        search.k = 6;
+        search.candidate_limit = 12;
+        search.prefetch_blocks = 0;
+        std::vector<float> q(dim, 20.0f);
+        auto ask = [&]() { return std::get<SearchResult>(engine->Search(q, search)); };
+        auto initial = ask();
+        Require(!initial.metrics.scanned_rows && !initial.metrics.disk_delta_rows,
+                "no incremental rows at generation one");
+        std::printf("dim=%u hits=%llu misses=%llu refine=%llu versions=%llu\n", dim,
+                    initial.metrics.cache_hits, initial.metrics.cache_misses,
+                    initial.metrics.refine_demands, initial.metrics.version_demands);
+        Require(initial.metrics.logical_block_demands == 24 + 12 + 12 &&
+                initial.metrics.cache_hits == 24 && initial.metrics.cache_misses == 24 &&
+                initial.metrics.refine_demands == 12 && !initial.metrics.version_demands,
+                "24 seeds + 12 adjacency acquisitions + 12 reranks");
+        std::map<VectorId, std::pair<Sequence, std::vector<float>>> expected;
+        for (unsigned batch = 0; batch < 3; ++batch) {
+            for (unsigned i = 0; i < 20; ++i) {
+                auto v = q;
+                v[0] += static_cast<float>((i + batch) % 5);
+                const auto id = 10000 + (19 - i) + batch * 16;
+                auto ack = std::get<WriteReceipt>(engine->Upsert(id, v, {}));
+                expected[id] = {ack.sequence, v};
+            }
+            compact_test::fail_allocation = batch == 1;
+            const auto checkpoint = engine->Checkpoint(5s);
+            compact_test::fail_allocation = false;
+            Require(std::holds_alternative<CheckpointReceipt>(checkpoint), "optional failure permits publish");
+            auto got = ask();
+            Require(got.metrics.scanned_segments == (batch == 2 ? 2u : 1u) &&
+                    got.metrics.graph_segments == (batch ? 1u : 0u) &&
+                    got.metrics.disk_delta_rows == (batch+1)*20 && got.metrics.candidate_limit_reached,
+                    "shared segment stays compact, allocation failure is per segment");
+            std::vector<std::pair<double, VectorId>> truth;
+            for (const auto& [id, value] : expected)
+                truth.emplace_back(SquaredL2(value.second.data(), q.data(), dim), id);
+            std::sort(truth.begin(), truth.end());
+            Require(got.neighbors.size() == search.k, "full result despite truncation");
+            for (std::size_t j = 0; j < got.neighbors.size(); ++j) {
+                auto& item = got.neighbors[j];
+                Require(item.id == truth[j].second && item.squared_distance == truth[j].first &&
+                        item.version == expected.at(item.id).first && item.version <= got.snapshot_sequence,
+                        "independent latest-value top K with ties, reordered IDs and repeated updates");
+            }
+        }
+        auto stats = std::get<EngineStats>(engine->Stats());
+        Require(stats.compact_bound == 2 && stats.compact_failed == 1 &&
+                stats.compact_peak + stats.delta_resident_bytes <= options.memory.delta_bytes &&
+                stats.compact_old_peak > 0, "fault rollback and bounded coexistence");
+        engine.reset();
+        options.compact_delta = false;
+        engine = OpenFixture(fixture, options);
+        Require(ask().metrics.graph_segments == 3 && !std::get<EngineStats>(engine->Stats()).compact_built,
+                "off reopens without rebuilding");
+        engine.reset();
+        options.compact_delta = true;
+        options.memory.workspace_bytes += options.memory.delta_bytes - 512 * DeltaRecordBytes(dim);
+        options.memory.delta_bytes = 512 * DeltaRecordBytes(dim);
+        engine = OpenFixture(fixture, options);
+        Require(WaitFor([&] { return std::get<EngineStats>(engine->Stats()).compact_refused == 3; }, 5s)
+                && ask().metrics.graph_segments == 3, "all reservations denied, graph remains available");
+        engine.reset();
+        options = Options();
+        options.resources.max_retained_delta_vectors = 512;
+        engine = OpenFixture(fixture, options);
+        Require(WaitFor([&] { return std::get<EngineStats>(engine->Stats()).compact_bound == 3; }, 5s)
+                && ask().metrics.scanned_rows == 60, "cold reopen rebuilds all verified rows");
+    }
+}
+
+void TestCompactBudget() {
+    using namespace std::chrono_literals;
+    const auto f = Prepare("compact-charge", 7, 128, 4);
+    std::ifstream input(f.index / "manifests/manifest-1.json", std::ios::binary);
+    const std::string bytes{std::istreambuf_iterator<char>(input), {}};
+    const auto manifest = std::get<Manifest>(DecodeManifest(std::as_bytes(std::span(bytes))));
+    const auto& e = manifest.segments[0];
+    CompactKey key{manifest.instance_id, e.uuid, e.content_sha256, e.metadata.sha256,
+                   manifest.layout, e.node_count, manifest.block_bytes};
+    const auto charge = CompactCharge(key);
+    auto beyond = key;
+    ++beyond.rows;
+    Require(charge == 8192 && CompactCharge(beyond) == charge + 4096, "one extra row crosses page");
+    auto governor = std::get<0>(CreateResourceGovernor(Options(charge + kCompactScratch).memory));
+    const auto baseline = MemoryAccountedBytes(*governor);
+    CompactCounters counters;
+    std::atomic<bool> stop{};
+    const MaintenanceCancellation cancel{std::chrono::steady_clock::now() + 5s, stop};
+    const auto path = f.index / "segments" / FormatUuid(e.uuid);
+    Require(!BuildCompact(beyond, path, *governor, counters, cancel) && counters.refused == 1,
+            "one row too many denied before touching disk");
+    auto first = BuildCompact(key, path, *governor, counters, cancel);
+    Require(first && counters.peak == charge + kCompactScratch, "exact fit");
+    auto old = first;
+    first.reset();
+    Require(!BuildCompact(key, path, *governor, counters, cancel) && counters.resident == charge,
+            "old reference delays quota release");
+    old.reset();
+    stop = true;
+    Require(!BuildCompact(key, path, *governor, counters, cancel) && counters.cancelled == 1,
+            "cancelled optional build");
+    stop = false;
+    key.graph[0] ^= std::byte{1};
+    Require(!BuildCompact(key, path, *governor, counters, cancel) && counters.failed == 1,
+            "wrong replica digest cannot bind");
+    Require(!counters.resident && MemoryAccountedBytes(*governor) == baseline, "all charges returned");
+}
+
 void TestSettleRuleIsAblatable() {
     const EngineOptions on = PolicyOptions(8, 15, true, 0);
     const EngineOptions off = PolicyOptions(8, 15, false, 0);
@@ -2675,6 +2795,19 @@ int main(int argc, char** argv) {
         std::printf("case %-46s checks=%d failures=%d\n", name, g_checks - before,
                     g_failures - failed_before);
     };
+    if (argc == 2 && std::string_view(argv[1]) == "--compact") {
+        compact_cases = true;
+        run("CompactMixed", &TestCompactMixed);
+        run("CompactBudget", &TestCompactBudget);
+        run("HiddenReplacement", &TestCheckpointHidesUnrecalledReplacement);
+        run("PublishBoundaries", &TestCheckpointPublicationFailureBoundaries);
+        run("StagedTimeout", &TestCheckpointTimesOutWhileStaged);
+        run("CurrentReplaced", &TestCheckpointFinishesAfterCurrentReplacement);
+        run("Reclaim", &TestReclamationRetriesAfterSharingViolation);
+        run("MergeRestart", &TestMergeSurvivesRestart);
+        run("MergeTruth", &TestQueriesStayExactAfterMerge);
+        return g_failures ? 1 : 0;
+    }
     if (argc == 2 && std::string_view(argv[1]) == "--segment-reuse") {
         run("CheckpointReusesVerifiedSegments", &TestCheckpointReusesVerifiedSegments);
         run("SegmentReuseRequiresIdentityAndFingerprints", &TestSegmentReuseRequiresIdentityAndFingerprints);

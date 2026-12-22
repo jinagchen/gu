@@ -1,4 +1,6 @@
 #include "agent_io/engine.hpp"
+#include "../index/compact.hpp"
+#include "../benchmark/observation.hpp"
 #include "agent_io/optimized_storage.hpp"
 #include "agent_io/storage.hpp"
 
@@ -192,6 +194,7 @@ struct Engine::Impl {
     std::shared_ptr<FileRegistry> registry;
     std::shared_ptr<MeteredReadBackend> backend;
     std::shared_ptr<OptimizedBlockReader> reader;
+    CompactCounters compact;
     std::unique_ptr<IndexAdapter> adapter;
     VectorAccess* access = nullptr;
     ReadView view;
@@ -464,6 +467,17 @@ struct Engine::Impl {
         return active_segments >= kMaxManifestSegments ||
                on_disk + 2 > options.resources.max_disk_segments;
     }
+    void ObserveSegments(std::uint64_t rows) const noexcept {
+        if (auto* event = observation::active) {
+            event->seq = published_sequence;
+            event->checkpoint = manifest.checkpoint_sequence;
+            event->pending = recycle_pending.load();
+            event->input = rows;
+            event->count = manifest.segment_count;
+            for (unsigned i = 0; i < manifest.segment_count; ++i)
+                event->rows[i] = manifest.segments[i].node_count;
+        }
+    }
     // Flushes the published delta prefix into a new segment and switches the
     // generation. Safe to call concurrently with readers; writers wait.
     Result<CheckpointReceipt> RunCheckpoint(MaintenanceClock::time_point deadline);
@@ -473,7 +487,7 @@ struct Engine::Impl {
     Result<Success> RunCompactionLocked(const MaintenanceCancellation& cancellation);
     Result<Success> RotateWalAfter(Sequence sequence);
     Result<Success> AdoptPublished(OpenedIndex&& opened);
-    Result<Success> PublishAndAdopt(const Manifest& next,
+    Result<Success> PublishAndAdopt(const Manifest& next, CompactPtr replica,
                                   const std::filesystem::path& staged_segment,
                                   const MaintenanceCancellation& cancellation);
     // Reads every row of every segment, keeping the newest version per ID.
@@ -493,6 +507,7 @@ struct Engine::Impl {
     };
     std::uint64_t MaintenanceRowLimit() const noexcept;
     Result<std::shared_ptr<const BudgetReservation>> ReserveMaintenance(std::uint64_t rows);
+    void RebuildCompact() noexcept;
     void MaintenanceLoop();
 };
 
@@ -605,7 +620,7 @@ Result<Success> Engine::Impl::AdoptPublished(OpenedIndex&& opened) {
     return Success{};
 }
 
-Result<Success> Engine::Impl::PublishAndAdopt(const Manifest& next,
+Result<Success> Engine::Impl::PublishAndAdopt(const Manifest& next, CompactPtr replica,
                                             const std::filesystem::path& staged_segment,
                                             const MaintenanceCancellation& cancellation) {
     const auto stop_for_recovery = [this, &next](const Error& error) {
@@ -617,6 +632,7 @@ Result<Success> Engine::Impl::PublishAndAdopt(const Manifest& next,
     bool replacement_attempted = false;
     try {
         const auto published = PublishManifest(directory, next, cancellation, &replacement_attempted);
+        observation::Step(observation::versions);  // Reopen/adopt for maintenance.
         if (const auto* error = std::get_if<Error>(&published)) {
             if (error->code == ErrorCode::recovery_required) return stop_for_recovery(*error);
             replacement_attempted = false; // The previous CURRENT was verified or never replaced.
@@ -629,6 +645,17 @@ Result<Success> Engine::Impl::PublishAndAdopt(const Manifest& next,
         auto opened = OpenIndexDirectory(directory, reader, registry, options.block_bytes,
                                          options.max_inflight_reads, &previous);
         if (const auto* error = std::get_if<Error>(&opened)) return stop_for_recovery(*error);
+        if (replica) {
+            auto& verified = std::get<OpenedIndex>(opened);
+            const auto& expected = next.segments[next.segment_count - 1];
+            replica->segment = expected.id;
+            replica->generation = expected.generation;
+            if (verified.manifest.generation == next.generation && verified.manifest.segment_count)
+                BindCompact(*verified.adapter, verified.manifest,
+                            verified.manifest.segments[verified.manifest.segment_count - 1],
+                            std::move(replica), compact);
+            else ++compact.mismatch;
+        }
         const auto adopted = AdoptPublished(std::get<OpenedIndex>(std::move(opened)));
         if (const auto* error = std::get_if<Error>(&adopted)) return stop_for_recovery(*error);
         return Success{};
@@ -790,6 +817,7 @@ Result<std::shared_ptr<const BudgetReservation>> Engine::Impl::ReserveMaintenanc
         return Failure(ErrorCode::resource_exhausted,
                        "Maintenance output exceeds the configured workspace budget");
     const auto estimate = kMaintenanceFixedBytes + rows * MaintenanceBytesPerRow(manifest);
+    if (observation::active) observation::active->requested = estimate;
     const auto disk_per_row = std::uint64_t{manifest.layout.row_bytes} + kVersionRecordBytes;
     const auto disk_bytes = kMaintenanceFixedBytes + rows * disk_per_row;
     std::error_code disk_error;
@@ -810,6 +838,7 @@ Result<std::shared_ptr<const BudgetReservation>> Engine::Impl::ReserveMaintenanc
         return Failure(ErrorCode::resource_exhausted,
                        "Maintenance workspace is unavailable under the active budget");
     maintenance_peak.store((std::max)(maintenance_peak.load(), estimate));
+    if (observation::active) observation::active->granted = estimate;
     return reservation;
 }
 
@@ -844,6 +873,8 @@ Result<CheckpointReceipt> Engine::Impl::RunCheckpoint(MaintenanceClock::time_poi
     if (auto error = cancellation.Check(waiting)) return *error;
     if (!maintenance_guard.owns_lock()) return Failure(ErrorCode::deadline_exceeded, waiting);
     maintenance_test::Observe(maintenance_test::Event::checkpoint_started, deadline);
+    std::optional<observation::Scope> observed;
+    if (observation::enabled) observed.emplace("checkpoint");
     RecycleDue(4);
     if (auto error = cancellation.Check()) return *error;
     const auto restored = SwitchMaintenanceBudget(BudgetMode::query);
@@ -859,6 +890,14 @@ Result<CheckpointReceipt> Engine::Impl::RunCheckpoint(MaintenanceClock::time_poi
     if (const auto* error = std::get_if<Error>(&result); error && error->code != ErrorCode::closed)
         RecordMaintenanceFailure(*error);
     RecycleDue(4);
+    if (observed) {
+        if (auto* issue = std::get_if<Error>(&result)) {
+            if (issue->code == ErrorCode::closed && stopping.load()) observed->event.reason = "closed";
+            else observed->Failure(issue->message);
+        }
+        observed->event.retired = recycle_pending.load();
+        observed->event.reclaimed = segments_reclaimed;
+    }
     return result;
 }
 
@@ -885,6 +924,7 @@ Result<CheckpointReceipt> Engine::Impl::RunCheckpointLocked(
                            "This index has no delta budget; there is nothing to checkpoint");
         target = published_sequence;
         frozen = delta->CommittedCount();
+        ObserveSegments(frozen);
         captured_new = pending_new_ids;
         if (frozen == 0) {
             CheckpointReceipt receipt;
@@ -973,6 +1013,12 @@ Result<CheckpointReceipt> Engine::Impl::RunCheckpointLocked(
         DiscardStaging(staging);
         return Failure(ErrorCode::io_error, "Cannot create the segments directory");
     }
+    CompactPtr replica;
+    if (options.compact_delta) {
+        const CompactKey key{manifest.instance_id, artifact.uuid, artifact.graph_sha256,
+                             artifact.metadata_sha256, layout, artifact.node_count, block_bytes};
+        replica = BuildCompact(key, staging, *governor, compact, cancellation);
+    }
     const auto segment_directory = segments_directory / FormatUuid(artifact.uuid);
     if (auto error = cancellation.Check()) {
         DiscardStaging(staging);
@@ -985,6 +1031,7 @@ Result<CheckpointReceipt> Engine::Impl::RunCheckpointLocked(
     }
 
     constexpr auto waiting = "Checkpoint timed out waiting to publish";
+    observation::Step(observation::lock);
     if (auto error = cancellation.Check(waiting)) {
         DiscardStaging(segment_directory);
         return *error;
@@ -1041,7 +1088,8 @@ Result<CheckpointReceipt> Engine::Impl::RunCheckpointLocked(
     entry.metadata.sha256 = artifact.metadata_sha256;
     next.segment_count = manifest.segment_count + 1;
 
-    const auto adopted = PublishAndAdopt(next, segment_directory, cancellation);
+    observation::Step(observation::publish);
+    const auto adopted = PublishAndAdopt(next, std::move(replica), segment_directory, cancellation);
     if (const auto* error = std::get_if<Error>(&adopted)) return *error;
     static_cast<void>(delta->RetirePrefix(frozen));
     pending_new_ids -= pending_new_ids > captured_new ? captured_new : pending_new_ids;
@@ -1051,6 +1099,10 @@ Result<CheckpointReceipt> Engine::Impl::RunCheckpointLocked(
     last_checkpoint_captured_rows = frozen;
     last_checkpoint_output_rows = artifact.node_count;
     last_checkpoint_stage_ns = static_cast<std::uint64_t>(stage_ns);
+    if (auto* event = observation::active) {
+        event->stage = last_checkpoint_stage_ns;
+        event->output = artifact.node_count;
+    }
     CheckpointReceipt receipt;
     receipt.target_sequence = target;
     receipt.checkpoint_sequence = manifest.checkpoint_sequence;
@@ -1069,6 +1121,8 @@ Result<Success> Engine::Impl::RunCompaction(MaintenanceClock::time_point deadlin
     if (auto error = cancellation.Check(waiting)) return *error;
     if (!maintenance_guard.owns_lock()) return Failure(ErrorCode::deadline_exceeded, waiting);
     maintenance_test::Observe(maintenance_test::Event::compaction_started, deadline);
+    std::optional<observation::Scope> observed;
+    if (observation::enabled) observed.emplace("merge");
     RecycleDue(4);
     if (auto error = cancellation.Check()) return *error;
     const auto restored = SwitchMaintenanceBudget(BudgetMode::query);
@@ -1076,6 +1130,14 @@ Result<Success> Engine::Impl::RunCompaction(MaintenanceClock::time_point deadlin
     const RestoreQueryBudget restore{*this};
     auto result = RunCompactionLocked(cancellation);
     RecycleDue(4);
+    if (observed) {
+        if (auto* issue = std::get_if<Error>(&result)) {
+            if (issue->code == ErrorCode::closed && stopping.load()) observed->event.reason = "closed";
+            else observed->Failure(issue->message);
+        }
+        observed->event.retired = recycle_pending.load();
+        observed->event.reclaimed = segments_reclaimed;
+    }
     return result;
 }
 
@@ -1100,6 +1162,7 @@ Result<Success> Engine::Impl::RunCompactionLocked(const MaintenanceCancellation&
         if (!guard.owns_lock()) return Failure(ErrorCode::deadline_exceeded, waiting);
         if (recovery_required) return Error{ErrorCode::recovery_required, recovery_message};
         if (manifest.segment_count < 2) return Success{};
+        ObserveSegments(0);
         const auto retiring = recycle_pending.load();
         const auto on_disk = manifest.segment_count + retiring;
         // Existing indexes can already have every FORMAT-1 slot occupied.
@@ -1141,12 +1204,19 @@ Result<Success> Engine::Impl::RunCompactionLocked(const MaintenanceCancellation&
         }
         std::uint64_t rows = 0;
         for (const auto index : eligible) rows += manifest.segments[index].node_count;
+        if (auto* event = observation::active) {
+            event->input = rows;
+            event->requested = kMaintenanceFixedBytes + rows * MaintenanceBytesPerRow(manifest);
+        }
         if (options.preserve_base_on_merge &&
             (rows > MaintenanceRowLimit() ||
              rows > kMaxAdjacencyWork / manifest.dimension / rows)) {
             // At the soft target we can still checkpoint another run. A newly
             // published run may form a pair that fits with one of these runs.
-            if (!CheckpointNeedsMerge(manifest.segment_count)) return Success{};
+            if (!CheckpointNeedsMerge(manifest.segment_count)) {
+                if (observation::active) observation::active->reason = "soft_defer";
+                return Success{};
+            }
             return Failure(ErrorCode::resource_exhausted,
                            "No eligible segment pair fits the maintenance budget");
         }
@@ -1180,6 +1250,7 @@ Result<Success> Engine::Impl::RunCompactionLocked(const MaintenanceCancellation&
     }
     // The maintenance lock prevents another publication from dropping the
     // source adapter and its file leases while this scan runs.
+    observation::Step(observation::background);
     auto read = ReadAllRows(*source, source_view, materialized, workspace->Charge().bytes,
                            cancellation);
     if (const auto* error = std::get_if<Error>(&read)) return *error;
@@ -1217,6 +1288,12 @@ Result<Success> Engine::Impl::RunCompactionLocked(const MaintenanceCancellation&
         DiscardStaging(staging);
         return Failure(ErrorCode::io_error, "Cannot create the segments directory");
     }
+    CompactPtr replica;
+    if (options.compact_delta) {
+        const CompactKey key{manifest.instance_id, artifact.uuid, artifact.graph_sha256,
+                             artifact.metadata_sha256, layout, artifact.node_count, block_bytes};
+        replica = BuildCompact(key, staging, *governor, compact, cancellation);
+    }
     const auto segment_directory = segments_directory / FormatUuid(artifact.uuid);
     if (auto error = cancellation.Check()) {
         DiscardStaging(staging);
@@ -1229,6 +1306,7 @@ Result<Success> Engine::Impl::RunCompactionLocked(const MaintenanceCancellation&
     }
 
     constexpr auto waiting = "Compaction timed out waiting to publish";
+    observation::Step(observation::lock);
     if (auto error = cancellation.Check(waiting)) {
         DiscardStaging(segment_directory);
         return *error;
@@ -1288,7 +1366,8 @@ Result<Success> Engine::Impl::RunCompactionLocked(const MaintenanceCancellation&
     entry.metadata.sha256 = artifact.metadata_sha256;
     next.segment_count = remaining + 1;
 
-    const auto adopted = PublishAndAdopt(next, segment_directory, cancellation);
+    observation::Step(observation::publish);
+    const auto adopted = PublishAndAdopt(next, std::move(replica), segment_directory, cancellation);
     if (const auto* error = std::get_if<Error>(&adopted)) return *error;
     PublishView();
     merge_bytes_written += artifact.staged_bytes;
@@ -1297,6 +1376,10 @@ Result<Success> Engine::Impl::RunCompactionLocked(const MaintenanceCancellation&
     last_merge_output_rows = artifact.node_count;
     last_merge_input_graph_bytes = input_graph_bytes;
     last_merge_stage_ns = static_cast<std::uint64_t>(stage_ns);
+    if (auto* event = observation::active) {
+        event->stage = last_merge_stage_ns;
+        event->output = artifact.node_count;
+    }
     for (const auto& stale : superseded) QueueRecycle(stale.path, stale.graph_bytes);
     // Order matters: the new generation is live before its predecessor's files
     // are retired, and only a retired file can have its directory removed.
@@ -1305,6 +1388,42 @@ Result<Success> Engine::Impl::RunCompactionLocked(const MaintenanceCancellation&
     guard.unlock();
     RecycleDue(8);
     return Success{};
+}
+
+void Engine::Impl::RebuildCompact() noexcept try {
+    // Serialize with every publisher. Readers continue on verified graph leases
+    // until a complete replica is ready. Never wait for a reader while scanning.
+    const auto deadline = MaintenanceClock::now() + std::chrono::seconds(30);
+    const MaintenanceCancellation cancel{deadline, stopping};
+    const std::unique_lock serial(maintenance_mutex, deadline);
+    if (!serial.owns_lock()) { ++compact.cancelled; return; }
+    std::array<const ManifestEntry*, kMaxManifestSegments> order{};
+    std::size_t n = 0;
+    for (unsigned i = 0; i < manifest.segment_count; ++i)
+        if (manifest.segments[i].kind != SegmentKind::base) order[n++] = &manifest.segments[i];
+    std::sort(order.begin(), order.begin() + n, [](auto a, auto b) {
+        return a->node_count == b->node_count ? a->id < b->id : a->node_count < b->node_count;
+    });
+    std::uint64_t remaining = 16384;
+    for (std::size_t i = 0; i < n; ++i) {
+        if (cancel.Check()) { ++compact.cancelled; break; }
+        const auto& e = *order[i];
+        if (e.node_count > remaining) { ++compact.unsupported; continue; }
+        remaining -= e.node_count;
+        const CompactKey key{manifest.instance_id, e.uuid, e.content_sha256, e.metadata.sha256,
+                             manifest.layout, e.node_count, manifest.block_bytes};
+        auto rows = BuildCompact(key, directory / "segments" / FormatUuid(e.uuid),
+                                 *governor, compact, cancel);
+        if (!rows) continue;
+        rows->segment = e.id;
+        rows->generation = e.generation;
+        std::unique_lock guard(mutex, deadline);
+        if (!guard.owns_lock() || cancel.Check()) { ++compact.cancelled; break; }
+        BindCompact(*adapter, manifest, e, std::move(rows), compact);
+        compact.cold_rows += e.node_count;
+    }
+} catch (...) {
+    ++compact.failed;
 }
 
 void Engine::Impl::MaintenanceLoop() {
@@ -1624,9 +1743,14 @@ Result<std::unique_ptr<Engine>> Engine::Open(const std::filesystem::path& direct
     // Maintenance is opt-in: without rebuild_memory the caller has not declared
     // the workspace a checkpoint or merge would need, so nothing runs behind
     // their back. Checkpoint() still works when called explicitly.
-    if (engine->impl_->MaintenanceEnabled()) {
-        Engine::Impl* worker = engine->impl_.get();
-        worker->maintenance = std::thread([worker] { worker->MaintenanceLoop(); });
+    auto* worker = engine->impl_.get();
+    const bool automatic = worker->MaintenanceEnabled();
+    const bool cold = options.compact_delta && worker->manifest.checkpoint_sequence != 0;
+    if (automatic || cold) {
+        worker->maintenance = std::thread([worker, automatic, cold] {
+            if (cold) worker->RebuildCompact();
+            if (automatic) worker->MaintenanceLoop();
+        });
     }
     return engine;
 } catch (...) {
@@ -1670,7 +1794,9 @@ Result<WriteReceipt> Engine::Impl::ApplyWrite(WalOperation operation, VectorId i
         }
     } pending_guard{*this};
 
+    observation::Step(observation::lock);
     std::unique_lock guard(mutex, deadline);
+    observation::Step(observation::admission);
     if (!guard.owns_lock())
         return Failure(ErrorCode::deadline_exceeded, "Write timed out waiting for the view");
     if (stopping.load()) return Failure(ErrorCode::closed, "Engine is closing");
@@ -1683,7 +1809,9 @@ Result<WriteReceipt> Engine::Impl::ApplyWrite(WalOperation operation, VectorId i
 
     std::lock_guard<std::mutex> publication(publication_mutex);
 
+    observation::Step(observation::versions);
     const auto existing = VisibleVersion(id, published_sequence);
+    observation::Step(observation::admission);
     if (const auto* error = std::get_if<Error>(&existing)) return *error;
     const bool existed = std::get<std::optional<Sequence>>(existing).has_value();
     if (operation == WalOperation::insert && existed)
@@ -1750,6 +1878,7 @@ Result<WriteReceipt> Engine::Impl::ApplyWrite(WalOperation operation, VectorId i
         }
 
         append_started = true;
+        observation::Step(observation::append);
         auto appended = wal->Append(frame);
         if (auto* error = std::get_if<Error>(&appended)) {
             // The writer promised not to write again after a failed append. The slot
@@ -1761,6 +1890,7 @@ Result<WriteReceipt> Engine::Impl::ApplyWrite(WalOperation operation, VectorId i
             return *error;
         }
 
+        observation::Step(observation::sync);
         auto synced = wal->Sync();
         if (auto* error = std::get_if<Error>(&synced)) {
             // Sync failed: the record may already be on disk. The slot stays
@@ -1775,6 +1905,7 @@ Result<WriteReceipt> Engine::Impl::ApplyWrite(WalOperation operation, VectorId i
         }
 
         slot_guard.rollback = false;
+        observation::Step(observation::publish);
         wal_file_bytes += frame_bytes;
         wal_bytes_written += frame_bytes;
         logical_update_bytes += static_cast<std::uint64_t>(values.size()) * sizeof(float);
@@ -1824,7 +1955,9 @@ Result<SearchResult> Engine::Search(std::span<const float> query,
         return Failure(ErrorCode::invalid_argument, "Query prefetch exceeds the engine cap");
 
     const auto deadline = started + options.timeout;
+    observation::Step(observation::lock);
     std::shared_lock guard(impl.mutex, deadline);
+    observation::Step(observation::admission);
     if (!guard.owns_lock() || std::chrono::steady_clock::now() >= deadline)
         return Failure(ErrorCode::deadline_exceeded, "Search timed out waiting for the view");
     if (query.size() != impl.manifest.dimension)
@@ -1886,6 +2019,8 @@ Result<SearchResult> Engine::Search(std::span<const float> query,
     if (const auto* error = std::get_if<Error>(&plan)) return *error;
 
     const auto reserved = impl.ReserveQueryWorkspace(*query_reads, std::get<ScratchPlan>(plan).total_bytes);
+    if (observation::active)
+        observation::active->workspace = std::get<ScratchPlan>(plan).total_bytes + kQueryStateBytes;
     if (const auto* error = std::get_if<Error>(&reserved)) return *error;
     if (impl.options.io_backend == IoBackend::windows_iocp &&
         impl.options.cache_policy == CachePolicy::clock && impl.options.memory.cache_bytes)
@@ -1901,9 +2036,17 @@ Result<SearchResult> Engine::Search(std::span<const float> query,
         auto expanded = impl.adapter->Expand(request);
         if (const auto* error = std::get_if<Error>(&expanded)) return *error;
         const auto& expansion = std::get<ExpansionResult>(expanded);
+        result.metrics.disk_delta_rows = expansion.disk_delta_rows;
+        result.metrics.scanned_rows = expansion.scanned_rows;
+        result.metrics.scanned_segments = expansion.scanned_segments;
+        result.metrics.graph_segments = expansion.graph_segments;
         candidate_limit_reached = expansion.candidate_limit_reached;
         const RefinementRequest refine_request{expansion.candidates, query, lease, budget, deadline};
-        return impl.adapter->Refine(refine_request);
+        observation::Step(observation::refine);
+        const auto before = query_reads->cache_hits + query_reads->cache_misses;
+        auto exact = impl.adapter->Refine(refine_request);
+        result.metrics.refine_demands = query_reads->cache_hits + query_reads->cache_misses - before;
+        return exact;
     }();
     if (const auto* error = std::get_if<Error>(&refined)) return *error;
     const auto& candidates = std::get<std::vector<Candidate>>(refined);
@@ -1927,6 +2070,7 @@ Result<SearchResult> Engine::Search(std::span<const float> query,
         if (!candidate.exact_distance.has_value()) continue;
         append(candidate.id, candidate.version, *candidate.exact_distance, candidate.segment);
     }
+    observation::Step(observation::delta);
     // Keep the newest row even when its vector moved farther from the query.
     for (std::uint32_t index = 0; index < delta_pin.committed_prefix; ++index) {
         if (index % 128 == 0 && std::chrono::steady_clock::now() >= deadline)
@@ -1954,6 +2098,8 @@ Result<SearchResult> Engine::Search(std::span<const float> query,
             return left.neighbor.squared_distance < right.neighbor.squared_distance;
         return left.neighbor.id < right.neighbor.id;
     });
+    observation::Step(observation::versions);
+    const auto before_versions = query_reads->cache_hits + query_reads->cache_misses;
     result.neighbors.reserve(static_cast<std::size_t>(required));
     for (const auto& row : std::span(first, unique_end)) {
         if (result.neighbors.size() == required) break;
@@ -1984,6 +2130,7 @@ Result<SearchResult> Engine::Search(std::span<const float> query,
     result.metrics.cache_hits = query_reads->cache_hits;
     result.metrics.cache_misses = query_reads->cache_misses;
     result.metrics.logical_block_demands = result.metrics.cache_hits + result.metrics.cache_misses;
+    result.metrics.version_demands = result.metrics.logical_block_demands - before_versions;
     result.metrics.delta_records_scanned = delta_pin.committed_prefix;
     result.metrics.candidate_limit_reached = candidate_limit_reached;
     result.metrics.elapsed_ns = static_cast<std::uint64_t>(
@@ -2119,6 +2266,19 @@ Result<EngineStats> Engine::Stats() const try {
         stats.rebuild_budget_active = impl.governor->Mode() == BudgetMode::rebuild;
     }
     stats.delta_resident_bytes = impl.delta_resident_bytes;
+    stats.compact_delta = impl.options.compact_delta;
+    stats.compact_bytes = impl.compact.resident;
+    stats.compact_peak = impl.compact.peak;
+    stats.compact_old_peak = impl.compact.old_peak;
+    stats.compact_built = impl.compact.built;
+    stats.compact_build_ns = impl.compact.build_ns;
+    stats.compact_refused = impl.compact.refused;
+    stats.compact_failed = impl.compact.failed;
+    stats.compact_unsupported = impl.compact.unsupported;
+    stats.compact_cancelled = impl.compact.cancelled;
+    stats.compact_mismatch = impl.compact.mismatch;
+    stats.compact_bound = impl.compact.bound;
+    stats.compact_cold_rows = impl.compact.cold_rows;
     stats.retired_pinned_bytes = 0;
     if (impl.backend) {
         const auto counters = impl.backend->Stats();

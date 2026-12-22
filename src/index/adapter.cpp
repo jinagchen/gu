@@ -1,4 +1,6 @@
 #include "reader.hpp"
+#include "compact.hpp"
+#include "../benchmark/observation.hpp"
 
 #include "digest.hpp"
 #include "search_scratch.hpp"
@@ -150,6 +152,7 @@ private:
 };
 
 struct SegmentState {
+    std::shared_ptr<const CompactRows> compact;
     SegmentDescriptor descriptor;
     SegmentMetadata metadata;
     std::shared_ptr<const FileLease> graph;
@@ -196,6 +199,21 @@ public:
         : geometry_(geometry), segments_(std::move(segments)), reader_(std::move(reader)),
           max_batch_blocks_(max_batch_blocks), source_directory_(std::move(source_directory)),
           registry_(std::move(registry)) {}
+
+    bool Bind(const Manifest& manifest, const ManifestEntry& entry, CompactPtr rows) noexcept {
+        if (!rows || !rows->key.Matches(manifest, entry) || entry.id != rows->segment ||
+            entry.generation != rows->generation) return false;
+        for (auto& state : segments_) {
+            const auto& d = state.descriptor;
+            if (d.id == entry.id && d.generation == entry.generation && d.kind == entry.kind &&
+                d.node_count == entry.node_count && d.content_sha256 == entry.content_sha256 &&
+                state.metadata.uuid == entry.uuid && !state.compact) {
+                state.compact = std::move(rows);
+                return true;
+            }
+        }
+        return false;
+    }
 
     Result<IndexGeometry> Geometry() const override { return geometry_; }
 
@@ -247,7 +265,18 @@ public:
             for (std::uint32_t index = 0; index < request.view.view.segment_count; ++index)
                 visible = visible || request.view.view.segments[index].id == state.descriptor.id;
             if (!visible) continue;
-            auto scored = SearchSegment(state, query, request, result);
+            observation::Step(state.descriptor.kind == SegmentKind::base ?
+                              observation::base : observation::incremental);
+            const auto* compact = state.compact.get();
+            if (state.descriptor.kind != SegmentKind::base) {
+                result.disk_delta_rows += state.descriptor.node_count;
+                if (compact) {
+                    result.scanned_rows += compact->key.rows;
+                    ++result.scanned_segments;
+                } else ++result.graph_segments;
+            }
+            auto scored = compact ? Scan(*compact, request, result) :
+                                    SearchSegment(state, query, request, result);
             if (const auto* error = std::get_if<Error>(&scored)) return *error;
             auto candidates = std::get<std::vector<Scored>>(std::move(scored));
             if (candidates.size() > request.budget.per_segment_limit) {
@@ -496,6 +525,39 @@ private:
         return DecodeNodeRow(scratch.row, layout, geometry_.dimension, scratch.values);
     }
 
+    static Result<std::vector<Scored>> Scan(const CompactRows& rows,
+                                             const ExpansionRequest& request,
+                                             ExpansionResult& result) {
+        const auto earlier = [](const Scored& a, const Scored& b) {
+            return a.distance != b.distance ? a.distance < b.distance : a.id < b.id;
+        };
+        const auto limit = (std::min)(request.budget.per_segment_limit, request.budget.total_limit);
+        if (!limit) return Invalid("Empty segment budget");
+        std::vector<Scored> best;
+        best.reserve(limit);
+        for (std::uint32_t node = 0; node < rows.key.rows; ++node) {
+            if (node % 64 == 0 && std::chrono::steady_clock::now() >= request.deadline)
+                return Error{ErrorCode::deadline_exceeded, "Compact scan timed out"};
+            const auto& tag = rows.tags[node];
+            if (tag.version > request.view.view.snapshot_sequence) continue;
+            const auto dim = rows.key.layout.dimension;
+            const auto d = SquaredL2(request.query.data(), rows.vectors + node * dim, dim);
+            const Scored item{d, tag.id, tag.version, node};
+            if (best.size() == limit) {
+                result.candidate_limit_reached = true;
+                if (!earlier(item, best.front())) continue;
+                std::pop_heap(best.begin(), best.end(), earlier);
+                best.pop_back();
+            }
+            best.push_back(item);
+            std::push_heap(best.begin(), best.end(), earlier);
+        }
+        std::sort_heap(best.begin(), best.end(), earlier);
+        if (std::chrono::steady_clock::now() >= request.deadline)
+            return Error{ErrorCode::deadline_exceeded, "Compact scan timed out"};
+        return best;
+    }
+
     Result<std::vector<Scored>> SearchSegment(const SegmentState& state, const float* query,
                                              const ExpansionRequest& request,
                                              ExpansionResult& counters) {
@@ -682,6 +744,13 @@ private:
 };
 
 }  // namespace
+
+void BindCompact(IndexAdapter& adapter, const Manifest& manifest, const ManifestEntry& entry,
+                 CompactPtr rows, CompactCounters& counters) noexcept {
+    auto* graph = dynamic_cast<GraphAdapter*>(&adapter);
+    if (graph && graph->Bind(manifest, entry, std::move(rows))) ++counters.bound;
+    else ++counters.mismatch;
+}
 
 Result<OpenedIndex> OpenIndexDirectory(const std::filesystem::path& directory,
                                        std::shared_ptr<BlockReader> reader,
