@@ -1,0 +1,26 @@
+{
+  "time": "2026-12-20T13:37:11.299729+08:00",
+  "script": "c16c53e28f8d78af2c228b9673d427e001d32b2aac7588354557d6ef807be018",
+  "results": [
+    {
+      "case": "generation",
+      "expected": "generation or settings drift",
+      "actual": "generation or settings drift"
+    },
+    {
+      "case": "switch",
+      "expected": "compact switch mismatch",
+      "actual": "compact switch mismatch"
+    },
+    {
+      "case": "source",
+      "expected": "wrong graph provenance",
+      "actual": "wrong graph provenance"
+    },
+    {
+      "case": "maintenance",
+      "expected": "unsafe failure",
+      "actual": "unsafe failure: inspect raw issues"
+    }
+  ]
+}

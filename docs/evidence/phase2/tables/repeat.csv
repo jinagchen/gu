@@ -1,0 +1,3 @@
+﻿group,metric,median_gain,worst_gain,control_range,threshold,negative_pairs,passes
+short,blocks,0.30625047762554913,0.30619049333119974,0.00013549946979776316,0.2,,
+short,p99,0.28749560364640747,-4.72680717901775,0.6767807277446376,0.1,sa2/sb2,
