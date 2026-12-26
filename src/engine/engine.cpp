@@ -214,6 +214,7 @@ struct Engine::Impl {
 
     // --- stage 6: durable writes ---------------------------------------
     std::filesystem::path wal_directory;
+    WalRecoveryLimits recovery_limits;
     std::unique_ptr<DeltaLayer> delta;
     std::unique_ptr<WalWriter> wal;
     // Serialises publication: a write reserves a slot, appends, syncs, and only
@@ -416,16 +417,31 @@ struct Engine::Impl {
         return {};
     }
 
-    // True when the ID already has a row in a published segment, i.e. the
-    // manifest's live count already includes it. Recovery needs this to tell a
-    // genuinely new ID from an overwrite of a vector that was there all along.
-    Result<bool> ExistsInBase(VectorId id) {
+    // Use the already budgeted delta as the replay prefix, not a second ID set.
+    Result<bool> ExistsForReplay(VectorId id) {
+        for (auto count = delta->CommittedCount(); count > 0; --count)
+            if (delta->IdAt(count - 1) == id) return true;
         for (std::uint32_t index = 0; index < view.segment_count; ++index) {
             const auto found = access->FindId(view.segments[index].id, id);
             if (const auto* error = std::get_if<Error>(&found)) return *error;
             if (std::get<std::optional<VersionDirectoryEntry>>(found).has_value()) return true;
         }
         return false;
+    }
+
+    Result<Success> Replay(const WalRecord& record) {
+        const auto exists = ExistsForReplay(record.id);
+        if (const auto* error = std::get_if<Error>(&exists)) return *error;
+        if (record.operation == WalOperation::insert && std::get<bool>(exists))
+            return Failure(ErrorCode::corruption, "WAL insert reuses an existing vector ID");
+        const auto restored = delta->RestoreRecord(record.id, record.sequence, record.values);
+        if (const auto* error = std::get_if<Error>(&restored)) return *error;
+        if (!std::get<bool>(exists)) {
+            ++live_count;
+            ++pending_new_ids;
+        }
+        logical_update_bytes += record.values.size_bytes();
+        return Success{};
     }
 
     // Highest version of `id` visible at `snapshot`, across the delta and every
@@ -526,6 +542,8 @@ Result<Success> Engine::Impl::RotateWalAfter(Sequence sequence) {
     // An empty file has no synced group to close, and the writer refuses to
     // rotate one. Nothing to do: the next write simply continues in it.
     if (wal_file_bytes <= wal_detail::kWalHeaderBytes) return Success{};
+    const auto growth = CheckWalRecoveryGrowth(wal_directory, manifest.dimension, recovery_limits);
+    if (const auto* error = std::get_if<Error>(&growth)) return *error;
     WalFileHeader header{};
     header.instance_id = manifest.instance_id;
     header.start_sequence = sequence + 1;
@@ -1663,14 +1681,6 @@ Result<std::unique_ptr<Engine>> Engine::Open(const std::filesystem::path& direct
                           static_cast<std::uint64_t>(options.resources.max_retained_delta_vectors));
     capacity = (std::min)(capacity,
                           static_cast<std::uint64_t>(std::numeric_limits<std::uint32_t>::max() / 2));
-    WalRecoveryLimits recovery_limits;
-    recovery_limits.max_records = static_cast<std::size_t>(capacity);
-    recovery_limits.max_workspace_bytes = options.memory.workspace_bytes;
-    auto recovery = ScanWalDirectory(impl->wal_directory, impl->manifest.instance_id,
-                                     impl->manifest.dimension, impl->published_sequence,
-                                     options.wal, recovery_limits);
-    if (const auto* error = std::get_if<Error>(&recovery)) return *error;
-    auto report = std::get<RecoveryReport>(std::move(recovery));
     if (capacity > 0) {
         DeltaOptions delta_options;
         delta_options.dimension = impl->manifest.dimension;
@@ -1681,38 +1691,17 @@ Result<std::unique_ptr<Engine>> Engine::Open(const std::filesystem::path& direct
         impl->delta_resident_bytes = impl->delta->ResidentBytes();
     }
 
-    impl->replayed_records = report.records.size();
+    impl->recovery_limits.max_records = static_cast<std::size_t>(capacity);
+    impl->recovery_limits.max_workspace_bytes = options.memory.workspace_bytes;
+    auto recovery = ScanWalDirectory(impl->wal_directory, impl->manifest.instance_id,
+                                     impl->manifest.dimension, impl->published_sequence,
+                                     options.wal, impl->recovery_limits,
+                                     [&](const WalRecord& record) { return impl->Replay(record); });
+    if (const auto* error = std::get_if<Error>(&recovery)) return *error;
+    auto report = std::get<RecoveryReport>(std::move(recovery));
+    impl->replayed_records = report.replayed_records;
     impl->discarded_tail_bytes = report.discarded_tail_bytes;
     impl->wal_files_scanned = report.files.size();
-    if (!report.records.empty()) {
-        // The count is over IDs, not records: a second version and an overwrite
-        // of a segmented vector are not new vectors. The write path applies the
-        // same rule, so replay must not diverge from it just because the history
-        // happens to hold several rows for one ID.
-        std::unordered_set<VectorId> counted;
-        std::uint64_t new_ids = 0;
-        for (const auto& record : report.records) {
-            const bool first_in_wal = counted.insert(record.id).second;
-            bool already_exists = !first_in_wal;
-            if (first_in_wal) {
-                const auto in_base = impl->ExistsInBase(record.id);
-                if (const auto* error = std::get_if<Error>(&in_base)) return *error;
-                already_exists = std::get<bool>(in_base);
-            }
-            if (record.operation == WalOperation::insert && already_exists)
-                return Failure(ErrorCode::corruption, "WAL insert reuses an existing vector ID");
-            if (!already_exists) ++new_ids;
-
-            const auto restored = impl->delta->RestoreRecord(record.id, record.sequence,
-                                                             record.values);
-            if (const auto* error = std::get_if<Error>(&restored)) return *error;
-            impl->logical_update_bytes += record.values.size() * sizeof(float);
-        }
-        impl->live_count = impl->manifest.live_count + new_ids;
-        // Replayed IDs are visible but not stored in any segment yet, exactly
-        // like a fresh write; the next publish has to account for them.
-        impl->pending_new_ids = static_cast<std::uint32_t>(new_ids);
-    }
     if (report.highest_sequence > impl->published_sequence)
         impl->published_sequence = report.highest_sequence;
 
@@ -1828,6 +1817,10 @@ Result<WriteReceipt> Engine::Impl::ApplyWrite(WalOperation operation, VectorId i
     if (published_sequence == (std::numeric_limits<Sequence>::max)())
         return Failure(ErrorCode::resource_exhausted, "WAL sequence space is exhausted");
     const Sequence sequence = published_sequence + 1;
+    if (!wal || !WalFileHasRoom(wal_file_bytes, frame_bytes, options.wal.rotation_bytes)) {
+        const auto growth = CheckWalRecoveryGrowth(wal_directory, manifest.dimension, recovery_limits);
+        if (const auto* error = std::get_if<Error>(&growth)) return *error;
+    }
     std::vector<std::byte> frame(static_cast<std::size_t>(frame_bytes));
     const WalRecord record{operation, sequence, id, values};
     auto encoded = EncodeWalFrame(record, frame);

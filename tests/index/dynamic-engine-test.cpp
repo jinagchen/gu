@@ -90,8 +90,10 @@ struct Fixture {
 
 std::uint64_t g_serial = 0;
 
-Fixture Prepare(const std::string& name, std::filesystem::path fresh_root = {}) {
+Fixture Prepare(const std::string& name, std::filesystem::path fresh_root = {},
+                std::uint32_t dimension = 8) {
     Fixture fixture;
+    fixture.dimension = dimension;
     if (fresh_root.empty()) {
         fixture.root = std::filesystem::temp_directory_path() /
             ("agent_io_dynamic_" + name + "_" + std::to_string(GetCurrentProcessId()) + "_" +
@@ -829,7 +831,7 @@ int TailRecoveryChild(const char* index_path) {
     return 5;
 }
 
-DWORD RunTerminatingChild(const Fixture& fixture, const wchar_t* mode) {
+DWORD RunTerminatingChild(const Fixture& fixture, const wchar_t* mode, DWORD timeout = 10000) {
     wchar_t executable[MAX_PATH]{};
     const auto length = GetModuleFileNameW(nullptr, executable, MAX_PATH);
     if (length == 0 || length >= MAX_PATH) return 0;
@@ -842,7 +844,7 @@ DWORD RunTerminatingChild(const Fixture& fixture, const wchar_t* mode) {
                         nullptr, nullptr, &startup, &child)) return 0;
     CloseHandle(child.hThread);
     DWORD code = 0;
-    if (WaitForSingleObject(child.hProcess, 10000) == WAIT_OBJECT_0) {
+    if (WaitForSingleObject(child.hProcess, timeout) == WAIT_OBJECT_0) {
         GetExitCodeProcess(child.hProcess, &code);
     } else {
         TerminateProcess(child.hProcess, 1);
@@ -1550,6 +1552,74 @@ void TestDeltaCapacityIsEnforced() {
             "both writes recover when the replay budget is restored");
 }
 
+EngineOptions TightOptions(std::uint64_t workspace = 1u << 20) {
+    auto options = Options();
+    options.memory.total_bytes -= options.memory.workspace_bytes - workspace;
+    options.memory.workspace_bytes = workspace;
+    return options;
+}
+
+int TightWriter(const char* directory) {
+    auto opened = Engine::Open(directory, TightOptions());
+    auto* engine = std::get_if<std::unique_ptr<Engine>>(&opened);
+    if (!engine) return 2;
+    for (Sequence seq = 1; seq <= 2048; ++seq) {
+        const std::vector<float> values(128, static_cast<float>(seq));
+        if (!HasReceipt((*engine)->Upsert(960000, values, {}), 960000, seq)) return 3;
+    }
+    return std::holds_alternative<Success>((*engine)->Close()) ? 42 : 4;
+}
+
+void TestSameBudgetRecovery() {
+    const auto fixture = Prepare("same-budget", {}, 128);
+    Require(RunTerminatingChild(fixture, L"--tight-writer", 60000) == 42,
+            "child confirms 2048 consecutive upserts and closes under 1 MiB workspace");
+    auto engine = OpenFixture(fixture, TightOptions());
+    if (!engine) return;
+    Require(HasVector(*engine, 960000, 2048, std::vector<float>(128, 2048.0f)),
+            "same-budget restart returns the last confirmed version");
+    const auto stats = std::get<EngineStats>(engine->Stats());
+    Require(stats.published_sequence == 2048 && stats.live_vectors == fixture.count + 1,
+            "streaming replay counts an overwritten ID once");
+    Require(HasReceipt(engine->Insert(960001, VectorFor(fixture, 0), {}), 960001, 2049),
+            "same-budget restart can continue writing");
+    Require(std::holds_alternative<Success>(engine->Close()), "continued writer closes");
+    engine = OpenFixture(fixture, TightOptions());
+    Require(engine && HasVector(*engine, 960001, 2049, VectorFor(fixture, 0)) &&
+                HasVector(*engine, 960000, 2048, std::vector<float>(128, 2048.0f)),
+            "both WAL epochs recover under the unchanged budget");
+}
+
+void TestWalGrowthBudget() {
+    const auto fixture = Prepare("wal-growth");
+    auto options = TightOptions(16384);
+    options.max_queries = 1;
+    options.wal.max_frame_bytes = static_cast<std::uint32_t>(
+        std::get<std::uint64_t>(WalFrameBytes(fixture.dimension)));
+    options.wal.rotation_bytes = wal_detail::kWalHeaderBytes + options.wal.max_frame_bytes;
+    auto engine = OpenFixture(fixture, options);
+    if (!engine) return;
+    Sequence confirmed = 0;
+    const auto values = VectorFor(fixture, 0);
+    while (confirmed < 32) {
+        const auto result = engine->Upsert(960000, values, {});
+        if (const auto* error = AsError(result)) {
+            Require(error->code == ErrorCode::resource_exhausted &&
+                        error->write_effect == WriteEffect::none &&
+                        error->message.find("workspace") != std::string::npos,
+                    "rotation refuses an unrecoverable log before append");
+            break;
+        }
+        Require(HasReceipt(result, 960000, ++confirmed), "rotation receipt is contiguous");
+    }
+    Require(confirmed > 0 && confirmed < 32 && WalFiles(fixture).size() == confirmed,
+            "no excess log is published at the recovery budget boundary");
+    Require(std::holds_alternative<Success>(engine->Close()), "rotation writer closes");
+    engine = OpenFixture(fixture, options);
+    Require(engine && HasVector(*engine, 960000, confirmed, values),
+            "all confirmations preceding a rotation refusal remain recoverable");
+}
+
 void TestWalHistoryWorkspaceLimit() {
     auto fixture = Prepare("recovery-workspace");
     const auto instance = FixtureInstance(fixture);
@@ -2003,6 +2073,8 @@ void TestProcessCrashRecovery() {
 }  // namespace
 
 int main(int argc, char** argv) {
+    if (argc == 3 && std::string_view(argv[1]) == "--tight-writer")
+        return TightWriter(argv[2]);
     if (argc == 4 && std::string_view(argv[1]) == "--wal-cross")
         return wal_cross::Run(argv[2], argv[3]);
     if (argc == 3 && (std::string_view(argv[1]) == "--kill-current" ||
@@ -2072,6 +2144,8 @@ int main(int argc, char** argv) {
     TestScanToRepairRevalidation();
     TestRefusals();
     TestDeltaCapacityIsEnforced();
+    TestSameBudgetRecovery();
+    TestWalGrowthBudget();
     TestWalHistoryWorkspaceLimit();
     TestRestartReclaimsOnlyCoveredWal();
     TestEmptyCheckpointIsANoop();

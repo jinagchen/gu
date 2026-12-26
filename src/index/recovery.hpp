@@ -22,6 +22,7 @@
 #include "../storage/wal_native.hpp"
 
 #include <filesystem>
+#include <functional>
 #include <limits>
 #include <optional>
 #include <string>
@@ -40,13 +41,6 @@ struct WalFileSummary {
     std::uint64_t discarded_tail_bytes = 0;
 };
 
-struct ReplayedRecord {
-    WalOperation operation = WalOperation::insert;
-    Sequence sequence = 0;
-    VectorId id = 0;
-    std::vector<float> values;
-};
-
 struct LatestWalRecovery {
     wal_detail::WalFileSnapshot file;
     WalFileHeader header;
@@ -55,7 +49,7 @@ struct LatestWalRecovery {
 
 struct RecoveryReport {
     std::vector<WalFileSummary> files;
-    std::vector<ReplayedRecord> records;
+    std::size_t replayed_records = 0;
     // Highest complete sequence found anywhere, whether or not it was replayed.
     Sequence highest_sequence = 0;
     std::uint64_t discarded_tail_bytes = 0;
@@ -69,8 +63,13 @@ struct WalRecoveryLimits {
     std::uint64_t max_workspace_bytes = (std::numeric_limits<std::uint64_t>::max)();
 };
 
-// Scans `wal_directory` for files of `instance_id` and returns the records that
-// still have to be applied above `checkpoint_sequence`. A missing directory is
+// Check before publishing a new log, including an empty checkpoint successor.
+Result<Success> CheckWalRecoveryGrowth(const std::filesystem::path& directory,
+                                       std::uint32_t dimension, WalRecoveryLimits limits);
+
+// Records above the checkpoint borrow one reusable buffer. The visitor must
+// only mutate private state that can be discarded if a later frame fails.
+// Without a visitor the scan only validates. A missing directory is
 // an empty history, not an error. Any ambiguity -- a foreign instance, a
 // duplicate start sequence, a gap after the checkpoint, a truncated non-final
 // file -- is corruption.
@@ -79,7 +78,8 @@ Result<RecoveryReport> ScanWalDirectory(const std::filesystem::path& wal_directo
                                         std::uint32_t dimension,
                                         Sequence checkpoint_sequence,
                                         const WalOptions& options,
-                                        WalRecoveryLimits limits = {});
+                                        WalRecoveryLimits limits = {},
+                                        const std::function<Result<Success>(const WalRecord&)>& replay = {});
 
 // Removes WAL files whose header start sequence is at or below `up_to`.
 //

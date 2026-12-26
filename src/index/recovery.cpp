@@ -38,29 +38,72 @@ struct WalFile {
     std::string name;
 };
 
+struct ScanBudget {
+    std::size_t files_left;
+    std::uint64_t bytes_left;
+
+    bool Charge(std::uint64_t bytes) {
+        if (bytes > bytes_left) return false;
+        bytes_left -= bytes;
+        return true;
+    }
+
+    Result<Success> AddFile(std::size_t path_length) {
+        if (!files_left)
+            return Error{ErrorCode::resource_exhausted, "WAL history exceeds the recovery file limit"};
+        --files_left;
+        // Both lists, transient vector growth, names and path copies.
+        if (!Charge(4 * (sizeof(WalFile) + sizeof(WalFileSummary)) + 256 +
+                    4 * path_length * sizeof(std::filesystem::path::value_type)))
+            return NoWorkspace();
+        return Success{};
+    }
+
+    static Error NoWorkspace() {
+        return Error{ErrorCode::resource_exhausted, "WAL recovery exceeds the workspace budget"};
+    }
+};
+
+std::uint64_t ScanBuffers(std::uint64_t frame_bytes, std::uint32_t dimension) {
+    return frame_bytes + static_cast<std::uint64_t>(dimension) * sizeof(float);
+}
+
 }  // namespace
+
+Result<Success> CheckWalRecoveryGrowth(const std::filesystem::path& directory,
+                                       std::uint32_t dimension, WalRecoveryLimits limits) {
+    const auto frame = WalFrameBytes(dimension);
+    if (const auto* error = std::get_if<Error>(&frame)) return *error;
+    ScanBudget budget{limits.max_files, limits.max_workspace_bytes};
+    if (!budget.Charge(ScanBuffers(std::get<std::uint64_t>(frame), dimension)))
+        return ScanBudget::NoWorkspace();
+    // Recount only at epoch boundaries, including logs pinned during reclamation.
+    std::error_code error;
+    std::filesystem::directory_iterator entry(directory, error), end;
+    for (; !error && entry != end; entry.increment(error)) {
+        if (entry->path().extension() != L".log") continue;
+        const auto added = budget.AddFile(entry->path().native().size());
+        if (const auto* failure = std::get_if<Error>(&added)) return *failure;
+    }
+    if (error) return Error{ErrorCode::io_error, "Cannot list the WAL directory", error.value()};
+    // Separator + wal-<uint64>-<GUID>.log (longest writer-generated name).
+    return budget.AddFile(directory.native().size() + 1 + 4 + 20 + 1 + 36 + 4);
+}
 
 Result<RecoveryReport> ScanWalDirectory(const std::filesystem::path& wal_directory,
                                         const InstanceId& instance_id,
                                         std::uint32_t dimension,
                                         Sequence checkpoint_sequence,
                                         const WalOptions& options,
-                                        WalRecoveryLimits limits) {
+                                        WalRecoveryLimits limits,
+                                        const std::function<Result<Success>(const WalRecord&)>& replay) {
     if (!ValidWalSizeLimits(options))
         return Error{ErrorCode::invalid_argument, "Invalid WAL size limits"};
     if (dimension == 0) return Error{ErrorCode::invalid_argument, "Recovery needs a dimension"};
     if (AllZero(instance_id))
         return Error{ErrorCode::invalid_argument, "Recovery needs an instance identity"};
     RecoveryReport report;
-    auto workspace_left = limits.max_workspace_bytes;
-    const auto charge = [&workspace_left](std::uint64_t bytes) {
-        if (bytes > workspace_left) return false;
-        workspace_left -= bytes;
-        return true;
-    };
-    const auto no_workspace = [] {
-        return Error{ErrorCode::resource_exhausted, "WAL recovery exceeds the workspace budget"};
-    };
+    ScanBudget budget{limits.max_files, limits.max_workspace_bytes};
 
     std::error_code error;
     if (!std::filesystem::is_directory(wal_directory, error)) {
@@ -76,12 +119,8 @@ Result<RecoveryReport> ScanWalDirectory(const std::filesystem::path& wal_directo
     for (; !error && entry != end; entry.increment(error)) {
         const auto& path = entry->path();
         if (path.extension() != L".log") continue;
-        if (files.size() >= limits.max_files)
-            return Error{ErrorCode::resource_exhausted, "WAL history exceeds the recovery file limit"};
-        // Include both file lists, transient vector growth, names, and path copies.
-        const auto file_workspace = 4 * (sizeof(WalFile) + sizeof(WalFileSummary)) + 256 +
-            4 * path.native().size() * sizeof(std::filesystem::path::value_type);
-        if (!charge(file_workspace)) return no_workspace();
+        const auto added = budget.AddFile(path.native().size());
+        if (const auto* failure = std::get_if<Error>(&added)) return *failure;
         auto snapshot = wal_detail::ReadWalHeaderForRecovery(path);
         if (const auto* failure = std::get_if<Error>(&snapshot)) return *failure;
         WalFile file;
@@ -113,8 +152,9 @@ Result<RecoveryReport> ScanWalDirectory(const std::filesystem::path& wal_directo
     const auto bytes = std::get<std::uint64_t>(frame_size);
     if (bytes > options.max_frame_bytes)
         return Error{ErrorCode::resource_exhausted, "WAL frame exceeds the recovery frame limit"};
-    if (!charge(bytes)) return no_workspace();
+    if (!budget.Charge(ScanBuffers(bytes, dimension))) return ScanBudget::NoWorkspace();
     std::vector<std::byte> buffer(static_cast<std::size_t>(bytes));
+    std::vector<float> values(dimension);
     Sequence expected = files.front().header.start_sequence;
     if (expected > checkpoint_sequence && expected - checkpoint_sequence != 1)
         return Corrupt("WAL history has a gap after the checkpoint");
@@ -166,22 +206,13 @@ Result<RecoveryReport> ScanWalDirectory(const std::filesystem::path& wal_directo
                 ++report.ignored_checkpointed_records;
                 return Success{};
             }
-            if (report.records.size() >= limits.max_records)
+            if (report.replayed_records >= limits.max_records)
                 return Error{ErrorCode::resource_exhausted,
                              "The WAL holds more records than the delta can retain"};
-            // Retained payload plus vector growth and the replay-side ID set.
-            const auto record_workspace = 4 * sizeof(ReplayedRecord) + 128 +
-                static_cast<std::uint64_t>(dimension) * sizeof(float);
-            if (!charge(record_workspace)) return no_workspace();
-            ReplayedRecord record;
-            record.operation = frame.operation;
-            record.sequence = frame.sequence;
-            record.id = frame.id;
-            record.values.resize(dimension);
-            std::memcpy(record.values.data(), frame.payload.data(),
-                        static_cast<std::size_t>(dimension) * sizeof(float));
-            report.records.push_back(std::move(record));
-            return Success{};
+            ++report.replayed_records;
+            if (!replay) return Success{};
+            std::memcpy(values.data(), frame.payload.data(), frame.payload.size());
+            return replay(WalRecord{frame.operation, frame.sequence, frame.id, values});
         });
         if (const auto* failure = std::get_if<Error>(&scanned)) return *failure;
         summary.bytes_read = offset;
