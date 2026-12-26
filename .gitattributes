@@ -20,3 +20,4 @@ docs/evidence/wildchat/20261208-subset-4096/** -text whitespace=cr-at-eol
 docs/evidence/wildchat/20261208-rate-comparison/** -text whitespace=cr-at-eol
 
 docs/evidence/phase2/mixed-progress/*.patch -text whitespace=-blank-at-eol
+docs/evidence/phase2/mixed-paired/*.patch -text whitespace=-blank-at-eol
