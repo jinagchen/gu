@@ -212,6 +212,11 @@ if(TARGET vector_service AND EXISTS "${AGENT_IO_TEST_PYTHON}")
         --binary $<TARGET_FILE:vector_service> --build $<TARGET_FILE:vector_build>
         --output-parent "${CMAKE_CURRENT_BINARY_DIR}/http-service-$<CONFIG>")
     set_tests_properties(vector_service_http PROPERTIES TIMEOUT 120)
+    add_test(NAME vector_service_sustained COMMAND "${AGENT_IO_TEST_PYTHON}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tools/agent/check-http.py"
+        --binary $<TARGET_FILE:vector_service> --build $<TARGET_FILE:vector_build>
+        --output-parent "${CMAKE_CURRENT_BINARY_DIR}/http-sustained-$<CONFIG>" --sustained)
+    set_tests_properties(vector_service_sustained PROPERTIES TIMEOUT 300)
 endif()
 add_test(NAME index_engine COMMAND index_engine_test)
 set_tests_properties(index_engine PROPERTIES TIMEOUT 120)

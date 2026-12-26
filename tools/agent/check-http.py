@@ -2,6 +2,7 @@
 
 import argparse
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 import os
 from pathlib import Path
 import secrets
@@ -18,8 +19,70 @@ sys.path.insert(0, str(ROOT))
 from evaluation import check, static_fixture as fixture
 
 
+def sustained(directory, service, ok):
+    latest = {}
+    receipts = []
+    samples = []
+    retries = 0
+
+    def sample(client):
+        point = ok(client.request("stats"))
+        samples.append(point)
+        assert int(point["published_sequence"]) == len(receipts), point
+        assert int(point["delta_records"]) == len(receipts) - int(point["checkpoint_sequence"])
+        assert int(point["maintenance_failures"]) == 0, point
+        return point
+
+    def update(client, sequence):
+        nonlocal retries
+        # Leave some IDs in older segments, and overwrite others across epochs.
+        identifier = str(960000 + (sequence if sequence <= 64 else sequence % 32))
+        fields = {"id": identifier, "vector": [float(sequence)] * 384}
+        deadline = time.monotonic() + 30
+        while True:
+            result = client.request("upsert", fields)
+            if result[0] != 503 or time.monotonic() >= deadline:
+                break
+            assert result[1]["code"] == "resource_exhausted" and result[1]["write_effect"] == "none"
+            retries += 1
+            time.sleep(.025)
+        receipt = ok(result)
+        assert receipt["id"] == identifier and int(receipt["sequence"]) == sequence, receipt
+        receipts.append(receipt)
+        latest[identifier] = (receipt["sequence"], fields["vector"])
+
+    try:
+        with service() as client:
+            for sequence in range(1, 5633):
+                update(client, sequence)
+                if sequence % 128 == 0 or sequence in (5295, 5296):
+                    sample(client)
+            deadline = time.monotonic() + 15
+            while int(samples[-1]["compactions_completed"]) == 0 and time.monotonic() < deadline:
+                time.sleep(.05)
+                sample(client)
+            assert int(samples[-1]["compactions_completed"]) > 0, samples[-1]
+            assert any(int(b["checkpoint_sequence"]) > int(a["checkpoint_sequence"]) and
+                       int(b["delta_records"]) < int(a["delta_records"])
+                       for a, b in zip(samples, samples[1:]))
+        before_restart = int(samples[-1]["checkpoint_sequence"])
+        with service() as client:
+            assert int(sample(client)["checkpoint_sequence"]) >= before_restart
+            for identifier, (version, vector) in latest.items():
+                point = ok(client.request("get", {"id": identifier}))
+                assert point["version"] == version and point["vector"] == vector
+            update(client, len(receipts) + 1)
+            sample(client)
+        print(f"HTTP sustained: receipts={len(receipts)}, ids={len(latest)}, retries={retries}, "
+              f"evidence={directory}")
+    finally:
+        fixture.dump_rows(directory / "service-receipts.jsonl", receipts)
+        fixture.dump_rows(directory / "maintenance.jsonl", samples)
+
+
 def run(args, directory):
-    fixture.main(["--output", str(directory), "--vectors", "48", "--dimension", "4",
+    dimension = "384" if args.sustained else "4"
+    fixture.main(["--output", str(directory), "--vectors", "48", "--dimension", dimension,
                   "--duration-ms", "1000", "--ops-per-second", "12"])
     subprocess.run([args.build, "--config", directory / "build.json"], check=True)
     token = secrets.token_urlsafe(24)
@@ -54,6 +117,20 @@ def run(args, directory):
     def stop(process, client):
         ok(client.request("shutdown", stop_token=token))
         assert process.wait(timeout=15) == 0
+
+    @contextmanager
+    def service():
+        with start(4, 8) as process:
+            try:
+                _, client = ready(process)
+                yield client
+                stop(process, client)
+            finally:
+                if process.poll() is None:
+                    process.kill()
+
+    if args.sustained:
+        return sustained(directory, service, ok)
 
     with start(4, 8) as process:
         try:
@@ -144,6 +221,7 @@ def main():
     parser.add_argument("--build", required=True, type=Path)
     parser.add_argument("--output-parent", required=True, type=Path)
     parser.add_argument("--langchain", action="store_true")
+    parser.add_argument("--sustained", action="store_true")
     args = parser.parse_args()
     args.binary, args.build = args.binary.resolve(), args.build.resolve()
     parent = args.output_parent.resolve()
