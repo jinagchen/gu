@@ -1,0 +1,703 @@
+--- a/tools/benchmark/check-mixed.py
++++ b/tools/benchmark/check-mixed.py
+@@ -13,7 +13,7 @@
+ 
+ 
+ def launch(run, label, command, timeout=150):
+-    result = subprocess.run([str(part) for part in command], cwd=ROOT,
++    result = subprocess.run([str(part) for part in command], cwd=run if label == "bench" else ROOT,
+                             capture_output=True, text=True, errors="replace", timeout=timeout)
+     fixture.write_text(run / (label + ".log"), result.stdout + result.stderr)
+     check.require(result.returncode == 0, f"{label} failed, see {run / (label + '.log')}")
+@@ -129,7 +129,7 @@
+     job_timeout = max(120, args.duration_ms // 1000 + 60)
+     launch(run, "bench", [args.job_runner, 384, job_timeout, run / "job.json", args.binary,
+                           "--config", run / "run-config.json", "--output", run,
+-                          "--job-metrics", run / "job.json"], timeout=job_timeout + 30)
++                          "--job-metrics", run / "job.json", "--observe", "detail"], timeout=job_timeout + 30)
+     queries = check.load_rows(run / "queries.jsonl")
+     writes = check.load_rows(run / "writes.jsonl")
+     receipts = check.load_rows(run / "receipts.jsonl")
+--- a/tools/benchmark/main.cpp
++++ b/tools/benchmark/main.cpp
+@@ -371,9 +371,10 @@
+     if (!arguments.observe.empty()) {
+         if (!config.mixed || arguments.output != std::filesystem::current_path())
+             throw ConfigError("Observation requires a mixed run in the working directory");
+-        const auto bytes = (config.benchmark.limits.workers + 2ULL) * 16384;
++        const auto bytes = (config.benchmark.limits.workers + 2ULL) * 16384 + probe::bytes;
+         observation_memory = Take(governor->TryReserve({MemoryRegion::workspace, bytes}));
+         observation::enabled = true;
++    probe::enabled=true;
+         observation::detail = arguments.observe == L"detail";
+     }
+     const auto cli_memory = Take(governor->TryReserve(
+@@ -484,6 +485,7 @@
+             {"build_ns", s.compact_build_ns}, {"active", s.delta_resident_bytes}});
+     }
+     target.reset();
++    if(observation_memory){probe::save(observation::origin.load());observation::streams.store(probe::next.load());}
+     if (observation_memory)
+         WriteJson(arguments.output / "observation.json", json::object{
+             {"detail", observation::detail}, {"streams", observation::streams.load()},
+--- a/src/benchmark/observation.hpp
++++ b/src/benchmark/observation.hpp
+@@ -1,4 +1,5 @@
+ #pragma once
++    #include "probe.hpp"
+ 
+ // Single-run CLI only. No pointer to this synchronous context crosses an I/O boundary.
+ #include "agent_io/engine.hpp"
+@@ -22,35 +23,14 @@
+ 
+ // Each worker and the maintenance coordinator have separate streams. The CLI
+ // reserves 16 KiB per stream including stdio, TLS and formatting overhead.
+-struct Stream {
+-    std::FILE* file = nullptr;
+-    explicit Stream(const char* prefix = "observation") noexcept {
+-        char name[48];
+-        std::snprintf(name, sizeof name, "%s-%u.csv", prefix, streams.fetch_add(1));
+-        if (fopen_s(&file, name, "wx") != 0) file = nullptr;
+-    }
+-    ~Stream() {
+-        if (file && std::fclose(file)) ++dropped;
+-    }
+-};
+ inline thread_local QueryMetrics demand;
+ inline void RecordDemand(U id) noexcept {
+-    thread_local Stream stream("demand");
+-    if (!stream.file) { ++dropped; return; }
+-    const auto& d = demand;
+-    if (std::fprintf(stream.file, "%llu,%llu,%llu,%llu,%llu,%llu,%llu,%llu,%llu,%llu\n",
+-        id, d.logical_block_demands, d.cache_hits, d.cache_misses, d.disk_delta_rows,
+-        d.scanned_rows, d.scanned_segments, d.graph_segments, d.refine_demands,
+-        d.version_demands) < 0) ++dropped;
++ const auto& d=demand;
++ probe::log("demand",id,d.logical_block_demands,d.disk_delta_rows,d.scanned_rows,d.refine_demands);
++ probe::log("demand2",d.cache_hits,d.cache_misses,d.scanned_segments,d.graph_segments,d.version_demands);
+ }
+-inline void RecordResources(U ns, U cpu, const EngineStats& s) noexcept {
+-    thread_local Stream stream("resources");
+-    if (!stream.file) { ++dropped; return; }
+-    if (std::fprintf(stream.file, "%llu,%llu,%llu,%llu,%llu,%llu,%llu,%llu,%llu,%llu,%llu,%llu,%llu,%llu,%llu,%llu\n",
+-        ns, cpu, s.memory_accounted_bytes, s.cache_resident_bytes, s.delta_resident_bytes,
+-        s.compact_bytes, s.compact_peak, s.compact_old_peak, s.compact_built, s.compact_build_ns,
+-        s.compact_refused, s.compact_unsupported, s.compact_failed, s.compact_cancelled,
+-        s.compact_mismatch, s.compact_bound) < 0) ++dropped;
++inline void RecordResources(U ns,U cpu,const EngineStats& st) noexcept {
++ probe::log("cpu",ns,cpu,st.memory_accounted_bytes,st.background_reads_submitted,st.io_read_bytes_completed);
+ }
+ enum Phase { admission, lock, base, incremental, refine, delta, versions, append, sync,
+              publish, background, phases };
+@@ -68,6 +48,7 @@
+     const char* reason = "ok";
+     void Step(Phase next) noexcept {
+         const auto now = Now();
++    probe::put(now,"phase",static_cast<U>(next));
+         metrics[phase].ns += now - since;
+         since = now;
+         phase = next;
+@@ -103,27 +84,13 @@
+         active = nullptr;
+         const auto zero = origin.load();
+         if (!zero || event.start < zero) return;
+-        thread_local Stream stream;
+-        auto* out = stream.file;
+-        if (!out) {
+-            ++dropped;
+-            return;
++        probe::log(kind,ordinal,event.start-zero,event.since-zero,event.seq,event.checkpoint);
++        probe::log(event.reason,event.input,event.output,event.requested,event.granted,event.stage);
++        U i=0;
++        for (const auto& m:event.metrics){
++            if(m.ns||m.issued)probe::log("metric",i,m.ns,m.issued,m.bytes,m.dispatch_ns);
++            ++i;
+         }
+-        std::fprintf(out, "%s,%llu,%s", kind, ordinal, event.reason);
+-        for (auto value : {event.start - zero, event.since - zero, event.seq, event.checkpoint,
+-                           event.pending, event.retired, event.reclaimed, event.input, event.output,
+-                           event.requested, event.granted, event.stage, event.workspace, event.available})
+-            std::fprintf(out, ",%llu", value);
+-        std::fputc(',', out);
+-        for (unsigned i = 0; i < event.count; ++i)
+-            std::fprintf(out, "%s%llu", i ? ":" : "", event.rows[i]);
+-        if (detail) {
+-            for (const auto& m : event.metrics)
+-                std::fprintf(out, ",%llu,%llu,%llu,%llu,%llu,%llu",
+-                             m.ns, m.hits, m.shared, m.issued, m.bytes, m.dispatch_ns);
+-        }
+-        std::fputc('\n', out);
+-        if (std::ferror(out)) ++dropped;
+     }
+ };
+-}  // namespace agent_io::observation
++}
+--- a/src/benchmark/runner.cpp
++++ b/src/benchmark/runner.cpp
+@@ -355,10 +355,12 @@
+         Result<WriteReceipt> result = Error{ErrorCode::io_error, "Target write threw an exception",
+                                            0, WriteEffect::may_have_applied};
+         slot.timing.api_start_ns = Elapsed(origin_);
++    probe::log("begin_api",*slot.timing.api_start_ns);
+         try {
+             result = target_.Write(*request.event, WriteOptions{timeout});
+         } catch (...) {}
+         slot.timing.completed_ns = Elapsed(origin_);
++    probe::log("end_api",slot.timing.completed_ns);
+         if (const auto* receipt = std::get_if<WriteReceipt>(&result)) {
+             if (receipt->id != request.event->id || receipt->sequence == 0)
+                 result = Error{ErrorCode::corruption, "Target returned an invalid write receipt",
+@@ -389,6 +391,7 @@
+                 request_head_ = (request_head_ + 1) % requests_.size();
+                 --request_size_;
+                 ++active_;
++    probe::id=request.ordinal;probe::log("take",request_size_,free_size_,active_,index);
+                 auto& slot = slots_[index];
+                 slot.status = RequestStatus::ok;
+                 slot.timing = {request.scheduled_ns, std::nullopt, 0};
+@@ -413,7 +416,8 @@
+                 lock.lock();
+                 report_.requires_review |= slot.uncertain;
+                 --active_;
+-                PublishLocked(index);
++                probe::log("release_worker",request_size_,free_size_,active_,index);
++    PublishLocked(index);
+                 index = 0;
+             }
+         } catch (...) {
+@@ -437,6 +441,7 @@
+             search.timeout = (std::min)(search.timeout,
+                 (std::max)(remaining, std::chrono::milliseconds(1)));
+             slot.timing.api_start_ns = Elapsed(origin_);
++    probe::log("begin_api",*slot.timing.api_start_ns);
+             result = target_.Search(request.row, search, slot.neighbors, cancel_.get_token());
+         } catch (const std::exception& error) {
+             result = Error{ErrorCode::io_error, error.what()};
+@@ -451,6 +456,7 @@
+                 result = Error{ErrorCode::corruption, "Query target returned write effect"};
+         }
+         slot.timing.completed_ns = Elapsed(origin_);
++    probe::log("end_api",slot.timing.completed_ns);
+         const auto* error = std::get_if<Error>(&result);
+         slot.status = error ? RequestStatus::error : RequestStatus::ok;
+         if (error) slot.error_code = error->code;
+@@ -461,8 +467,10 @@
+     bool Sample(std::uint64_t sampled_ns) {
+         JsonLine line(sample_buffer_);
+         const auto stats_started = Clock::now();
+-        const auto result = target_.Stats();
++        probe::log("sample");
++    const auto result = target_.Stats();
+         const auto stats_collection_ns = Elapsed(stats_started);
++    probe::log("sample_end",stats_collection_ns);
+         const auto* engine_stats = std::get_if<EngineStats>(&result);
+         if (engine_stats) {
+             const auto& stats = *engine_stats;
+@@ -670,6 +678,7 @@
+                         }
+                     } else FailLocked("Operation log output failed");
+                     if (index != 0) free_[free_size_++] = index;
++    probe::log("result_free",request_size_,free_size_,active_,index);
+                     logger_busy_ = false;
+                     changed_.notify_all();
+                 } else if (dispatch_stopped_ && !active_) {
+@@ -783,16 +792,19 @@
+             changed_.wait_until(lock, origin_ + Ns(scheduled), [&] { return dispatch_stopped_; });
+             if (dispatch_stopped_) break;
+             const auto dispatched = Elapsed(origin_);
++    probe::id=ordinal;probe::log("dispatch",scheduled,dispatched,request_size_,free_size_,active_);
+             if (dispatched >= cutoff_ns_) break;
+             Observe(report_.arrival_lag, dispatched - scheduled);
+             if (request_size_ < requests_.size()) {
+                 requests_[(request_head_ + request_size_) % requests_.size()] = std::move(request);
+                 ++request_size_;
++    probe::log("enqueue",request_size_,free_size_,active_);
+                 changed_.notify_all();
+             } else if (rejection_size_ < rejections_.size()) {
+                 rejections_[(rejection_head_ + rejection_size_) % rejections_.size()] =
+                     Rejection{std::move(request), dispatched};
+                 ++rejection_size_;
++    probe::log("reject",request_size_,free_size_,active_);
+                 changed_.notify_all();
+             } else {
+                 FailLocked("Rejection queue is full; arrival clock was not delayed");
+@@ -945,6 +957,7 @@
+             phase.Run();
+             const auto drained = target.Drain(phase.Deadline());
+             phase.FinishTiming();
++    probe::log("drained");
+             if (const auto* error = std::get_if<Error>(&drained)) {
+                 report.run_incomplete = true;
+                 if (report.exit_code != 5) report.exit_code = 4;
+@@ -954,6 +967,7 @@
+         auto after = target.Stats();
+         if (const auto* error = std::get_if<Error>(&after)) return *error;
+         report.end_stats = std::get<EngineStats>(after);
++    probe::log("counters",report.end_stats.published_sequence,report.end_stats.checkpoint_sequence,report.end_stats.view_generation);
+         report.counter_delta = Difference(report.start_stats, report.end_stats);
+         if (!trace && (report.start_stats.published_sequence != report.end_stats.published_sequence ||
+             report.counter_delta.wal_bytes_written || report.counter_delta.merge_bytes_written ||
+--- a/src/engine/engine.cpp
++++ b/src/engine/engine.cpp
+@@ -71,32 +71,43 @@
+     using Deadline = std::chrono::steady_clock::time_point;
+ 
+     void lock() {
++        probe::log("X_ask");
+         const std::lock_guard gate(admission_);
+-        view_.lock();
++        probe::log("gate");probe::log("view_ask");view_.lock();probe::log("view");probe::log("gate_leave");
+     }
+ 
+     void lock_shared() {
++        probe::log("S_ask");
+         const std::lock_guard gate(admission_);
+-        view_.lock_shared();
++        probe::log("gate");probe::log("view_ask");view_.lock_shared();probe::log("view");probe::log("gate_leave");
+     }
+ 
+     bool try_lock_until(Deadline deadline) {
++        probe::log("X_ask",0);
+         const std::unique_lock gate(admission_, deadline);
+-        return gate.owns_lock() && view_.try_lock_until(deadline);
++        if(!gate.owns_lock()){probe::log("gate_fail");return false;}
++        probe::log("gate");probe::log("view_ask");const bool got=view_.try_lock_until(deadline);
++        probe::log(got?"view":"view_fail");probe::log("gate_leave");return got;
+     }
+ 
+     bool try_lock_shared_until(Deadline deadline) {
++        probe::log("S_ask",0);
+         const std::unique_lock gate(admission_, deadline);
+-        return gate.owns_lock() && view_.try_lock_shared_until(deadline);
++        if(!gate.owns_lock()){probe::log("gate_fail");return false;}
++        probe::log("gate");probe::log("view_ask");const bool got=view_.try_lock_shared_until(deadline);
++        probe::log(got?"view":"view_fail");probe::log("gate_leave");return got;
+     }
+ 
+     bool try_lock_shared() {
++        probe::log("S_ask",1);
+         const std::unique_lock gate(admission_, std::try_to_lock);
+-        return gate.owns_lock() && view_.try_lock_shared();
+-    }
+-
+-    void unlock() { view_.unlock(); }
+-    void unlock_shared() { view_.unlock_shared(); }
++        if(!gate.owns_lock()){probe::log("gate_fail");return false;}
++        probe::log("gate");probe::log("view_ask");const bool got=view_.try_lock_shared();
++        probe::log(got?"view":"view_fail");probe::log("gate_leave");return got;
++    }
++
++    void unlock() { probe::log("view_leave");view_.unlock();probe::log("view_free"); }
++    void unlock_shared() { probe::log("view_leave");view_.unlock_shared();probe::log("view_free"); }
+ 
+ private:
+     // An exclusive waiter holding the gate lets existing readers drain
+@@ -330,6 +341,7 @@
+         {
+             std::scoped_lock guard(write_admission_mutex, maintenance_wait_mutex);
+             stopping.store(true);
++    probe::log("stop");
+         }
+         write_admission_cv.notify_all();
+         maintenance_cv.notify_all();
+@@ -386,7 +398,8 @@
+             }
+             return Success{};
+         });
+-        return first_result;
++        probe::log("closed");
++    return first_result;
+     }
+ 
+     // Rebuilds the snapshot the readers see. Called under the publication lock
+@@ -631,7 +644,9 @@
+     };
+     bool replacement_attempted = false;
+     try {
+-        const auto published = PublishManifest(directory, next, cancellation, &replacement_attempted);
++        probe::log("manifest",next.generation);
++    const auto published = PublishManifest(directory, next, cancellation, &replacement_attempted);
++    probe::log("adopt",next.generation);
+         observation::Step(observation::versions);  // Reopen/adopt for maintenance.
+         if (const auto* error = std::get_if<Error>(&published)) {
+             if (error->code == ErrorCode::recovery_required) return stop_for_recovery(*error);
+@@ -769,6 +784,7 @@
+     if (current == mode) return Success{};
+     const auto& target = mode == BudgetMode::query ? options.memory : *options.rebuild_memory;
+     auto switched = governor->TrySwitchMode(mode);
++    probe::log("budget",static_cast<unsigned>(mode),std::holds_alternative<Error>(switched));
+     const auto& source = current == BudgetMode::query ? options.memory : *options.rebuild_memory;
+     if (std::holds_alternative<Error>(switched) && target.cache_bytes < source.cache_bytes) {
+         reader->EvictUnpinnedCache();
+@@ -834,6 +850,7 @@
+         if (const auto* error = std::get_if<Error>(&switched)) return *error;
+     }
+     auto reservation = governor->TryReserve({MemoryRegion::workspace, estimate});
++    probe::log("workspace",estimate,std::holds_alternative<Error>(reservation));
+     if (std::holds_alternative<Error>(reservation))
+         return Failure(ErrorCode::resource_exhausted,
+                        "Maintenance workspace is unavailable under the active budget");
+@@ -843,6 +860,7 @@
+ }
+ 
+ void Engine::Impl::RecycleDue(std::size_t limit) {
++    probe::log("recycle",limit);probe::End recycle_end{"recycled"};
+     static_cast<void>(registry->CollectRetired());
+     std::size_t attempted = 0;
+     auto item = recycle_queue.begin();
+@@ -866,6 +884,7 @@
+ }
+ 
+ Result<CheckpointReceipt> Engine::Impl::RunCheckpoint(MaintenanceClock::time_point deadline) {
++    probe::log("checkpoint_start");probe::End end_task{"task_end"};
+     const MaintenanceCancellation cancellation{deadline, stopping};
+     constexpr auto waiting = "Checkpoint timed out waiting for maintenance";
+     if (auto error = cancellation.Check(waiting)) return *error;
+@@ -873,6 +892,7 @@
+     if (auto error = cancellation.Check(waiting)) return *error;
+     if (!maintenance_guard.owns_lock()) return Failure(ErrorCode::deadline_exceeded, waiting);
+     maintenance_test::Observe(maintenance_test::Event::checkpoint_started, deadline);
++    probe::log("serial");
+     std::optional<observation::Scope> observed;
+     if (observation::enabled) observed.emplace("checkpoint");
+     RecycleDue(4);
+@@ -924,6 +944,7 @@
+                            "This index has no delta budget; there is nothing to checkpoint");
+         target = published_sequence;
+         frozen = delta->CommittedCount();
++    probe::log("capture",target,frozen,manifest.generation);
+         ObserveSegments(frozen);
+         captured_new = pending_new_ids;
+         if (frozen == 0) {
+@@ -961,7 +982,8 @@
+             else if (delta->VersionAt(found->second) < delta->VersionAt(index))
+                 found->second = index;
+         }
+-        records.reserve(newest.size());
++        probe::log("cp_materialize",newest.size());
++    records.reserve(newest.size());
+         for (const auto& item : newest) {
+             if (auto error = cancellation.Check()) return *error;
+             SegmentRecord record;
+@@ -1030,6 +1052,7 @@
+         return Error{ErrorCode::io_error, "Cannot move the segment into place", code};
+     }
+ 
++    probe::log("publishing");
+     constexpr auto waiting = "Checkpoint timed out waiting to publish";
+     observation::Step(observation::lock);
+     if (auto error = cancellation.Check(waiting)) {
+@@ -1045,7 +1068,7 @@
+         QueueRecycle(segment_directory);
+         return Failure(ErrorCode::deadline_exceeded, waiting);
+     }
+-    std::lock_guard<std::mutex> publication(publication_mutex);
++    probe::log("pub_ask");probe::End pub_end{"pub_end"};std::lock_guard<std::mutex> publication(publication_mutex);probe::log("pub_lock");
+     if (recovery_required) {
+         QueueRecycle(segment_directory);
+         return Error{ErrorCode::recovery_required, recovery_message};
+@@ -1096,6 +1119,7 @@
+     PublishView();
+     checkpoint_bytes_written += artifact.staged_bytes;
+     ++checkpoints_completed;
++    probe::log("cp",published_sequence,manifest.checkpoint_sequence,manifest.generation,delta->CommittedCount(),manifest.segment_count);
+     last_checkpoint_captured_rows = frozen;
+     last_checkpoint_output_rows = artifact.node_count;
+     last_checkpoint_stage_ns = static_cast<std::uint64_t>(stage_ns);
+@@ -1114,6 +1138,7 @@
+ }
+ 
+ Result<Success> Engine::Impl::RunCompaction(MaintenanceClock::time_point deadline) {
++    probe::log("compaction_start");probe::End end_task{"task_end"};
+     const MaintenanceCancellation cancellation{deadline, stopping};
+     constexpr auto waiting = "Compaction timed out waiting for maintenance";
+     if (auto error = cancellation.Check(waiting)) return *error;
+@@ -1121,6 +1146,7 @@
+     if (auto error = cancellation.Check(waiting)) return *error;
+     if (!maintenance_guard.owns_lock()) return Failure(ErrorCode::deadline_exceeded, waiting);
+     maintenance_test::Observe(maintenance_test::Event::compaction_started, deadline);
++    probe::log("serial");
+     std::optional<observation::Scope> observed;
+     if (observation::enabled) observed.emplace("merge");
+     RecycleDue(4);
+@@ -1251,6 +1277,7 @@
+     // The maintenance lock prevents another publication from dropping the
+     // source adapter and its file leases while this scan runs.
+     observation::Step(observation::background);
++    probe::log("read",input_rows);
+     auto read = ReadAllRows(*source, source_view, materialized, workspace->Charge().bytes,
+                            cancellation);
+     if (const auto* error = std::get_if<Error>(&read)) return *error;
+@@ -1305,6 +1332,7 @@
+         return Error{ErrorCode::io_error, "Cannot move the merged segment into place", code};
+     }
+ 
++    probe::log("publishing");
+     constexpr auto waiting = "Compaction timed out waiting to publish";
+     observation::Step(observation::lock);
+     if (auto error = cancellation.Check(waiting)) {
+@@ -1320,7 +1348,7 @@
+         QueueRecycle(segment_directory);
+         return Failure(ErrorCode::deadline_exceeded, waiting);
+     }
+-    std::lock_guard<std::mutex> publication(publication_mutex);
++    probe::log("pub_ask");probe::End pub_end{"pub_end"};std::lock_guard<std::mutex> publication(publication_mutex);probe::log("pub_lock");
+     if (recovery_required) {
+         QueueRecycle(segment_directory);
+         return Error{ErrorCode::recovery_required, recovery_message};
+@@ -1372,6 +1400,7 @@
+     PublishView();
+     merge_bytes_written += artifact.staged_bytes;
+     ++compactions_completed;
++    probe::log("merged",published_sequence,manifest.checkpoint_sequence,manifest.generation,delta->CommittedCount(),manifest.segment_count);
+     last_merge_input_rows = input_rows;
+     last_merge_output_rows = artifact.node_count;
+     last_merge_input_graph_bytes = input_graph_bytes;
+@@ -1427,6 +1456,7 @@
+ }
+ 
+ void Engine::Impl::MaintenanceLoop() {
++    probe::log("worker",options.maintenance_interval.count(),options.maintenance_settle_flush,options.merge_min_bytes,options.preserve_base_on_merge,options.compact_delta);
+     // A writer can own the admission gate on every poll, including the one
+     // just after a checkpoint. Give both probes one bounded chance to queue
+     // behind it. No maintenance or publication lock is held during this wait.
+@@ -1453,26 +1483,30 @@
+         }
+         if (stopping.load()) break;
+         maintenance_test::Observe(maintenance_test::Event::background_tick);
+-        if (governor->Mode() == BudgetMode::rebuild) {
++        probe::log("tick",static_cast<unsigned>(governor->Mode()));
++    if (governor->Mode() == BudgetMode::rebuild) {
+             // Another task may still own rebuild. Otherwise retry once after
+             // collecting leases released since the previous attempt.
+             const std::unique_lock guard(maintenance_mutex, std::try_to_lock);
+-            if (!guard.owns_lock()) continue;
++            if (!guard.owns_lock()) {probe::log("skip",3);continue;}
+             if (stopping.load()) break;
+             RecycleDue(4);
+             const auto restored = SwitchMaintenanceBudget(BudgetMode::query);
+-            if (std::holds_alternative<Error>(restored)) continue;
++            if (std::holds_alternative<Error>(restored)) {probe::log("skip",4);continue;}
+         }
+         std::uint32_t committed = 0;
+         std::uint32_t capacity = 0;
+         std::uint32_t segments = 0;
+         {
++            probe::log("poll",1);
+             const auto guard = poll_view();
+-            if (!guard.owns_lock()) continue;
++            probe::log("poll_result",guard.owns_lock());
++            if (!guard.owns_lock()) {probe::log("skip",1);continue;}
+             if (stopping.load()) break;
+-            if (recovery_required || !delta) continue;
++            if (recovery_required || !delta) {probe::log("skip",5);continue;}
+             committed = delta->CommittedCount();
+             capacity = delta->SlotCapacity();
++    probe::log("state",published_sequence,manifest.checkpoint_sequence,manifest.generation,committed,capacity);
+             segments = manifest.segment_count;
+         }
+         const std::uint32_t trigger = options.checkpoint_trigger_vectors != 0
+@@ -1485,18 +1519,22 @@
+         // every merge could recreate the slot each merge had just freed.
+         const bool checkpoint_due = committed >= trigger || settled;
+         const bool needs_slot = checkpoint_due && CheckpointNeedsMerge(segments);
++    probe::log("policy",committed,trigger,settled,segments,needs_slot);
+         if (checkpoint_due && !needs_slot) {
+             static_cast<void>(RunCheckpoint(MaintenanceClock::now() + std::chrono::seconds(60)));
+             maintenance_test::Observe(maintenance_test::Event::background_checkpoint_finished);
+             if (stopping.load()) break;
+             previous_committed = 0;
+-            if (governor->Mode() == BudgetMode::rebuild) continue;
++            if (governor->Mode() == BudgetMode::rebuild) {probe::log("skip",6);continue;}
++            probe::log("poll",2);
+             const auto guard = poll_view();
+-            if (!guard.owns_lock()) continue;
++            probe::log("poll_result",guard.owns_lock());
++            if (!guard.owns_lock()) {probe::log("skip",2);continue;}
+             segments = manifest.segment_count;
+         }
+         if (stopping.load()) break;
+-        if (needs_slot || segments > options.max_delta_segments ||
++        probe::log("merge_test",segments,options.max_delta_segments,recycle_pending.load());
++    if (needs_slot || segments > options.max_delta_segments ||
+             (segments >= 2 && CheckpointNeedsMerge(segments))) {
+             const auto done = RunCompaction(MaintenanceClock::now() + std::chrono::seconds(120));
+             if (stopping.load()) break;
+@@ -1822,7 +1860,7 @@
+         return Failure(ErrorCode::resource_exhausted,
+                        "No delta budget is configured; writes are disabled");
+ 
+-    std::lock_guard<std::mutex> publication(publication_mutex);
++    probe::log("pub_ask");probe::End pub_end{"pub_end"};std::lock_guard<std::mutex> publication(publication_mutex);probe::log("pub_lock");
+ 
+     observation::Step(observation::versions);
+     const auto existing = VisibleVersion(id, published_sequence);
+@@ -1844,6 +1882,7 @@
+ 
+     const auto pin = delta->CapturePin();
+     auto reserved = delta->ReserveSlot();
++    probe::log("slot",published_sequence,manifest.checkpoint_sequence,delta->CommittedCount(),manifest.generation,std::holds_alternative<Error>(reserved));
+     if (const auto* error = std::get_if<Error>(&reserved)) return *error;
+     const SlotId slot = std::get<SlotId>(reserved);
+     struct SlotGuard {
+@@ -1895,6 +1934,7 @@
+         append_started = true;
+         observation::Step(observation::append);
+         auto appended = wal->Append(frame);
++    probe::log("appended");
+         if (auto* error = std::get_if<Error>(&appended)) {
+             // The writer promised not to write again after a failed append. The slot
+             // is unpublished, so taking it back keeps this process consistent with
+@@ -1907,6 +1947,7 @@
+ 
+         observation::Step(observation::sync);
+         auto synced = wal->Sync();
++    probe::log("synced");
+         if (auto* error = std::get_if<Error>(&synced)) {
+             // Sync failed: the record may already be on disk. The slot stays
+             // reserved but unpublished: invisible here, possibly visible after a
+@@ -1932,6 +1973,7 @@
+             return *error;
+         }
+         published_sequence = sequence;
++    probe::log("commit",sequence);
+         if (!existed) {
+             ++live_count;
+             ++pending_new_ids;
+@@ -2266,6 +2308,7 @@
+ }
+ 
+ Result<EngineStats> Engine::Stats() const try {
++    probe::log("stats");probe::End end_stats{"stats_end"};
+     if (!impl_) return Failure(ErrorCode::closed, "Engine is closed");
+     const auto admitted = impl_->AdmitOperation();
+     if (!admitted) return Failure(ErrorCode::closed, "Engine is closed");
+--- a/src/index/delta.cpp
++++ b/src/index/delta.cpp
+@@ -1,3 +1,4 @@
++#include "../benchmark/probe.hpp"
+ #include "delta.hpp"
+ 
+ #include <algorithm>
+@@ -63,6 +64,7 @@
+ }
+ 
+ Result<SlotId> DeltaLayer::ReserveSlot() {
++    probe::log("reserve",reserved_,committed_,options_.slot_capacity);
+     if (state_ != DeltaSegmentState::active)
+         return Error{ErrorCode::resource_exhausted,
+                      "Delta segment is frozen; checkpoint it before writing again"};
+--- a/src/index/segment_writer.cpp
++++ b/src/index/segment_writer.cpp
+@@ -1,3 +1,4 @@
++#include "../benchmark/probe.hpp"
+ #include "segment_writer.hpp"
+ 
+ #include "digest.hpp"
+@@ -34,7 +35,9 @@
+     HANDLE file = CreateFileW(path.c_str(), GENERIC_WRITE, FILE_SHARE_READ, nullptr,
+                               OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+     if (file == INVALID_HANDLE_VALUE) return false;
++    probe::log("flush");
+     const bool flushed = FlushFileBuffers(file) != 0;
++    probe::log("flushed",flushed);
+     CloseHandle(file);
+     return flushed;
+ }
+@@ -71,6 +74,7 @@
+                     static_cast<std::size_t>(request.dimension) * sizeof(float));
+     }
+ 
++    probe::log("graph",count);
+     auto adjacency = BuildAdjacency(flat, count, request.dimension, request.layout.max_degree,
+                                     &cancellation);
+     if (const auto* error = std::get_if<Error>(&adjacency)) return *error;
+@@ -83,6 +87,7 @@
+         return Failure(ErrorCode::io_error, "Cannot create the segment staging directory",
+                        static_cast<int>(path_error.value()));
+ 
++    probe::log("write_graph");
+     const auto graph_path = request.staging_directory / "graph.bin";
+     const auto written = WriteGraphRows(graph_path, request.layout, flat, edges,
+         [&request](std::size_t node) {
+@@ -182,6 +187,7 @@
+     artifact.metadata_bytes = encoded_metadata.size();
+     artifact.metadata_sha256 = std::get<Digest>(metadata_digest);
+     artifact.staged_bytes = graph_bytes + version_physical + encoded_metadata.size();
++    probe::log("staged",count);
+     return artifact;
+ }
+ 
+--- a/src/index/publish.cpp
++++ b/src/index/publish.cpp
+@@ -1,3 +1,4 @@
++#include "../benchmark/probe.hpp"
+ #include "publish.hpp"
+ 
+ #include "digest.hpp"
+@@ -32,7 +33,9 @@
+     HANDLE file = CreateFileW(path.c_str(), GENERIC_WRITE, FILE_SHARE_READ, nullptr,
+                               OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+     if (file == INVALID_HANDLE_VALUE) return false;
++    probe::log("flush");
+     const bool flushed = FlushFileBuffers(file) != 0;
++    probe::log("flushed",flushed);
+     CloseHandle(file);
+     return flushed;
+ }
+@@ -160,6 +163,7 @@
+     if (auto error = check()) return *error;
+     // Once replacement is attempted, report its verified result regardless of cancellation.
+     if (replacement_attempted) *replacement_attempted = true;
++    probe::log("replace",manifest.generation);
+     if (!ReplaceFileW(current_path.c_str(), current_temp.c_str(), backup.c_str(),
+                       REPLACEFILE_IGNORE_MERGE_ERRORS, nullptr, nullptr)) {
+         const auto code = static_cast<int>(GetLastError());
+@@ -172,7 +176,7 @@
+                        "Cannot switch CURRENT; the previous generation is unchanged",
+                        code);
+     }
+-
++    probe::log("current",manifest.generation);
+     return result;
+ }
+ 
+--- /dev/null
++++ b/src/benchmark/probe.hpp
+@@ -0,0 +1,36 @@
++#pragma once
++#include <atomic>
++#include <chrono>
++#include <cstdint>
++#include <cstdio>
++#include <cstdlib>
++#include <windows.h>
++namespace agent_io::probe {
++using U=std::uint64_t;
++struct E {U t,id;const char* name;U a,b,c,d,e;};
++struct alignas(64) Lane {U tid=0,used=0,padding[6]{};E events[6144];};
++inline Lane lanes[16]{};
++inline std::atomic<unsigned> next{},lost{};
++inline thread_local U id=9999;
++inline bool enabled=false;
++inline constexpr U bytes=sizeof(lanes)+sizeof(next)+sizeof(lost)+sizeof(enabled)+16*(sizeof(id)+sizeof(unsigned)+64);
++inline U now() noexcept {return static_cast<U>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());}
++inline void put(U t,const char* name,U a=0,U b=0,U c=0,U d=0,U e=0) noexcept {
++ if(!enabled)return;
++ thread_local unsigned slot=next.fetch_add(1,std::memory_order_relaxed);
++ if(slot>=16 || lanes[slot].used>=6144){++lost;return;}
++ auto& l=lanes[slot];if(!l.used)l.tid=GetCurrentThreadId();
++ l.events[l.used++]={t,id,name,a,b,c,d,e};
++}
++inline void log(const char* name,U a=0,U b=0,U c=0,U d=0,U e=0) noexcept {put(now(),name,a,b,c,d,e);}
++struct End {const char* name;~End(){log(name);}};
++inline void save(U z){
++ std::FILE* f=nullptr;if(fopen_s(&f,"probe.csv","wx"))std::abort();
++ U n=0;for(auto& l:lanes)n+=l.used;
++ std::fprintf(f,"%llu,%llu,%u,%llu\n",z,n,lost.load(),bytes);
++ for(auto& l:lanes)for(U i=0;i<l.used;++i){auto& v=l.events[i];
++  std::fprintf(f,"%lld,%llu,%llu,%s,%llu,%llu,%llu,%llu,%llu\n",static_cast<long long>(v.t)-static_cast<long long>(z),l.tid,v.id,v.name,v.a,v.b,v.c,v.d,v.e);
++ }
++ if(std::ferror(f)||std::fclose(f))std::abort();
++}
++}
