@@ -103,7 +103,8 @@ struct EngineOptions {
     // threshold, and the hard manifest slot limit always overrides it.
     std::uint64_t merge_min_bytes = 0;
     // Background maintenance flushes the delta into a segment once this many
-    // records are published. Zero means half of the delta slot capacity.
+    // records are published, capped at the available slot capacity.
+    // Zero means half of the delta slot capacity.
     // Maintenance also needs rebuild_memory: a segment build allocates its own
     // workspace and must not borrow the query budget.
     std::uint32_t checkpoint_trigger_vectors = 0;

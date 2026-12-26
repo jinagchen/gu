@@ -1370,6 +1370,24 @@ void TestRestartAfterCheckpointDoesNotReplay() {
     }
 }
 
+void TestFullDeltaBelowTrigger() {
+    auto fixture = Prepare("small-capacity");
+    auto options = Options(2 * DeltaRecordBytes(fixture.dimension), true);
+    options.maintenance_settle_flush = false;
+    options.resources.min_free_disk_bytes = 0;
+    auto engine = OpenFixture(fixture, options);
+    if (!engine) return;
+    const auto values = FarVector(fixture, 0);
+    for (int i = 0; i < 2; ++i)
+        Require(std::holds_alternative<WriteReceipt>(engine->Upsert(930000, values, {})),
+                "fill the two-slot delta below the configured trigger");
+    Require(WaitFor([&] {
+        return std::get<EngineStats>(engine->Stats()).checkpoint_sequence == 2;
+    }, std::chrono::seconds(5)), "full delta still triggers background maintenance");
+    Require(std::holds_alternative<WriteReceipt>(engine->Upsert(930000, values, {})),
+            "write resumes after a capacity-triggered checkpoint");
+}
+
 void TestMergesKeepSegmentsBounded() {
     auto fixture = Prepare("merge");
     const EngineOptions options = Options(8u << 20, true);
@@ -2842,6 +2860,7 @@ int main(int argc, char** argv) {
     run("CompactionMergesSmallestPair", &TestCompactionMergesSmallestPair);
     run("RestartAfterCheckpointDoesNotReplay", &TestRestartAfterCheckpointDoesNotReplay);
     run("MergesKeepSegmentsBounded", &TestMergesKeepSegmentsBounded);
+    run("FullDeltaBelowTrigger", &TestFullDeltaBelowTrigger);
     run("MergeSurvivesRestart", &TestMergeSurvivesRestart);
     run("MaintenanceRejectsInsufficientResources", &TestMaintenanceRejectsInsufficientResources);
     run("MaintenanceBudgetModes", &TestMaintenanceBudgetModes);

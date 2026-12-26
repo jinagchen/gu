@@ -1484,7 +1484,7 @@ void Engine::Impl::MaintenanceLoop() {
             segments = manifest.segment_count;
         }
         const std::uint32_t trigger = options.checkpoint_trigger_vectors != 0
-                                          ? options.checkpoint_trigger_vectors
+                                          ? (std::min)(options.checkpoint_trigger_vectors, capacity)
                                           : (std::max)(1u, capacity / 2);
         const bool settled =
             options.maintenance_settle_flush && committed > 0 && committed == previous_committed;
