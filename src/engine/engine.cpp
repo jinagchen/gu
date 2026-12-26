@@ -56,7 +56,7 @@ Error CaughtError() noexcept {
 
 using MaintenanceClock = MaintenanceCancellation::Clock;
 
-MaintenanceClock::time_point MaintenanceDeadline(
+MaintenanceClock::time_point AbsoluteDeadline(
     MaintenanceClock::time_point start, std::chrono::milliseconds timeout) {
     const auto latest = (MaintenanceClock::time_point::max)();
     if (timeout > std::chrono::duration_cast<std::chrono::milliseconds>(latest - start))
@@ -431,11 +431,14 @@ struct Engine::Impl {
     // Highest version of `id` visible at `snapshot`, across the delta and every
     // segment. Existence questions must consult both, otherwise a fresh insert
     // would look absent to a duplicate check while a reader already sees it.
-    Result<std::optional<Sequence>> VisibleVersion(VectorId id, Sequence snapshot) {
+    Result<std::optional<Sequence>> VisibleVersion(VectorId id, Sequence snapshot,
+                                                   std::chrono::steady_clock::time_point deadline) {
         std::optional<Sequence> best;
         if (delta) {
             const auto committed = delta->CommittedCount();
             for (std::uint32_t index = 0; index < committed; ++index) {
+                if (index % 256 == 0 && std::chrono::steady_clock::now() >= deadline)
+                    return Failure(ErrorCode::deadline_exceeded, "Write admission deadline expired");
                 if (delta->IdAt(index) != id) continue;
                 const auto version = delta->VersionAt(index);
                 if (version > snapshot) continue;
@@ -443,7 +446,9 @@ struct Engine::Impl {
             }
         }
         for (std::uint32_t index = 0; index < view.segment_count; ++index) {
-            const auto found = access->FindId(view.segments[index].id, id);
+            if (std::chrono::steady_clock::now() >= deadline)
+                return Failure(ErrorCode::deadline_exceeded, "Write admission deadline expired");
+            const auto found = access->FindId(view.segments[index].id, id, deadline);
             if (const auto* error = std::get_if<Error>(&found)) return *error;
             const auto& entry = std::get<std::optional<VersionDirectoryEntry>>(found);
             if (!entry.has_value() || entry->version > snapshot) continue;
@@ -1593,7 +1598,8 @@ Result<std::unique_ptr<Engine>> Engine::Open(const std::filesystem::path& direct
     impl->registry = std::shared_ptr<FileRegistry>(
         std::get<std::unique_ptr<FileRegistry>>(std::move(registry)));
 
-    auto opened = OpenIndexDirectory(directory, impl->reader, impl->registry,
+    auto index_reader = query_test::wrap_reader ? query_test::wrap_reader(impl->reader) : impl->reader;
+    auto opened = OpenIndexDirectory(directory, index_reader, impl->registry,
                                      options.block_bytes, options.max_inflight_reads);
     if (const auto* error = std::get_if<Error>(&opened)) return *error;
     auto index = std::get<OpenedIndex>(std::move(opened));
@@ -1773,7 +1779,7 @@ Result<WriteReceipt> Engine::Impl::ApplyWrite(WalOperation operation, VectorId i
     // Admission happens before the publication lock: the counter bounds how
     // many writers can queue, so a stalled disk cannot build an unbounded
     // backlog of threads holding reserved slots.
-    const auto deadline = started + write_options.admission_timeout;
+    const auto deadline = AbsoluteDeadline(started, write_options.admission_timeout);
     {
         std::unique_lock admission(write_admission_mutex);
         if (!write_admission_cv.wait_until(admission, deadline, [this] {
@@ -1810,14 +1816,14 @@ Result<WriteReceipt> Engine::Impl::ApplyWrite(WalOperation operation, VectorId i
     std::lock_guard<std::mutex> publication(publication_mutex);
 
     observation::Step(observation::versions);
-    const auto existing = VisibleVersion(id, published_sequence);
+    const auto existing = VisibleVersion(id, published_sequence, deadline);
     observation::Step(observation::admission);
     if (const auto* error = std::get_if<Error>(&existing)) return *error;
+    if (std::chrono::steady_clock::now() >= deadline)
+        return Failure(ErrorCode::deadline_exceeded, "Write admission deadline expired");
     const bool existed = std::get<std::optional<Sequence>>(existing).has_value();
     if (operation == WalOperation::insert && existed)
         return Failure(ErrorCode::already_exists, "Logical ID already exists in the index");
-    if (std::chrono::steady_clock::now() >= deadline)
-        return Failure(ErrorCode::deadline_exceeded, "Write admission deadline expired");
 
     if (published_sequence == (std::numeric_limits<Sequence>::max)())
         return Failure(ErrorCode::resource_exhausted, "WAL sequence space is exhausted");
@@ -1842,6 +1848,9 @@ Result<WriteReceipt> Engine::Impl::ApplyWrite(WalOperation operation, VectorId i
 
     const auto stored = delta->WriteSlot(slot, id, sequence, values);
     if (const auto* error = std::get_if<Error>(&stored)) return *error;
+    // This is the last cancellable point. Never time out mid-publication.
+    if (std::chrono::steady_clock::now() >= deadline)
+        return Failure(ErrorCode::deadline_exceeded, "Write admission deadline expired");
 
     // Capacity is settled before the first byte: a group is never split because
     // it turned out not to fit.
@@ -2245,7 +2254,7 @@ Result<CheckpointReceipt> Engine::Checkpoint(std::chrono::milliseconds timeout) 
     if (!admitted) return Failure(ErrorCode::closed, "Engine is closed");
     if (timeout.count() <= 0)
         return Failure(ErrorCode::invalid_argument, "Checkpoint timeout must be positive");
-    return impl_->RunCheckpoint(MaintenanceDeadline(started, timeout));
+    return impl_->RunCheckpoint(AbsoluteDeadline(started, timeout));
 } catch (...) {
     return CaughtError();
 }

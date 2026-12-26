@@ -1259,6 +1259,76 @@ void TestViewAdmissionHonorsDeadlines() {
             "the next attempt uses the next contiguous WAL sequence");
 }
 
+class SlowVersionReader final : public BlockReader {
+    using Clock = std::chrono::steady_clock;
+    std::shared_ptr<BlockReader> reader_;
+public:
+    static inline thread_local std::vector<Clock::time_point>* deadlines = nullptr;
+
+    explicit SlowVersionReader(std::shared_ptr<BlockReader> reader) : reader_(std::move(reader)) {}
+
+    Result<std::vector<BlockLeasePtr>> ReadBatch(
+        std::span<const BlockLocation> blocks, const BlockReadOptions& options) override {
+        using namespace std::chrono_literals;
+        if (deadlines) {
+            deadlines->push_back(options.deadline);
+            const auto ready = Clock::now() + (deadlines->size() == 1 ? 15ms : 500ms);
+            std::this_thread::sleep_until((std::min)(options.deadline, ready));
+            if (Clock::now() >= options.deadline)
+                return Error{ErrorCode::deadline_exceeded, "Delayed version page"};
+        }
+        return reader_->ReadBatch(blocks, options);
+    }
+
+    Result<PrefetchDisposition> TryPrefetch(const BlockLocation& block, Clock::time_point deadline) override {
+        return reader_->TryPrefetch(block, deadline);
+    }
+
+    Result<Success> Drain() override { return reader_->Drain(); }
+};
+
+void TestVersionReadDeadline() {
+    using namespace std::chrono_literals;
+    using Clock = std::chrono::steady_clock;
+    const auto fixture = Prepare("version-deadline");
+    auto options = Options();
+    options.resources.min_free_disk_bytes = 0;
+    options.cache_policy = CachePolicy::disabled;
+    auto engine = OpenFixture(fixture, options);
+    if (!engine) return;
+    const auto values = VectorFor(fixture, 0);
+    Require(HasReceipt(engine->Insert(900001, values, {}), 900001, 1), "seed second segment");
+    Require(std::holds_alternative<CheckpointReceipt>(engine->Checkpoint(5s)), "publish second segment");
+    Require(std::holds_alternative<Success>(engine->Close()), "close two-segment fixture");
+    query_test::wrap_reader = [](std::shared_ptr<BlockReader> reader) -> std::shared_ptr<BlockReader> {
+        return std::make_shared<SlowVersionReader>(std::move(reader));
+    };
+    engine = OpenFixture(fixture, options);
+    query_test::wrap_reader = nullptr;
+    if (!engine) return;
+    std::vector<Clock::time_point> deadlines;
+    SlowVersionReader::deadlines = &deadlines;
+    const auto started = Clock::now();
+    const auto result = engine->Insert(900002, values, WriteOptions{80ms});
+    const auto elapsed = Clock::now() - started;
+    SlowVersionReader::deadlines = nullptr;
+    const auto* error = AsError(result);
+    Require(error && error->code == ErrorCode::deadline_exceeded &&
+                error->write_effect == WriteEffect::none && !error->attempted_sequence,
+            "delayed version lookup times out before WAL publication");
+    Require(deadlines.size() == 2 && deadlines.front() == deadlines.back() &&
+                deadlines.front() >= started + 80ms && deadlines.front() < started + 150ms,
+            "both segment reads share the original absolute write deadline");
+    Require(elapsed >= 75ms && elapsed < 300ms, "write does not wait for the 500 ms page");
+    const auto stats = std::get<EngineStats>(engine->Stats());
+    Require(stats.published_sequence == 1 && stats.pending_write_count == 0 &&
+                stats.wal_bytes_written == 0, "timeout releases admission without writing");
+    auto next = std::async(std::launch::async, [&] {
+        return engine->Insert(900002, values, WriteOptions{500ms});
+    });
+    Require(HasReceipt(next.get(), 900002, 2), "another writer acquires the view and takes sequence 2");
+}
+
 void TestRecoveryIoFailuresAndRetry() {
     auto fixture = Prepare("tail-retry");
     {
@@ -1992,6 +2062,7 @@ int main(int argc, char** argv) {
     TestWriteAdmissionTimeoutAndClose(true);
     TestWriteAdmissionTimeoutAndClose(false, &kReaderDrainError);
     TestViewAdmissionHonorsDeadlines();
+    TestVersionReadDeadline();
     TestRecoveryIoFailuresAndRetry();
     TestCompleteUnrepliedFrameReplays();
     TestNewWalPublicationFailures();

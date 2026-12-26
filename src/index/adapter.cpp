@@ -104,7 +104,8 @@ public:
         if (first_ids_.empty() || id < first_ids_.front()) return std::nullopt;
         const auto iterator = std::upper_bound(first_ids_.begin(), first_ids_.end(), id);
         const auto index = static_cast<std::uint64_t>(iterator - first_ids_.begin()) - 1;
-        deadline = (std::min)(deadline, std::chrono::steady_clock::now() + std::chrono::seconds(30));
+        if (deadline == (std::chrono::steady_clock::time_point::max)())
+            deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
         auto block = ReadPage(index, deadline);
         if (const auto* error = std::get_if<Error>(&block)) return *error;
         const auto bytes = std::get<BlockLeasePtr>(block)->Bytes();
