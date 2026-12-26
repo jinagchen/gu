@@ -115,18 +115,20 @@ private:
                 Send(Reply(http::status::ok, {{"status", "ok"}, {"protocol", "RecallFlow-HTTP/1"}}));
                 return;
             }
-            if (path != "/v1/search" && path != "/v1/get" && path != "/v1/insert" &&
+            const bool stats = path == "/v1/stats";
+            if (!stats && path != "/v1/search" && path != "/v1/get" && path != "/v1/insert" &&
                 path != "/v1/upsert" && path != "/v1/shutdown" && path != "/v1/ready") {
                 Send(Reject(http::status::not_found, ErrorCode::not_found, "Unknown endpoint"));
                 return;
             }
-            if (path == "/v1/ready" || request.method() != http::verb::post) {
+            const auto method = stats ? http::verb::get : http::verb::post;
+            if (path == "/v1/ready" || request.method() != method || (stats && !request.body().empty())) {
                 Send(Reject(http::status::method_not_allowed, ErrorCode::invalid_argument,
                             "Method is not supported for this endpoint"));
                 return;
             }
-            if (request.count(http::field::content_type) != 1 ||
-                request[http::field::content_type] != "application/json") {
+            if (!stats && (request.count(http::field::content_type) != 1 ||
+                request[http::field::content_type] != "application/json")) {
                 Send(Reject(http::status::unsupported_media_type, ErrorCode::invalid_argument,
                             "Expected Content-Type: application/json"));
                 return;
@@ -152,9 +154,26 @@ private:
             });
         }
 
+        Response MaintenanceStats() {
+            const auto result = service_.engine_.Stats();
+            if (const auto* error = std::get_if<Error>(&result)) {
+                auto payload = ErrorReply(*error);
+                return Reply(EngineStatus(payload), payload);
+            }
+            const auto& stats = std::get<EngineStats>(result);
+            return Reply(http::status::ok, {
+                {"status", "ok"},
+                {"published_sequence", std::to_string(stats.published_sequence)},
+                {"checkpoint_sequence", std::to_string(stats.checkpoint_sequence)},
+                {"delta_records", std::to_string(stats.published_sequence - stats.checkpoint_sequence)},
+                {"compactions_completed", std::to_string(stats.compactions_completed)},
+                {"maintenance_failures", std::to_string(stats.maintenance_failures)}});
+        }
+
         Response Execute(const std::string& operation, const std::string& body) {
             json::object request;
             try {
+                if (operation == "stats") return MaintenanceStats();
                 request = json::parse(body).as_object();
                 const auto keys = request.size();
                 const bool search = operation == "search";
@@ -286,6 +305,11 @@ int wmain(int argc, wchar_t** argv) {
         constexpr std::uint64_t mib = 1u << 20;
         EngineOptions options;
         options.memory = MemoryBudget{96 * mib, 8 * mib, 8 * mib, 8 * mib, 64 * mib, 8 * mib};
+        options.rebuild_memory = options.memory;
+        options.resources.background_workspace_bytes = 56 * mib;
+        options.preserve_base_on_merge = true;
+        options.checkpoint_trigger_vectors = 1024;
+        options.maintenance_settle_flush = false;
         options.max_queries = workers;
         options.direct_reads = false;
         auto opened = Engine::Open(argv[1], options);

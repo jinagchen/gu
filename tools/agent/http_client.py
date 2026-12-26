@@ -15,15 +15,15 @@ class Client:
         self.port = url.port
 
     def request(self, operation: str, fields: dict | None = None, *, stop_token=None):
-        if operation not in {"ready", "search", "get", "insert", "upsert", "shutdown"}:
+        if operation not in {"ready", "stats", "search", "get", "insert", "upsert", "shutdown"}:
             raise ValueError("Unknown RecallFlow operation")
         connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=30)
         try:
             headers = {"Content-Type": "application/json"}
             if stop_token is not None:
                 headers["X-RecallFlow-Stop-Token"] = stop_token
-            data = None if operation == "ready" else json.dumps(fields or {}, allow_nan=False)
-            connection.request("GET" if operation == "ready" else "POST",
+            data = None if operation in {"ready", "stats"} else json.dumps(fields or {}, allow_nan=False)
+            connection.request("GET" if data is None else "POST",
                                "/v1/" + operation, data, headers)
             response = connection.getresponse()
             return response.status, json.load(response)
@@ -34,7 +34,7 @@ class Client:
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("address")
-    parser.add_argument("operation", choices=("ready", "search", "get", "insert", "upsert"))
+    parser.add_argument("operation", choices=("ready", "stats", "search", "get", "insert", "upsert"))
     parser.add_argument("fields", nargs="?", default="{}")
     args = parser.parse_args()
     try:
