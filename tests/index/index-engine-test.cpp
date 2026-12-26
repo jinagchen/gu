@@ -481,10 +481,8 @@ void TestBuildAndSearch(Fixture& fixture) {
     Require(std::holds_alternative<Error>(engine->Search(query, search)), "closed engine rejects");
 }
 
-void CheckDeltaOnlySearch(const Fixture& fixture) {
-    const auto& empty = fixture.index;
+void WriteEmptyManifest(const std::filesystem::path& empty, const Manifest& manifest) {
     std::filesystem::create_directories(empty / "manifests");
-    const auto manifest = SampleManifest();
     const auto bytes = Expect(ManifestBytes(manifest), "empty manifest size");
     std::vector<std::byte> encoded(static_cast<std::size_t>(bytes));
     if (Expect(EncodeManifest(manifest, encoded), "empty manifest encodes") != bytes ||
@@ -503,6 +501,61 @@ void CheckDeltaOnlySearch(const Fixture& fixture) {
         std::ofstream file(empty / "CURRENT", std::ios::binary);
         file << Expect(EncodeCurrent(current), "empty CURRENT encodes");
     }
+}
+
+void TestVersionPages() {
+    for (const auto block : {4096u, 8192u}) {
+        const auto fixture = PreparePaths("version-pages-" + std::to_string(block));
+        auto manifest = SampleManifest();
+        manifest.block_bytes = manifest.layout.row_bytes = block;
+        WriteEmptyManifest(fixture.index, manifest);
+        EngineOptions options;
+        options.block_bytes = block;
+        options.memory = TestBudget();
+        options.resources.min_free_disk_bytes = 0;
+        const auto count = block / kVersionRecordBytes + 5;
+        auto opened = Engine::Open(fixture.index, options);
+        auto* engine = std::get_if<std::unique_ptr<Engine>>(&opened);
+        Require(engine != nullptr, "version directory fixture opens");
+        if (!engine) continue;
+        for (std::uint32_t i = 1; i <= count; ++i) {
+            const std::vector<float> values(manifest.dimension, static_cast<float>(i));
+            Require(Expect((*engine)->Insert(i * 2, values, {}), "page insert").sequence == i,
+                    "page fixture receipt is contiguous");
+        }
+        Require(Expect((*engine)->Checkpoint(std::chrono::seconds(10)), "page checkpoint")
+                    .checkpoint_sequence == count, "all page records are on disk");
+        Require(std::holds_alternative<Success>((*engine)->Close()), "page fixture closes");
+        opened = Engine::Open(fixture.index, options);
+        engine = std::get_if<std::unique_ptr<Engine>>(&opened);
+        Require(engine != nullptr, "version directory reopens");
+        if (!engine) continue;
+        for (std::uint32_t i = 1; i <= count; ++i) {
+            const std::vector<float> values(manifest.dimension, static_cast<float>(i));
+            const auto result = (*engine)->Get(i * 2);
+            const auto* stored = std::get_if<StoredVector>(&result);
+            Require(stored && stored->version == i && stored->values == values,
+                    "full and partial page records survive reopen");
+            const auto duplicate = (*engine)->Insert(i * 2, values, {});
+            const auto* error = std::get_if<Error>(&duplicate);
+            Require(error && error->code == ErrorCode::already_exists,
+                    "duplicate is rejected on every page");
+        }
+        for (const auto missing : {1u, 257u, count * 2 - 1, count * 2 + 1}) {
+            const auto found = (*engine)->Get(missing);
+            const auto* error = std::get_if<Error>(&found);
+            Require(error && error->code == ErrorCode::not_found,
+                    "missing IDs never decode padding as a record");
+        }
+        engine->reset();
+        std::error_code error;
+        std::filesystem::remove_all(fixture.root, error);
+    }
+}
+
+void CheckDeltaOnlySearch(const Fixture& fixture) {
+    const auto& empty = fixture.index;
+    WriteEmptyManifest(empty, SampleManifest());
     EngineOptions options;
     options.memory = TestBudget();
     options.max_queries = 4;
@@ -781,6 +834,7 @@ int main(int argc, char** argv) {
     std::error_code error;
     std::filesystem::remove_all(fixture.root, error);
     TestDeltaOnlySearch();
+    TestVersionPages();
     TestSmallSearchBoundaries();
     TestSearchGraphRowLayouts();
     TestBuildRejections();

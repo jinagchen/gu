@@ -22,7 +22,6 @@
 namespace agent_io {
 namespace {
 
-constexpr std::uint32_t kPageEntries = 128;  // 4096 / 32
 constexpr const char* kAdapterName = "agent_io_native_graph";
 constexpr std::uint64_t kMaxMetadataBytes = 1u << 20;
 
@@ -78,8 +77,9 @@ public:
 
     Result<Success> BuildIndex(std::chrono::steady_clock::time_point deadline) {
         if (entries_ == 0) return Corrupt("Empty version directory");
-        const std::uint64_t page_bytes = block_bytes_;
-        const std::uint64_t pages = (entries_ * kVersionRecordBytes + page_bytes - 1) / page_bytes;
+        if (block_bytes_ % kVersionRecordBytes != 0 || !EntriesPerPage())
+            return Corrupt("Version directory block must hold whole records");
+        const std::uint64_t pages = 1 + (entries_ - 1) / EntriesPerPage();
         first_ids_.reserve(static_cast<std::size_t>(pages));
         for (std::uint64_t page = 0; page < pages; ++page) {
             auto block = ReadPage(page, deadline);
@@ -108,8 +108,8 @@ public:
         auto block = ReadPage(index, deadline);
         if (const auto* error = std::get_if<Error>(&block)) return *error;
         const auto bytes = std::get<BlockLeasePtr>(block)->Bytes();
-        const std::uint64_t first = index * kPageEntries;
-        const std::uint64_t last = (std::min)(first + kPageEntries, entries_);
+        const std::uint64_t first = index * EntriesPerPage();
+        const std::uint64_t last = first + (std::min)(EntriesPerPage(), entries_ - first);
         for (std::uint64_t entry = first; entry < last; ++entry) {
             const auto record = DecodeVersionRecord(
                 bytes.subspan(static_cast<std::size_t>((entry - first) * kVersionRecordBytes),
@@ -129,6 +129,8 @@ public:
     }
 
 private:
+    std::uint64_t EntriesPerPage() const noexcept { return block_bytes_ / kVersionRecordBytes; }
+
     Result<BlockLeasePtr> ReadPage(std::uint64_t page,
                                    std::chrono::steady_clock::time_point deadline) {
         const std::uint64_t offset = page * block_bytes_;
