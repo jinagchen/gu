@@ -1,0 +1,11 @@
+{
+  "manifest.sha256": "8f1217c9efd3814a09387ed7725f0ee32d20948e7a1809040f0cfceb7c07c8c5",
+  "meta\\inputs.sha256": "5f413a3a1c7772dafb74e6c95e1f79b625c755a20b3fb7fe1a8635457ae65f6a",
+  "meta\\paths.sha256": "21af5728f1b2e8cc30fa6b706851a52d6f535af3437f1cf68262fd3aaee762c9",
+  "meta\\plan.sha256": "e5ddb6f0f2aa40ffd0db79babf9aacc99d1986799c6746fe09382edc7e1eebff",
+  "meta\\results.sha256": "f7673dc6e203632c07944d53a2af8c29faa432806807807e8828109070b5b48f",
+  "meta\\selection.sha256": "2ef8671f65423a06e26240332bc738256d2f571cb33b81870943a5e2fc094617",
+  "batch": "D:\\rf-queueacct-20261222-200917",
+  "sealed_verification_exit": 0,
+  "entries": 274
+}
