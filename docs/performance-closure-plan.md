@@ -180,7 +180,7 @@ $commonArgs = @(
 | `agent` | OASST1 与 WildChat 各按 15%、10%、20% 执行。分别用 `--oasst`、`--wildchat` 指定输入 |
 | `diagnose` | 固定配置下对照每 64、96、112 条检查点，各 240 秒 |
 
-跑批根目录的 `batch.json` 会记录源码提交、二进制与工件哈希、每个阶段的命令、退出码和判定。诊断中的 `trace_body_sha256` 可在保持输入哈希一致时核对不同跑次的轨迹。接近容量边界时，按相邻实测档查看 `capacity_boundaries`，并用各轮的 Job、拒绝和恢复证据确认原因。 [跑批入口](../tools/benchmark/run-performance-closure.py)
+跑批根目录的 `batch.json` 会记录源码提交、二进制与工件哈希、每个阶段的命令、退出码和判定。诊断中的 `trace_body_sha256` 可在保持输入哈希一致时核对不同跑次的轨迹。接近容量边界时，按相邻实测档查看 `capacity_boundaries`，并用各轮的 Job、拒绝和恢复证据确认原因。 [跑批入口](../tools/benchmark/run-performance-closure.py) `batch.json` 的 `pass` 表示驱动检查通过，附加条件见[正式判定步骤](#正式判定步骤)。
 
 手工逐轮执行时使用下列命令。SIFT1M 的源目录和压缩档使用同一套已核验的公开数据。每次重跑更新 `$batch`，为每个跑次使用新输出目录。
 
@@ -240,6 +240,14 @@ foreach ($repeat in 1..3) {
 ```
 
 竞赛入口逐轮首建、在线测量、离线计算真值并在同限下重启核对。首建和离线计分在在线测量窗口之外执行。消融使用同一经校验的第 1 代索引时，为各组复制独立索引并记录源构建哈希。现有竞赛入口按上例会逐轮首建。 [竞赛驱动执行路径](../tools/benchmark/run-competition.py)
+
+### 正式判定步骤
+
+1. 保存每轮退出码及 `competition.json`。核对 `evaluation_verdict`、含失败和拒绝的正式召回、`threshold_failures` 与 `gate_failures`，确认动态轮次的读写重叠、合并次数和同限恢复。
+2. 按**该批预登记文件**复核未由驱动自动判定的条件，包括有效配置、时长、完整终态、Job 限额和维护失败次数。逐项记录要求、实际值和证据路径。历史批次另有 `formal-gates.json` 时一并核对。
+3. 保存独立结论。任何必需条件未过或缺少证据，都不能计入正式通过轮次。后续复跑另列，保留原轮判定。
+
+例如，[48 MiB 原批次登记](evidence/stage8-formal/20261207-memory-formal/sift1m-10-thresholds.json)要求维护失败为零。第 2 轮的[驱动结果](evidence/stage8-formal/20261207-memory-formal/48mib-formal-002/competition.json)中两项失败列表均为空，但维护失败 1 次，[独立判定](evidence/stage8-formal/20261207-memory-formal/48mib-formal-002/formal-gates.json)为失败。
 
 ## 6. 扩展实验与通过条件
 

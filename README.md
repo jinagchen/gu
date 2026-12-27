@@ -15,6 +15,7 @@ RecallFlow 是 Windows x64 上的 C++20 磁盘向量引擎，支持并发检索�
 | 赛题与评审 | [赛题任务书](赛题任务书-面向Agent记忆的向量检索系统IO优化.md) · [需求基线](docs/requirements.md) · [验收矩阵](docs/acceptance-matrix.md) · [评审版 README（Word）](proj47-RecallFlow-README-评审版.docx) |
 | 引擎设计 | [系统架构](docs/architecture.md) · [接口契约](docs/interface-contract.md) · [存储与恢复](docs/storage-protocol.md) · [HTTP 与 LangChain](docs/http-service.md) |
 | 测试与复现 | [评测协议](docs/evaluation-protocol.md) · [本机复现指南](docs/performance-closure-plan.md) · [真实数据验收](docs/real-data-acceptance.md) · [12 月 15 日补测](docs/evidence/20261215-supplement/README.md) |
+| 持续写入与恢复 | [第一阶段：24 ops/s 长测](docs/phase1-report.md) · [第二阶段：紧凑读对照](docs/phase2-report.md) · [WAL 交叉恢复](docs/evidence/phase2/wal-cross/README.md) · [混合负载回归](docs/evidence/phase2/mixed-paired/README.md) |
 | 开发与复验 | [开发记录](docs/development-record.md) · [合成实验矩阵](docs/stage8-b-completion.md) · [候选复验与评分口径](docs/submission-guide.md#本机候选复验) |
 | 依赖与交付 | [第三方依赖和许可证](docs/third-party.md) · [AI 使用披露](docs/ai-disclosure.md) · [GitLab 提交核对](docs/submission/交付核对-20261214.md) |
 
@@ -134,7 +135,7 @@ Release 的 22 项 CTest 一次通过，Debug 在新目录复建后通过 22 项
 <details>
 <summary>展开六轮容量测试和恢复报告排查</summary>
 
-Windows x64 Release，SIFT1M，在线与恢复均限 73 MiB。8 个工作线程按 80% 查询、10% 插入、10% 更新投递。QPS 只计窗口内完成的查询，P99 从计划到达计至请求完成。10 和 12 ops/s 两档未观察到读写重叠。
+Windows x64 Release，SIFT1M，在线与恢复均限 73 MiB。8 个工作线程按 80% 查询、10% 插入、10% 更新投递。QPS 只计窗口内完成的查询，读写 P99 分别对最终成功的请求计算，从计划到达计至完成，包含排空期成功样本。10 和 12 ops/s 两档未观察到读写重叠。
 
 | 投递 ops/s | 查询 QPS | Recall@10 | 读 P99 (ms) | 写 P99 (ms) | 同限恢复 |
 | ---: | ---: | ---: | ---: | ---: | --- |
@@ -151,13 +152,21 @@ Windows x64 Release，SIFT1M，在线与恢复均限 73 MiB。8 个工作线程�
 
 [补测复核与恢复排查](docs/evidence/20261215-supplement/README.md) · [13 轮计时指标](docs/evidence/20261215-supplement/all-metrics.json) · [含 3 轮启动失败的完整记录](docs/evidence/20261215-supplement/audit.json)
 
+### 3.6 24 ops/s 持续写入实验
+
+后续实验将测量窗口延长到 **30 分钟**。SIFT1M 在线和恢复各限 73 MiB，8 个工作线程每秒投递 19.2 次查询和 4.8 次写入。以下为各阶段冻结版本的结果，与 3.5 节的短测分开统计。
+
+- [第一阶段](docs/phase1-report.md)：原图读取 C14、C16 出现排队拒绝。失败和拒绝计零分后，Recall@10 分别为 76.98%、78.81%，均低于 85%。
+- [第二阶段](docs/phase2-report.md)：在 73 MiB 限额内，后台工作区上限为 14 MiB。紧凑读候选 B1–B3 每轮均完成 34,560 次查询和 8,640 次写入，Recall@10 均为 97.0324%，同限恢复通过。原图对照 A3 过载，查询 P99 的改善未通过预登记的采用条件，紧凑读仍默认关闭（`--compact-delta off`）。
+
 ## 4 已知限制与待验项
 
 | 范围 | 目前的证据边界 |
 | :--- | :--- |
 | 真实 Agent 数据 | OASST1 的 1、2、3 MiB 档均在计时前失败，3 MiB 档报告 `bad allocation`。WildChat 50 万条比例档未测。 |
-| 持续吞吐 | 24 ops/s 仅测了 240 秒。[历史过载实验](docs/real-data-acceptance.md#读路径和过载)中，120 ops/s 的拒绝率为 53.58%，拒绝计零分后 Recall@10 为 44.891%。两批条件不同，持续吞吐上限待测。 |
+| 持续吞吐 | [24 ops/s 长测](#36-24-opss-持续写入实验)的结果随读取方式和轮次变化。[历史过载实验](docs/real-data-acceptance.md#读路径和过载)中，120 ops/s 的拒绝率为 53.58%，拒绝计零分后 Recall@10 为 44.891%。各批条件不同，持续吞吐上限待测。 |
 | 对照与覆盖 | 预取对照还需固定初始图；40 秒维护对照各测一次。48、97 MiB 正式静态窗口及 95:5 混合负载仍待验收。 |
+| 混合回归 | [历史配对实验](docs/evidence/phase2/mixed-paired/README.md)出现增量槽满和尾延迟波动。实验补丁未获采用，旧版测试通过记录不能代替当前提交的完整回归。 |
 | 故障与平台 | 48 MiB [原批次](docs/real-data-acceptance.md#12-月-7-日-48-mib-原批次)曾发生目录移动失败。已补错误码和故障注入，原始原因仍未知。验证范围限本机 Windows x64，跨机器、跨架构及完全断网复现待验证。 |
 
 ## 5 构建、测试与复现
@@ -226,12 +235,14 @@ ctest --test-dir build/windows -C Release --output-on-failure
 <details>
 <summary>核对 CTest 注册项数，或只运行维护、动态引擎和混合基准回归</summary>
 
+下表是当前源码的**注册项数**。用 `ctest --test-dir build/windows -C Release -N` 查看清单；注册不代表运行通过。第 3.2 节的 22 项是历史候选 `072ca19` 的记录。
+
 | 配置条件 | CTest 项数 |
 | --- | ---: |
-| 无 Boost、无 Python | 10 |
-| 无 Boost，有评测 Python | 17 |
-| 有 Boost 与评测 Python | 20 |
-| 再加 LangChain Python | 22 |
+| 无 Boost、无 Python | 12 |
+| 无 Boost，有评测 Python | 27 |
+| 有 Boost 与评测 Python | 31 |
+| 再加 LangChain Python | 33 |
 
 重点回归可单独运行：
 
@@ -248,7 +259,7 @@ ctest --test-dir build/windows -C Release -R "^(maintenance|dynamic_engine|bench
 <details>
 <summary>查看竞赛驱动、实验编排与独立评分命令</summary>
 
-`vector_bench` 执行常规评测。竞赛驱动依次完成首建、在线测量、独立真值计算和同限恢复。每次使用新的输出目录，保留输入哈希、配置、轨迹、请求、收据、Job 记录与判定结果。
+`vector_bench` 执行常规评测。竞赛驱动依次完成首建、在线测量、独立真值计算和同限恢复。每次使用新的输出目录，保留输入哈希、配置、轨迹、请求、收据、Job 记录与判定结果。 脚本成功后，还需按该批登记核对附加验收条件，见[正式判定步骤](docs/performance-closure-plan.md#正式判定步骤)。
 
 ```powershell
 & $evalPython tools/benchmark/run-competition.py --help
@@ -276,6 +287,7 @@ $index = 'D:/RecallFlow/runs/http-demo/service-替换为实际编号/index'
 | 方法 | 路径 | 用途 |
 | --- | --- | --- |
 | `GET` | `/v1/ready` | 检查服务状态 |
+| `GET` | `/v1/stats` | 查看发布与检查点序号、增量积压、合并次数和维护失败次数 |
 | `POST` | `/v1/search` | 向量检索 |
 | `POST` | `/v1/get` | 读取指定 ID |
 | `POST` | `/v1/insert` | 插入新 ID |
@@ -303,7 +315,7 @@ $index = 'D:/RecallFlow/runs/http-demo/service-替换为实际编号/index'
 | --- | --- | --- |
 | `Not enough free disk for the build` | 输出盘未满足构建配置的空间预留 | 将 `--output-parent` 指向空闲空间超过 40 GiB 且足以容纳新索引的分区 |
 | CMake 提示 `vector_bench, vector_tool and vector_service disabled` | 未找到 Boost 1.78 头文件 | 设置 `AGENT_IO_BOOST_INCLUDE` 后重新配置 |
-| CTest 项数少于 22 项 | 配置阶段未找到 Boost、评测 Python 或 LangChain Python | 按 5.3 的配置条件补齐 `AGENT_IO_BOOST_INCLUDE`、`AGENT_IO_TEST_PYTHON`、`AGENT_IO_AGENT_TEST_PYTHON` 后重新配置 |
+| CTest 项数少于 5.3 节对应配置的预期值 | 配置阶段未找到 Boost、评测 Python 或 LangChain Python | 按 5.3 的配置条件补齐 `AGENT_IO_BOOST_INCLUDE`、`AGENT_IO_TEST_PYTHON`、`AGENT_IO_AGENT_TEST_PYTHON` 后重新配置 |
 | 外部 DiskANN 构图工具报路径错误 | 工作目录含非 ASCII 字符，构图工具使用窄字符路径 | 在新的 ASCII 路径下检出并保持文本输入为 LF；原生 Engine 与 HTTP 服务本身支持 Unicode 路径 |
 | `py` 启动的解释器缺少 NumPy | 本机默认 `py` 选中的解释器不是评测环境 | 用 `py -3.12 -m venv` 建环境后，一律使用该环境的绝对路径 |
 | `Enter-VsDevShell` 因代理环境变量报错 | 环境变量名称仅大小写不同 | 在临时构建终端移除各拼写的 `HTTP_PROXY`、`HTTPS_PROXY` 后再加载开发环境 |

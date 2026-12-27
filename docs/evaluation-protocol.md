@@ -85,7 +85,7 @@ service_ns    = completed_ns - api_start_ns
 - `window_completed_qps` = `by_type.query.window_succeeded` / 测量窗口秒数。`window_completed` 单独记录窗口内所有终结状态，含失败和拒绝。
 - drained_qps：窗口内预定且最终成功的查询数量 / 从窗口起点到清理结束的秒数。
 
-写入速率同理另列；并给出窗口投递数、窗口完成数、排空后成功/失败/拒绝数。尾延迟统计纳入这些测量请求的最终结果，不只看窗口内已经完成者。超时和拒绝单独分布与计数。
+写入速率同理另列，并给出窗口投递数、窗口完成数和排空后的成功、失败、拒绝数。[竞赛驱动](../tools/benchmark/run-competition.py)分别统计查询和写入的端到端延迟。样本为窗口内计划到达且最终 `status=ok` 的请求，包含排空期成功者。将 `completed_ns − scheduled_ns` 升序排列，P99 取第 `ceil(0.99 × n)` 项（从 1 开始）；无成功样本时为 `null`。失败、超时与拒绝另报，不按零延迟计入。正式召回仍将失败和拒绝的查询计零分。
 
 排空期限内未完成派发、调用、日志或 I/O 排空的轮次标记 run_incomplete 并返回运行失败，即使清理后已收齐全部结果。Logger 等待已派发调用交回结果并写完队列，运行器随后执行最终 flush 和目标 I/O 排空。
 
@@ -113,7 +113,7 @@ queries/writes 在同一受限域内有界流式输出。基准主计时在查�
 
 EngineStats 计数是实例累计值，基准从测量起止差值得到窗口统计。在途去重的一个真实读取只记一次后端提交；共享需求次数记在 logical_block_demands。预取被消费按每次预取驻留周期最多一次计，不把多个等待者当成多次预取成功。
 
-引擎写放大分子是 WAL、checkpoint、merge 逻辑写入字节之和，分母是接受的更新载荷字节。恢复或构建若在测量外，单独披露，不冒充设备 NAND 写放大。
+引擎写放大分子是 WAL、checkpoint、merge 逻辑写入字节之和，分母是已确认的插入和更新向量载荷字节之和（确认写入数 × 维度 × 4 B）。恢复或构建若在测量外，单独披露，不冒充设备 NAND 写放大。
 
 ## 6 查询与答案工件
 
@@ -147,11 +147,11 @@ run_id、operation_id 各最多 128 个 UTF-8 字节，error.message 最多 4096
 
 | 类型 | 字段 |
 | --- | --- |
-| JSON 整数，0 至 2³²−1，布尔不合法 | schema_version；dimension、block_bytes、k、candidate_limit、prefetch_blocks；max_queries、max_pending_writes、max_inflight_reads、max_prefetch_reads、max_delta_segments；ResourceLimits 的三个 max_* 条数；ReadScheduling 四字段；workers、两种 queue_capacity、max_record_bytes |
+| JSON 整数，0 至 2³²−1，布尔不合法 | schema_version；dimension、block_bytes、k、candidate_limit、prefetch_blocks；max_queries、max_pending_writes、max_inflight_reads、max_prefetch_reads、max_delta_segments、可选的 checkpoint_trigger_vectors（正整数）；ResourceLimits 的三个 max_* 条数；ReadScheduling 四字段；workers、两种 queue_capacity、max_record_bytes |
 | JSON 有限数值 | 距离≥0、target_ops_per_second>0、各 fraction∈[0,1] |
 | 无符号 64 位十进制字符串 | ID、序号、代次、输入行号、数据条数、累计计数、所有字节数、纳秒/毫秒、seed |
 | JSON 字符串 | run_id、operation_id、枚举、路径、协议版本、错误消息、非空不可用原因 |
-| JSON 布尔 | direct_reads、run_incomplete、requires_review |
+| JSON 布尔 | direct_reads、可选的 preserve_base_on_merge 和 maintenance_settle_flush、run_incomplete、requires_review |
 | JSON 有符号 32 位整数 | error.system_error，与 C++ Error::system_error 一致 |
 
 十进制字符串仅接受 "0" 或不以 0 开头的正数字串，最大 18446744073709551615，禁止负号、空白、指数及小数。正值参数还须>0。计数规则指数据条数/累计结果，不包含上表明确列出的有界配置整数。
