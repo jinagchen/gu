@@ -69,6 +69,8 @@ API-1.2 新增 rebuild_memory（缺省 null）、ResourceLimits、ReadScheduling
 | max_delta_segments | `Open` 要求 >0。活动磁盘段总数超过此阈值时，自动维护尝试合并。磁盘段资源上限另由 `resources.max_disk_segments` 控制 |
 | max_retained_generations | 兼容配置字段；Engine 当前不将其执行为代数硬上限，不能用它替代磁盘段或工作区预算 |
 | preserve_base_on_merge | 可选布尔值，默认 `false`，沿用全量合并。设为 `true` 时保留基段，至少两个增量段才可合并，并可缩小相邻增量批次以匹配预算。竞赛运行脚本显式设为 `true`。 |
+| checkpoint_trigger_vectors | 自动维护的记录数阈值。正值取配置值与可用槽容量的较小者；Engine 设为 0 时取容量的一半，至少 1 条。评测 JSON 若显式填写则必须为正整数。 |
+| maintenance_settle_flush | 默认 `true`，允许写入停顿时提前刷出低于阈值的尾部。HTTP 服务设为 `false`，按固定阈值触发。 |
 | group_commit_window | 保留的组提交参数。当前 Engine 逐条追加并同步，配置此字段不会改变确认节奏 |
 | k | >0；结果工作区必须能容纳，超配置能力明确报错 |
 | candidate_limit | ≥k；跨所有磁盘段的总候选上限，初版增量扫描另计行数和预算 |
